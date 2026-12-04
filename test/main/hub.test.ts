@@ -16,12 +16,12 @@ const CWD = 'C:\\Repos\\Demo';
 
 type Call = [string, unknown];
 const conn = (kind: 'embedded' | 'native') => {
-  const c = { kind, folder: CWD, folderKey: folderKey(CWD), windowId: 'w', calls: [] as Call[],
-    call: vi.fn(async (cmd: string, args?: unknown) => { c.calls.push([cmd, args]); return undefined; }), close() {} };
+  const c = { kind, folder: CWD, folderKey: folderKey(CWD), windowId: 'w', calls: [] as Call[], closeResult: true,
+    call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => { c.calls.push([cmd, args]); return cmd === 'closeActive' ? c.closeResult : undefined; }), close() {} };
   return c;
 };
-const run = (pid: number, sessionId: string, cwd: string, status = 'idle'): RunningSession =>
-  ({ pid, sessionId, cwd, entrypoint: 'claude-vscode', status, updatedAt: 0 });
+const run = (pid: number, sessionId: string, cwd: string, status = 'idle', entrypoint: string | null = 'claude-vscode'): RunningSession =>
+  ({ pid, sessionId, cwd, entrypoint, status, updatedAt: 0 });
 
 let dir: string;
 let state: StateStore;
@@ -33,13 +33,14 @@ let extensions: string[];
 let confirmAnswer: number;
 let d: HubDeps & { opened: string[]; urls: string[]; installed: string[]; notes: string[]; shown: string[] };
 let hub: Hub;
+let nowMs: number;
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn('embedded'); native = conn('native'); nativeAppears = true;
-  registry = []; extensions = ['anthropic.claude-code', 'mindstack.agent-hub-helper']; confirmAnswer = 0;
+  nowMs = 1000; registry = []; extensions = ['anthropic.claude-code', 'mindstack.agent-hub-helper']; confirmAnswer = 0;
   const opened: string[] = [], urls: string[] = [], installed: string[] = [], notes: string[] = [], shown: string[] = [];
   d = {
     state,
@@ -56,7 +57,7 @@ beforeEach(async () => {
     hubPids: async () => new Set([10]),
     helperVsix: 'helper.vsix',
     ui: { notify: (m) => { notes.push(m); }, confirm: async () => confirmAnswer },
-    now: () => 1000, nativeHelperTimeoutMs: 50, embeddedHelperTimeoutMs: 50,
+    now: () => nowMs, nativeHelperTimeoutMs: 50, embeddedHelperTimeoutMs: 50,
     opened, urls, installed, notes, shown,
   };
   hub = new Hub(d);
@@ -118,8 +119,8 @@ describe('selectSession', () => {
   it('moves a chat running in native VS Code: native open+closeActive before embedded open', async () => {
     registry = [run(99, S, CWD)];
     const order: string[] = [];
-    native!.call.mockImplementation(async (c: string) => { order.push('native:' + c); });
-    embedded!.call.mockImplementation(async (c: string) => { order.push('embedded:' + c); });
+    native!.call.mockImplementation(async (c: string) => { order.push('native:' + c); return true; });
+    embedded!.call.mockImplementation(async (c: string) => { order.push('embedded:' + c); return true; });
     await hub.selectSession(S);
     expect(order).toEqual(['native:open', 'native:closeActive', 'embedded:open']);
   });
@@ -133,9 +134,11 @@ describe('selectSession', () => {
   });
 
   it('only warns for a terminal chat and still opens it', async () => {
-    registry = [run(99, S, CWD)];
+    registry = [run(99, S, CWD, 'idle', 'cli')];
     native = undefined;
+    const confirm = vi.spyOn(d.ui, 'confirm');
     await hub.selectSession(S);
+    expect(confirm).not.toHaveBeenCalled();
     expect(d.notes[0]).toMatch(/terminal/);
     expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
   });
@@ -181,6 +184,7 @@ describe('newSession and refresh', () => {
 
   it('falls back to the newest claude-vscode jsonl when the registry misses', async () => {
     await hub.newSession(CWD);
+    nowMs += 31_000;
     d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 2000 }];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, S2]);
@@ -212,6 +216,115 @@ describe('attach, archive, detach, list, busy', () => {
     registry = [run(10, S, CWD, 'busy'), run(99, S2, CWD, 'busy')];
     expect((await hub.list())[0].busy).toBe(true);
     expect(await hub.busySessions()).toEqual([S]);
+  });
+});
+
+describe('never two places at once', () => {
+  it('Move here with no native helper connecting: notifies and opens nothing', async () => {
+    registry = [run(99, S, CWD)];
+    native = undefined; nativeAppears = false;
+    await hub.selectSession(S);
+    expect(d.notes[0]).toMatch(/Close the chat in VS Code/);
+    expect(embedded!.calls).toEqual([]);
+    expect(state.state.sessions[0].openIn).toBeNull();
+  });
+
+  it('a stale openIn vscode with nothing running and no window just opens in the hub', async () => {
+    state.update(S, { openIn: 'vscode' });
+    native = undefined; nativeAppears = false;
+    await hub.selectSession(S);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
+    expect(state.state.sessions[0].openIn).toBe('hub');
+  });
+
+  it('selectSession aborts when the native closeActive reports false', async () => {
+    registry = [run(99, S, CWD)];
+    native!.closeResult = false;
+    await expect(hub.selectSession(S)).rejects.toThrow(/close/);
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('openInVsCode aborts when the embedded closeActive reports false', async () => {
+    embedded!.closeResult = false;
+    await expect(hub.openInVsCode(S)).rejects.toThrow(/close/);
+    expect(d.opened).toEqual([]);
+  });
+
+  it('openInVsCode waits for a reconnecting embedded helper of a hub chat and fails if it never comes', async () => {
+    state.update(S, { openIn: 'hub' });
+    d.helpers.get = () => undefined;
+    await hub.openInVsCode(S);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S }], ['closeActive', undefined]]);
+    embedded = undefined; d.opened.length = 0; state.update(S, { openIn: 'hub' });
+    await expect(hub.openInVsCode(S)).rejects.toThrow(/did not connect/);
+    expect(d.opened).toEqual([]);
+  });
+
+  it('flows on different chats of one window do not interleave', async () => {
+    state.addSession({ sessionId: S2, cwd: 'c:/repos/demo/', origin: 'attached' });
+    embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
+      await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]); return true;
+    });
+    await Promise.all([hub.openInVsCode(S), hub.openInVsCode(S2)]);
+    expect(embedded!.calls).toEqual([
+      ['open', { sessionId: S }], ['closeActive', undefined], ['open', { sessionId: S2 }], ['closeActive', undefined],
+    ]);
+  });
+
+  it('a rejected native open notifies and does not fall back to the link', async () => {
+    native!.call.mockRejectedValue(new Error('timeout'));
+    expect(await hub.openInVsCode(S)).toBe('link');
+    expect(d.urls).toEqual([]);
+    expect(d.notes).toHaveLength(1);
+    expect(native!.call).toHaveBeenCalledWith('open', { sessionId: S }, 60_000);
+  });
+});
+
+describe('refresh capture limits', () => {
+  it('scans jsonl only after the grace, at most once per 30 s', async () => {
+    await hub.newSession(CWD);
+    const scan = vi.spyOn(d.index, 'scanAll');
+    nowMs += 10_000; await hub.refresh();
+    expect(scan).not.toHaveBeenCalled();
+    nowMs += 21_000; await hub.refresh();
+    expect(scan).toHaveBeenCalledTimes(1);
+    nowMs += 5_000; await hub.refresh();
+    expect(scan).toHaveBeenCalledTimes(1);
+    nowMs += 30_000; await hub.refresh();
+    expect(scan).toHaveBeenCalledTimes(2);
+  });
+
+  it('never runs two refreshes at once', async () => {
+    let active = 0, max = 0, runs = 0;
+    d.index.running = async () => { runs++; max = Math.max(max, ++active); await new Promise((r) => setTimeout(r, 10)); active--; return []; };
+    await Promise.all([hub.refresh(), hub.refresh(), hub.refresh()]);
+    expect(max).toBe(1);
+    expect(runs).toBe(2); // the in-flight run plus one trailing run for the later events
+  });
+
+  it('does not adopt a chat the registry shows in a normal VS Code', async () => {
+    await hub.newSession(CWD);
+    registry = [run(99, S2, CWD)];
+    nowMs += 31_000;
+    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 5000 }];
+    await hub.refresh();
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+  });
+
+  it('expires a pending chat that never got a session', async () => {
+    await hub.newSession(CWD);
+    nowMs += 11 * 60_000;
+    await hub.refresh();
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
+  });
+
+  it('a detached chat that is still running is not re-adopted until attached again', async () => {
+    registry = [run(10, S, CWD)];
+    await hub.detach(S);
+    await hub.refresh();
+    expect(state.state.sessions).toEqual([]);
+    await hub.attach([{ sessionId: S, cwd: CWD }]);
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
   });
 });
 
