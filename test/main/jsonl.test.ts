@@ -30,6 +30,13 @@ describe('readSessionMeta', () => {
     expect(m?.title).toBe('Tail title');
   });
 
+  it('prefers a /rename custom-title over ai-titles written after it', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, [
+      '{"type":"ai-title","aiTitle":"Auto"}', '{"type":"custom-title","customTitle":"Mine"}', '{"type":"ai-title","aiTitle":"Auto again"}',
+    ].join('\n') + '\n');
+    expect((await readSessionMeta(f))?.title).toBe('Mine');
+  });
+
   it('falls back to the head ai-title, then to last-prompt (80 chars)', async () => {
     const f1 = await tmpFile(`${ID}.jsonl`, '{"type":"ai-title","aiTitle":"Head"}\n');
     expect((await readSessionMeta(f1))?.title).toBe('Head');

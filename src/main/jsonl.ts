@@ -41,7 +41,9 @@ export async function readSessionMeta(
       tail = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text);
     }
     const first = (key: string) => [...head, ...tail].map((r) => str(r[key])).find(Boolean) ?? null;
-    const title = last(tail, 'ai-title', 'aiTitle') ?? last(head, 'ai-title', 'aiTitle')
+    // /rename writes custom-title; Claude keeps appending ai-title after it, so the custom one wins regardless of order.
+    const title = last(tail, 'custom-title', 'customTitle') ?? last(head, 'custom-title', 'customTitle')
+      ?? last(tail, 'ai-title', 'aiTitle') ?? last(head, 'ai-title', 'aiTitle')
       ?? (last(tail, 'last-prompt', 'lastPrompt') ?? last(head, 'last-prompt', 'lastPrompt'))?.slice(0, 80) ?? null;
     return { sessionId: path.basename(file, '.jsonl'), file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs };
   } catch {

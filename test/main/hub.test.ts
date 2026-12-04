@@ -31,7 +31,7 @@ let nativeAppears: boolean;
 let registry: RunningSession[];
 let extensions: string[];
 let confirmAnswer: number;
-let d: HubDeps & { opened: string[]; urls: string[]; installed: string[]; notes: string[]; shown: string[] };
+let d: HubDeps & { opened: string[]; urls: string[]; installed: string[]; notes: string[]; shown: string[]; revealed: string[] };
 let hub: Hub;
 let nowMs: number;
 
@@ -41,7 +41,7 @@ beforeEach(async () => {
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn('embedded'); native = conn('native'); nativeAppears = true;
   nowMs = 1000; registry = []; extensions = ['anthropic.claude-code', 'mindstack.agent-hub-helper']; confirmAnswer = 0;
-  const opened: string[] = [], urls: string[] = [], installed: string[] = [], notes: string[] = [], shown: string[] = [];
+  const opened: string[] = [], urls: string[] = [], installed: string[] = [], notes: string[] = [], shown: string[] = [], revealed: string[] = [];
   d = {
     state,
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
@@ -49,7 +49,7 @@ beforeEach(async () => {
       get: (kind) => (kind === 'embedded' ? embedded : native) as unknown as HelperConn | undefined,
       waitFor: async (kind) => (kind === 'embedded' ? embedded : nativeAppears ? native : null) as unknown as HelperConn | null,
     },
-    views: { show: (f) => { shown.push(f); } },
+    views: { show: (f) => { shown.push(f); }, reveal: (f) => { revealed.push(f); } },
     vscode: {
       listExtensions: async () => extensions, installExtension: async (x) => { installed.push(x); },
       openFolder: async (f) => { opened.push(f); }, openUrl: async (u) => { urls.push(u); },
@@ -58,7 +58,7 @@ beforeEach(async () => {
     helperVsix: 'helper.vsix',
     ui: { notify: (m) => { notes.push(m); }, confirm: async () => confirmAnswer },
     now: () => nowMs, nativeHelperTimeoutMs: 50, embeddedHelperTimeoutMs: 50,
-    opened, urls, installed, notes, shown,
+    opened, urls, installed, notes, shown, revealed,
   };
   hub = new Hub(d);
 });
@@ -115,6 +115,15 @@ describe('selectSession', () => {
     expect(d.shown).toEqual([CWD]);
     expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
     expect(state.state.sessions[0].openIn).toBe('hub');
+  });
+
+  it('reveals the view only after the chat is open, and also when the open fails', async () => {
+    embedded!.call.mockImplementationOnce(async () => { expect(d.revealed).toEqual([]); });
+    await hub.selectSession(S);
+    expect(d.revealed).toEqual([CWD]);
+    embedded = undefined;
+    await expect(hub.newSession(CWD)).rejects.toThrow(/did not connect/);
+    expect(d.revealed).toEqual([CWD, CWD]);
   });
 
   it('moves a chat running in native VS Code: native open+closeActive before embedded open', async () => {
@@ -225,7 +234,18 @@ describe('never two places at once', () => {
     registry = [run(99, S, CWD)];
     native = undefined; nativeAppears = false;
     await hub.selectSession(S);
-    expect(d.notes[0]).toMatch(/Close the chat in VS Code/);
+    expect(d.notes).toEqual(['Waiting for VS Code to close the chat...', expect.stringMatching(/Close the chat in VS Code/)]);
+    expect(embedded!.calls).toEqual([]);
+    expect(state.state.sessions[0].openIn).toBeNull();
+  });
+
+  it('Move here with the helper not installed in VS Code: says so at once, no wait', async () => {
+    registry = [run(99, S, CWD)];
+    native = undefined; extensions = ['anthropic.claude-code'];
+    const waitFor = vi.spyOn(d.helpers, 'waitFor');
+    await hub.selectSession(S);
+    expect(d.notes).toEqual([expect.stringMatching(/helper isn't installed/)]);
+    expect(waitFor).not.toHaveBeenCalledWith('native', expect.anything(), expect.anything());
     expect(embedded!.calls).toEqual([]);
     expect(state.state.sessions[0].openIn).toBeNull();
   });

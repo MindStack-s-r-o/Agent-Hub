@@ -9,7 +9,13 @@ export const MACHINE_SETTINGS = {
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
 };
 
-export const USER_SETTINGS_SEED = { 'extensions.autoUpdate': 'off', 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none' };
+// Trust off (D19): the hub only opens folders you picked, Claude keeps its own trust prompt, and Restricted Mode
+// would silently disable Claude behind the hidden status bar. Application-scoped, so it must be a user setting.
+export const USER_SETTINGS_SEED = {
+  'extensions.autoUpdate': 'off', 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none',
+  'security.workspace.trust.enabled': false,
+  'task.allowAutomaticTasks': 'off', // with trust off, a repo's folderOpen tasks would otherwise run unasked
+};
 
 // shortcut: plain JSON.parse, so JSONC (comments/trailing commas) counts as invalid; upgrade if VS Code-written JSONC shows up here.
 function parseObject(json: string | null): Record<string, unknown> | null {

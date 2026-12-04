@@ -54,7 +54,7 @@ normal VS Code without being open in two places.
 - Hub-side chat features that drift from the extension (the Agents-window problem again).
 - Changing the user's normal VS Code beyond installing our helper extension (and, with consent, the
   Claude extension). That includes its settings.
-- Weakening VS Code's protections in the embedded copy (e.g. turning workspace trust off).
+- Weakening VS Code's protections in the embedded copy, apart from workspace trust (off since D19).
 
 ## Constraints
 
@@ -191,8 +191,8 @@ Other findings the design absorbs (from the spikes and a review of the extension
   `workbench.editor.showTabs: single` (so a diff or file opened from the chat can be closed to get back;
   revisit after testing diffs).
 - **User settings** seeded into IndexedDB: `extensions.autoUpdate: "off"`,
-  `extensions.autoCheckUpdates: false`, `workbench.startupEditor: "none"`. Workspace trust stays **on**:
-  VS Code asks once per folder, as normal.
+  `extensions.autoCheckUpdates: false`, `workbench.startupEditor: "none"`,
+  `security.workspace.trust.enabled: false` (D19: Restricted Mode silently disabled Claude).
 - On window start the helper closes the side bar and panel and any Claude tabs the hub didn't ask for
   (restored ones).
 - Claude extension: ensure installed via the server's `code-server.cmd --extensions-dir …
@@ -290,8 +290,7 @@ tooltip = path), sessions sorted by last activity, each with title, relative tim
 - Added **Detach**. Dropped the handoff's org badge (the hub shouldn't care about the account).
 - Patch also restores **live streaming**.
 - Chats keep running in the background when you switch (you run several at once today).
-- Workspace trust stays on in the hub (VS Code asks once per folder) — reviewer: turning it off lets a
-  cloned repo's settings/tasks run programs without a prompt.
+- ~~Workspace trust stays on in the hub~~ — reversed by D19 after hands-on testing: trust is off.
 - Fixed serve-web port; tabs shown as `single` instead of hidden.
 - New-chat ID from Claude's live registry, matched to the hub's process tree.
 - "Back to the hub" closes the chat in normal VS Code first; chats running in the CLI get a warning.

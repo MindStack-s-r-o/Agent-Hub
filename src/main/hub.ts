@@ -12,7 +12,7 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'get' | 'waitFor'>;
-  views: { show(folder: string): void };
+  views: { show(folder: string): void; reveal(folder: string): void };
   vscode: Pick<VsCodeCli, 'listExtensions' | 'installExtension' | 'openFolder' | 'openUrl'>;
   hubPids(): Promise<Set<number>>;
   helperVsix: string;
@@ -70,13 +70,21 @@ export class Hub extends EventEmitter {
       const inVsCode = there.some((r) => r.entrypoint === 'claude-vscode') || (s.openIn === 'vscode' && (there.length > 0 || !!native));
       if (inVsCode) {
         if (await this.d.ui.confirm('This chat is open in VS Code. Move it here?', ['Move here', 'Cancel']) !== 0) return;
-        native ??= await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs) ?? undefined;
+        if (!native) {
+          // Without the helper nothing can close the chat there: say so now instead of waiting out the timeout.
+          if (!(await this.d.vscode.listExtensions()).includes(HELPER_EXT)) {
+            this.d.ui.notify("The hub can't close chats in your VS Code (its helper isn't installed there; \"Open in VS Code\" installs it). Close the chat in VS Code, then select it again.");
+            return;
+          }
+          this.d.ui.notify('Waiting for VS Code to close the chat...');
+          native = await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs) ?? undefined;
+        }
         if (!native) { this.d.ui.notify('Close the chat in VS Code first, then select it again.'); return; }
         await this.closeIn(native, sessionId);
       } else if (there.length) {
         this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
       }
-      await (await this.embedded(s.cwd)).call('open', { sessionId });
+      await this.inEmbedded(s.cwd, (c) => c.call('open', { sessionId }));
       this.d.state.update(sessionId, { openIn: 'hub' });
       await this.commit();
     });
@@ -89,7 +97,7 @@ export class Hub extends EventEmitter {
       this.pending.push(p);
       this.emit('changed');
       try {
-        await (await this.embedded(folder)).call('new');
+        await this.inEmbedded(folder, (c) => c.call('new'));
       } catch (e) {
         this.pending = this.pending.filter((x) => x !== p);
         this.emit('changed');
@@ -226,6 +234,11 @@ export class Hub extends EventEmitter {
     const conn = await this.d.helpers.waitFor('embedded', folder, this.d.embeddedHelperTimeoutMs);
     if (!conn) throw new Error(`Helper for ${folder} did not connect`);
     return conn;
+  }
+
+  /** Runs fn in the folder's view, then reveals it (also on failure, so the pane never stays blank). */
+  private async inEmbedded<T>(folder: string, fn: (c: HelperConn) => Promise<T>): Promise<T> {
+    try { return await fn(await this.embedded(folder)); } finally { this.d.views.reveal(folder); }
   }
 
   /** Focus the chat's tab, then close it; closeActive answers false when the active tab is not a Claude tab. */

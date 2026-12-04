@@ -35,6 +35,8 @@ export class ViewManager {
   private views = new Map<string, { folder: string; view: WebContentsView }>();
   private currentKey: string | null = null;
   private seeded: Promise<void> | null = null;
+  // New views stay hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
+  private loading = new Set<string>();
 
   constructor(private o: { window: BaseWindow; origin: string; token: string; left: number; onSwitchFolder: (folder: string) => void }) {
     const ses = session.fromPartition(PARTITION);
@@ -52,13 +54,19 @@ export class ViewManager {
     const key = folderKey(folder);
     if (!this.views.has(key)) this.create(key, folder);
     this.currentKey = key;
-    for (const [k, { view }] of this.views) view.setVisible(k === key);
+    for (const [k, { view }] of this.views) view.setVisible(k === key && !this.loading.has(k));
     this.layout();
+  }
+
+  reveal(folder: string): void {
+    const key = folderKey(folder);
+    if (this.loading.delete(key) && this.currentKey === key) this.views.get(key)?.view.setVisible(true);
   }
 
   destroyAll(): void {
     for (const { view } of this.views.values()) this.destroy(view);
     this.views.clear();
+    this.loading.clear();
     this.currentKey = null;
   }
 
@@ -126,6 +134,7 @@ export class ViewManager {
     const view = this.newView();
     const wc = view.webContents;
     this.views.set(key, { folder, view });
+    this.loading.add(key);
     this.o.window.contentView.addChildView(view);
     this.guardView(wc, folder);
 

@@ -2,7 +2,7 @@
 
 Run `npm start` and go through each check. Record the result and a note.
 
-1. New session in a scratch folder: VS Code trust prompt once, Claude trust prompt once, send a message,
+1. New session in a scratch folder: no VS Code trust prompt, Claude trust prompt once, send a message,
    the reply streams, and the item appears with the AI title.
 
    Result: [ ] pass [ ] fail — notes:

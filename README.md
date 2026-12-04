@@ -42,8 +42,8 @@ So `npm run build:helper` is only needed to rebuild the helper after changing it
    which takes about a minute. Progress shows in the left panel.
 3. The hub installs its helper extension and the Claude extension into its own server, then patches the
    Claude extension (see below).
-4. When you open a folder for the first time, VS Code asks whether you trust it, and Claude asks its own
-   trust question. Both are normal prompts, once per folder.
+4. When you open a folder for the first time, Claude asks its own trust question, once per folder.
+   VS Code's workspace trust is off in the hub (decisions.md D19).
 
 ## Using it
 
@@ -104,7 +104,8 @@ next start installs the latest version and patches it again. To stop patching en
   `Origin` header and requires mutual authentication.
 - Child processes get an environment rebuilt from the registry, not the hub's own, and are started
   without a shell.
-- Workspace trust stays on in the embedded VS Code.
+- Workspace trust is off in the embedded VS Code (D19): the hub only opens folders you picked, and Claude
+  keeps its own trust prompt. Don't point the hub at a repo you don't trust.
 - The hub's data files are in your user profile; it does not tighten their permissions beyond that.
 
 ## Known limitations

@@ -208,7 +208,8 @@ async function start(): Promise<void> {
   const vm = new ViewManager({
     window: window!, origin, token, left: LEFT_WIDTH,
     // The folder is a validated drive path but may contain '..'.
-    onSwitchFolder: (folder) => vm.show(path.win32.normalize(folder)),
+    // No hub flow follows a switch to reveal the view, so show it as it loads.
+    onSwitchFolder: (folder) => { const f = path.win32.normalize(folder); vm.show(f); vm.reveal(f); },
   });
   views = vm;
 
@@ -245,6 +246,9 @@ function init(): void {
     if (shutdownDone) return;
     e.preventDefault();
     if (shutdown) return;
+    // Cleanup (process listing, taskkill of the serve-web tree) takes ~2 s: don't leave a frozen-looking window up meanwhile.
+    const showWindow = (on: boolean) => { if (window && !window.isDestroyed()) on ? window.show() : window.hide(); };
+    showWindow(false);
     shutdown = (async () => {
       let ask = '';
       try {
@@ -254,7 +258,11 @@ function init(): void {
         console.error('busySessions failed:', errText(err));
         ask = "Couldn't check for running chats. Quit anyway?";
       }
-      if (ask && await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; return; }
+      if (ask) {
+        showWindow(true); // the confirm dialog is modal to the window
+        if (await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; return; }
+        showWindow(false);
+      }
       quitting = true;
       // Let an in-flight startup notice `quitting` (bounded: serve-web start can take minutes), then clean up what it started.
       await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
