@@ -1,10 +1,12 @@
-import { BaseWindow, WebContentsView, session, shell } from 'electron';
+import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
 import { mergeUserSettings } from './embeddedSetup.js';
 import { folderKey } from '../shared/paths.js';
 import { allowPermission, classifyNavigation, isAllowedSubframe, viewUrl } from './viewSecurity.js';
 
 const PARTITION = 'persist:agent-hub';
 const DB = 'vscode-web-db', STORE = 'vscode-userdata-store', KEY = '/User/settings.json';
+
+const SEED_TIMEOUT_MS = 20_000;
 
 const redact = (s: string) => s.replace(/tkn=[^&\s"']*/g, 'tkn=***');
 
@@ -33,7 +35,6 @@ export class ViewManager {
   private views = new Map<string, { folder: string; view: WebContentsView }>();
   private currentKey: string | null = null;
   private seeded: Promise<void> | null = null;
-  private lastNav = { url: '', t: 0 };
 
   constructor(private o: { window: BaseWindow; origin: string; token: string; left: number; onSwitchFolder: (folder: string) => void }) {
     const ses = session.fromPartition(PARTITION);
@@ -61,8 +62,8 @@ export class ViewManager {
     this.currentKey = null;
   }
 
-  private newView(): WebContentsView {
-    return new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  private newView(extra: { backgroundThrottling?: boolean } = {}): WebContentsView {
+    return new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, ...extra } });
   }
 
   private destroy(view: WebContentsView): void {
@@ -78,21 +79,47 @@ export class ViewManager {
   }
 
   // Only the first view of a run needs it; every later view reuses the already seeded IndexedDB of the shared partition.
+  // Bounded by SEED_TIMEOUT_MS so a stalled seed can never keep the first view from loading.
   private seed(): Promise<void> {
     this.seeded ??= (async () => {
-      const view = this.newView(); // never attached to the window
+      const view = this.newView({ backgroundThrottling: false }); // never attached to the window
+      this.guardView(view.webContents, null);
+      let timer: NodeJS.Timeout | undefined;
       try {
         const wc = view.webContents;
-        await wc.loadURL(`${this.o.origin}/?tkn=${this.o.token}`);
-        const existing = await wc.executeJavaScript(idbScript(READ_OP)) as string | null;
-        await wc.executeJavaScript(idbScript(writeOp(mergeUserSettings(existing))));
+        await Promise.race([
+          (async () => {
+            await wc.loadURL(`${this.o.origin}/?tkn=${this.o.token}`);
+            const existing = await wc.executeJavaScript(idbScript(READ_OP)) as string | null;
+            const merged = mergeUserSettings(existing);
+            if (merged === null) console.warn('settings seeding skipped: existing settings.json is not plain JSON');
+            else await wc.executeJavaScript(idbScript(writeOp(merged)));
+          })(),
+          new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('seeding timed out')), SEED_TIMEOUT_MS); }),
+        ]);
       } catch (err) {
         console.warn('settings seeding failed:', redact(String(err))); // best effort: the view still loads
       } finally {
+        clearTimeout(timer);
         if (!view.webContents.isDestroyed()) view.webContents.close();
       }
     })();
     return this.seeded;
+  }
+
+  // Navigation guards shared by the workspace views (folder set: acts on the verdict) and the seed view (null: only blocks).
+  private guardView(wc: WebContents, folder: string | null): void {
+    wc.on('will-frame-navigate', (e) => {
+      if (!e.isMainFrame) { if (!isAllowedSubframe(e.url, this.o.origin)) e.preventDefault(); return; }
+      const nav = classifyNavigation(e.url, this.o.origin, folder ?? '');
+      if (nav.action === 'allow') return;
+      e.preventDefault();
+      if (folder !== null) this.act(nav, e.url);
+    });
+    wc.setWindowOpenHandler(({ url }) => {
+      if (folder !== null) this.act(classifyNavigation(url, this.o.origin, folder), url);
+      return { action: 'deny' };
+    });
   }
 
   private create(key: string, folder: string): void {
@@ -100,24 +127,7 @@ export class ViewManager {
     const wc = view.webContents;
     this.views.set(key, { folder, view });
     this.o.window.contentView.addChildView(view);
-
-    const guard = (e: { url: string; preventDefault(): void }, isMainFrame: boolean) => {
-      if (!isMainFrame) { if (!isAllowedSubframe(e.url, this.o.origin)) e.preventDefault(); return; }
-      const nav = classifyNavigation(e.url, this.o.origin, folder);
-      if (nav.action === 'allow') return;
-      e.preventDefault();
-      // will-navigate and will-frame-navigate both fire for the main frame; act on one of them only.
-      const now = Date.now();
-      if (e.url === this.lastNav.url && now - this.lastNav.t < 500) return;
-      this.lastNav = { url: e.url, t: now };
-      this.act(nav, e.url);
-    };
-    wc.on('will-navigate', (e) => guard(e, true));
-    wc.on('will-frame-navigate', (e) => guard(e, e.isMainFrame));
-    wc.setWindowOpenHandler(({ url }) => {
-      this.act(classifyNavigation(url, this.o.origin, folder), url);
-      return { action: 'deny' };
-    });
+    this.guardView(wc, folder);
 
     this.seed()
       .then(() => wc.loadURL(viewUrl(this.o.origin, this.o.token, folder)))

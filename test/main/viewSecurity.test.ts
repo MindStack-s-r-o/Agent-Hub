@@ -27,6 +27,18 @@ describe('classifyNavigation', () => {
     for (const u of ['https://docs.anthropic.com/x', 'http://127.0.0.1:9999/', 'http://127.0.0.1.evil.com:8123/', 'https://127.0.0.1:8123/'])
       expect(classifyNavigation(u, O, 'C:\\X')).toEqual({ action: 'external' });
   });
+  it('denies a crafted or invalid folder param instead of passing it on', () => {
+    for (const f of ['%2F--install-extension%3Dx', '--x', 'vscode-vfs%3A%2F%2Fx', '', '%2Fnotadrive', 'c%3A%2FX'])
+      expect(classifyNavigation(O + '/?folder=' + f, O, 'C:\\X'), f).toEqual({ action: 'deny' });
+    expect(folderFromUrl(O + '/?folder=%2F--install-extension%3Dx', O)).toBeNull();
+    expect(folderFromUrl(O + '/?folder=', O)).toBeNull();
+    expect(folderFromUrl('https://evil.com/?folder=vscode-vfs%3A%2F%2Fx', O)).toBeNull();
+  });
+  it('denies same-origin urls that would replace the workspace or load an extension path', () => {
+    for (const q of ['workspace=%2Fc%3A%2Fx.code-workspace', 'ew=%2Fc%3A%2Fext', 'payload=%5B%5D', 'folder=%2Fc%3A%2FX&ew=1'])
+      expect(classifyNavigation(O + '/?' + q, O, 'C:\\X'), q).toEqual({ action: 'deny' });
+    expect(classifyNavigation('https://evil.com/?ew=1', O, 'C:\\X')).toEqual({ action: 'external' });
+  });
   it('denies everything that is not http(s)', () => {
     for (const u of ['file:///C:/x', 'javascript:alert(1)', 'data:text/html,hi', 'about:blank', 'vscode://x', 'nonsense'])
       expect(classifyNavigation(u, O, 'C:\\X')).toEqual({ action: 'deny' });
@@ -38,10 +50,15 @@ describe('isAllowedSubframe', () => {
     expect(isAllowedSubframe(O + '/x', O)).toBe(true);
     expect(isAllowedSubframe('https://0abc.vscode-cdn.net/stable/x/index.html', O)).toBe(true);
   });
+  it('allows about:blank/srcdoc and blob urls of the server or a cdn origin', () => {
+    for (const u of ['about:blank', 'about:srcdoc', 'blob:' + O + '/1-2', 'blob:https://0abc.vscode-cdn.net/1-2'])
+      expect(isAllowedSubframe(u, O), u).toBe(true);
+  });
   it('rejects lookalikes, non-https cdn, other ports and bad schemes', () => {
     for (const u of ['https://vscode-cdn.net.evil.com/', 'https://evilvscode-cdn.net/', 'https://a.b.vscode-cdn.net/', 'https://vscode-cdn.net/',
       'http://0abc.vscode-cdn.net/', 'https://0abc.vscode-cdn.net:8443/', 'https://vscode-cdn.net@evil.com/', 'https://x.vscode-cdn.net@evil.com/',
-      'http://127.0.0.1:9999/', 'javascript:1', 'data:text/html,x', 'file:///C:/x', 'about:blank', 'nonsense'])
+      'http://127.0.0.1:9999/', 'javascript:1', 'data:text/html,x', 'file:///C:/x', 'about:config', 'about:blank#x', 'blob:null/abc',
+      'blob:https://evil.com/abc', 'blob:http://0abc.vscode-cdn.net/abc', 'blob:blob:http://127.0.0.1:8123/abc', 'nonsense'])
       expect(isAllowedSubframe(u, O), u).toBe(false);
   });
 });

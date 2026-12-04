@@ -11,16 +11,18 @@ export const MACHINE_SETTINGS = {
 
 export const USER_SETTINGS_SEED = { 'extensions.autoUpdate': 'off', 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none' };
 
-// shortcut: plain JSON.parse, so a settings.json with comments counts as invalid and is replaced; upgrade if VS Code-written JSONC shows up here.
-function parseObject(json: string | null): Record<string, unknown> {
+// shortcut: plain JSON.parse, so JSONC (comments/trailing commas) counts as invalid; upgrade if VS Code-written JSONC shows up here.
+function parseObject(json: string | null): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(json ?? '');
-    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-  } catch { return {}; }
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch { return null; }
 }
 
-export function mergeUserSettings(existingJson: string | null): string {
-  return JSON.stringify({ ...parseObject(existingJson), ...USER_SETTINGS_SEED }, null, 2);
+/** Existing user settings plus the seed; null when existing settings are present but unparsable (leave them untouched). */
+export function mergeUserSettings(existingJson: string | null): string | null {
+  const existing = existingJson === null ? {} : parseObject(existingJson);
+  return existing && JSON.stringify({ ...existing, ...USER_SETTINGS_SEED }, null, 2);
 }
 
 export async function writeMachineSettings(dataDir: string): Promise<void> {

@@ -32,10 +32,14 @@ describe('writeMachineSettings', () => {
 
 describe('mergeUserSettings', () => {
   it('seeds over existing keys', () => {
-    expect(JSON.parse(mergeUserSettings('{"a":1,"extensions.autoUpdate":"on"}'))).toEqual({ a: 1, ...USER_SETTINGS_SEED });
+    expect(JSON.parse(mergeUserSettings('{"a":1,"extensions.autoUpdate":"on"}')!)).toEqual({ a: 1, ...USER_SETTINGS_SEED });
   });
-  it('handles null and invalid input', () => {
-    expect(JSON.parse(mergeUserSettings(null))).toEqual(USER_SETTINGS_SEED);
-    expect(JSON.parse(mergeUserSettings('nope'))).toEqual(USER_SETTINGS_SEED);
+  it('seeds when there are no settings yet', () => {
+    expect(JSON.parse(mergeUserSettings(null)!)).toEqual(USER_SETTINGS_SEED);
+  });
+  it('leaves unparsable existing settings (JSONC) alone by returning null', () => {
+    expect(mergeUserSettings('{ // my theme\n "a": 1, }')).toBeNull();
+    expect(mergeUserSettings('nope')).toBeNull();
+    expect(mergeUserSettings('[1]')).toBeNull();
   });
 });
