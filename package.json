@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "vitest run",
-    "start": "npm run build && electron dist/main.js",
+    "start": "node scripts/start.mjs",
     "build:helper": "node helper/build.mjs"
   },
   "dependencies": {
@@ -20,6 +20,7 @@
     "@types/ws": "^8.18.2",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
