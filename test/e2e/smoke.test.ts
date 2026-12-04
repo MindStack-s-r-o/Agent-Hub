@@ -46,7 +46,6 @@ describe.skipIf(process.platform !== 'win32')('app smoke', () => {
     }, js);
 
     await until('left panel buttons', 180_000, async () => /New session[\s\S]*Attach/.test(String(await panel('document.body.innerText'))));
-    expect(await panel('window.hub.list()')).toEqual([]);
 
     const tunnels = await until('code-tunnel.exe child', 180_000, async () => {
       const procs = await listProcesses();
@@ -55,6 +54,7 @@ describe.skipIf(process.platform !== 'win32')('app smoke', () => {
     });
     expect(tunnels).toHaveLength(1);
     await until('startup finished', 180_000, () => app!.evaluate(() => (globalThis as { agentHubReady?: boolean }).agentHubReady === true));
+    expect(await panel('window.hub.list()')).toEqual([]); // the real Hub answers now
     expect(fs.existsSync(path.join(dataDir, 'hub.json'))).toBe(true);
 
     const exited = new Promise<void>((r) => app!.process().once('exit', () => r()));

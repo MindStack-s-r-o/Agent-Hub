@@ -9,6 +9,7 @@ import { writeMachineSettings } from './embeddedSetup.js';
 import { ensurePatchedClaude } from './extensionManager.js';
 import { HelperServer } from './helperServer.js';
 import { Hub } from './hub.js';
+import { allowedFolder, resolveAttach } from './ipcInput.js';
 import { claudeDir, hubDataDir } from './paths.js';
 import { descendants, listProcesses } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
@@ -31,11 +32,14 @@ const errText = (e: unknown) => redactToken(e instanceof Error ? e.message : Str
 
 let window: BaseWindow | undefined;
 let left: WebContentsView | undefined;
-let lastStatus = '';
-function status(text: string): void {
-  lastStatus = redactToken(text);
-  if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:status', lastStatus);
+// A transient notice (progress, errors, hub messages) is shown in front of the persistent banner (patch notes).
+let notice = '';
+let banner = '';
+function render(): string { return [notice, banner].filter(Boolean).join(' · '); }
+function send(): void {
+  if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:status', redactToken(render()));
 }
+function status(text: string): void { notice = text; send(); }
 
 let state: StateStore; // loaded in start(), before any handler can run
 const index = new SessionIndex(claudeDir());
@@ -47,6 +51,8 @@ let unwatch: (() => void) | undefined;
 let shutdown: Promise<void> | undefined;
 let shutdownDone = false;
 let quitting = false;
+let startup: Promise<unknown> = Promise.resolve();
+let browsed: string | null = null; // last folder picked with Browse: the only free-form folder hub:new accepts
 
 const confirm = async (message: string, buttons: string[]): Promise<number> => {
   const opts = { type: 'question' as const, message, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true };
@@ -75,25 +81,22 @@ function registerIpc(): void {
   handle('hub:list', [], () => hub?.list() ?? []);
   handle('hub:select', undefined, (id: unknown) => readyHub().selectSession(String(id)));
   handle('hub:new', undefined, async (folder: unknown) => {
-    // Drive paths only: that is all the embedded VS Code can open by URL.
-    if (typeof folder !== 'string' || !/^[a-zA-Z]:[\\/]/.test(folder)) throw new Error('Invalid folder');
-    const f = path.win32.normalize(folder);
+    const f = allowedFolder(folder, await index.recentWorkspaces(), browsed);
     if (!fs.statSync(f, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Folder not found: ${f}`);
     await readyHub().newSession(f);
   });
   handle('hub:workspaces', [], () => index.recentWorkspaces());
   handle('hub:browseFolder', null, async () => {
     const r = await dialog.showOpenDialog(window!, { properties: ['openDirectory'] });
-    return r.canceled ? null : r.filePaths[0] ?? null;
+    browsed = r.canceled ? null : r.filePaths[0] ?? null;
+    return browsed;
   });
-  handle('hub:attachCandidates', [], async () => {
+  const attachCandidates = async () => {
     const mine = new Set(state.state.sessions.map((s) => s.sessionId));
     return (await index.scanAll()).filter((m) => m.cwd && !mine.has(m.sessionId));
-  });
-  handle('hub:attach', undefined, (ids: unknown) => {
-    if (!Array.isArray(ids)) throw new Error('Invalid sessions');
-    return readyHub().attach(ids.map((i) => ({ sessionId: i?.sessionId, cwd: i?.cwd })));
-  });
+  };
+  handle('hub:attachCandidates', [], attachCandidates);
+  handle('hub:attach', undefined, async (ids: unknown) => readyHub().attach(resolveAttach(ids, await attachCandidates())));
   handle('hub:contextMenu', undefined, (id: unknown) => {
     if (!isUuid(id)) return;
     const h = readyHub();
@@ -119,7 +122,7 @@ function createWindow(): void {
   const wc = view.webContents;
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('did-finish-load', () => status(lastStatus));
+  wc.on('did-finish-load', send);
   win.contentView.addChildView(view);
   const layout = () => view.setBounds({ x: 0, y: 0, width: LEFT_WIDTH, height: win.getContentBounds().height });
   layout();
@@ -156,6 +159,7 @@ async function start(): Promise<void> {
   const install = locateVsCode();
   const env = buildCleanEnv();
   await helperServer.start(path.join(dataDir, 'hub.json'));
+  if (quitting) return; // shutdown awaits this function, then stops what was started
   const port = await pickPort(state.state.port);
   state.setPort(port);
   await state.save();
@@ -164,11 +168,16 @@ async function start(): Promise<void> {
   await writeFileAtomic(tokenFile, token);
 
   const serverDataDir = path.join(dataDir, 'server');
-  const sw = new ServeWeb({ install, env, port, tokenFile, dataDir: serverDataDir, logFile: path.join(dataDir, 'serve.log') });
+  if (quitting) return;
+  const logFile = path.join(dataDir, 'serve.log');
+  const sw = new ServeWeb({ install, env, port, tokenFile, dataDir: serverDataDir, logFile });
   serveWeb = sw;
-  sw.on('progress', (line: string) => status(line));
+  const onProgress = (line: string) => status(line);
+  sw.on('progress', onProgress);
   status('Starting the VS Code server (the first run downloads it)...');
-  const { origin, serverDir } = await sw.start();
+  let started: { origin: string; serverDir: string };
+  try { started = await sw.start(); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
+  const { origin, serverDir } = started;
   if (quitting) return;
   sw.on('exit', (code) => { if (!quitting) status(`The VS Code server stopped (exit ${code}). Restart Agent Hub.`); });
 
@@ -177,6 +186,7 @@ async function start(): Promise<void> {
   const cli = new ServerCli(serverDir, extensionsDir, env);
   const notes: string[] = [];
 
+  if (quitting) return;
   const vsix = path.join(appDir, 'helper', 'dist', 'agent-hub-helper.vsix');
   try {
     const want = (JSON.parse(fs.readFileSync(path.join(appDir, 'helper', 'package.json'), 'utf8')) as { version: string }).version;
@@ -186,6 +196,7 @@ async function start(): Promise<void> {
     }
   } catch (e) { notes.push(`Helper extension not installed: ${errText(e)}. Run "npm run build:helper".`); }
 
+  if (quitting) return;
   status('Checking the Claude extension...');
   const claude = await ensurePatchedClaude(cli, extensionsDir, path.join(dataDir, 'tmp-claude-ext'));
   if (claude.version === null) notes.push('Claude extension is not installed');
@@ -222,7 +233,8 @@ async function start(): Promise<void> {
   hub = h;
   unwatch = index.watch(refresh);
   await refresh();
-  status(notes.join(' · '));
+  banner = notes.join(' · ');
+  status('');
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
 }
 
@@ -234,10 +246,18 @@ function init(): void {
     e.preventDefault();
     if (shutdown) return;
     shutdown = (async () => {
-      const busy = hub ? await hub.busySessions().catch(() => []) : [];
-      const n = busy.length;
-      if (n && await confirm(`${n === 1 ? '1 chat is' : `${n} chats are`} still working. Quit anyway?`, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; return; }
+      let ask = '';
+      try {
+        const n = hub ? (await hub.busySessions()).length : 0;
+        if (n) ask = `${n === 1 ? '1 chat is' : `${n} chats are`} still working. Quit anyway?`;
+      } catch (err) {
+        console.error('busySessions failed:', errText(err));
+        ask = "Couldn't check for running chats. Quit anyway?";
+      }
+      if (ask && await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; return; }
       quitting = true;
+      // Let an in-flight startup notice `quitting` (bounded: serve-web start can take minutes), then clean up what it started.
+      await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
       unwatch?.();
       try { views?.destroyAll(); } catch (err) { console.error('destroyAll failed:', errText(err)); }
       // Never block quit on cleanup: taskkill can report a descendant exiting mid-kill even though the tree is dead.
@@ -247,7 +267,8 @@ function init(): void {
       app.quit();
     })();
   });
-  void app.whenReady().then(start).catch((e) => {
+  startup = app.whenReady().then(start);
+  startup.catch((e) => {
     if (quitting) return;
     console.error('startup failed:', errText(e));
     dialog.showErrorBox('Agent Hub could not start', errText(e));

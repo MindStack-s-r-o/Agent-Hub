@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { allowedFolder, resolveAttach } from '../../src/main/ipcInput.js';
+import type { SessionMeta } from '../../src/shared/types.js';
+
+const ws = [{ cwd: 'C:\\Repos\\demo' }];
+const id = '11111111-1111-4111-8111-111111111111';
+const meta = (sessionId: string, cwd: string | null): SessionMeta => ({ sessionId, file: 'f', cwd, title: null, entrypoint: null, lastActivity: 0 });
+
+describe('allowedFolder', () => {
+  it('accepts a known workspace (case, slashes, ..) and the browsed folder', () => {
+    expect(allowedFolder('c:/repos/DEMO/', ws, null)).toBe('c:\\repos\\DEMO\\');
+    expect(allowedFolder('C:\\Repos\\x\\..\\demo', ws, null)).toBe('C:\\Repos\\demo');
+    expect(allowedFolder('D:\\other', ws, 'D:\\other')).toBe('D:\\other');
+  });
+  it('rejects unknown folders and non drive paths', () => {
+    expect(() => allowedFolder('C:\\Windows', ws, null)).toThrow('Unknown folder');
+    expect(() => allowedFolder('C:\\Windows', ws, 'D:\\other')).toThrow('Unknown folder');
+    expect(() => allowedFolder('\\\\server\\share', ws, '\\\\server\\share')).toThrow('Invalid folder');
+    expect(() => allowedFolder(5, ws, null)).toThrow('Invalid folder');
+  });
+});
+
+describe('resolveAttach', () => {
+  it('uses the cwd from the index, not the renderer', () => {
+    expect(resolveAttach([{ sessionId: id, cwd: 'C:\\evil' }], [meta(id, 'C:\\real')])).toEqual([{ sessionId: id, cwd: 'C:\\real' }]);
+  });
+  it('rejects unknown ids, missing cwd and bad shapes', () => {
+    expect(() => resolveAttach([{ sessionId: id }], [])).toThrow('Unknown session');
+    expect(() => resolveAttach([{ sessionId: id }], [meta(id, null)])).toThrow('Unknown session');
+    expect(() => resolveAttach([null], [meta(id, 'C:\\a')])).toThrow('Unknown session');
+    expect(() => resolveAttach('x', [])).toThrow('Invalid sessions');
+  });
+});
