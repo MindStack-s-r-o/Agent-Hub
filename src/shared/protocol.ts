@@ -30,3 +30,14 @@ export function verifyMac(token: string, nonce: string, m: string): boolean {
 export function isUuid(s: unknown): s is string {
   return typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
+
+// Domain-separated macs: a reply mac can never be replayed as a hello mac (reflection attack).
+export function replyMac(token: string, helperNonce: string): string {
+  return mac(token, 'agent-hub/reply:' + helperNonce);
+}
+export function helloMac(token: string, helperNonce: string, hubNonce: string): string {
+  return mac(token, 'agent-hub/hello:' + helperNonce + ':' + hubNonce);
+}
+export function verifyHelloMac(token: string, helperNonce: string, hubNonce: string, m: string): boolean {
+  return verifyMac(token, 'agent-hub/hello:' + helperNonce + ':' + hubNonce, m);
+}

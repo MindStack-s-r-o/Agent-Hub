@@ -6,7 +6,7 @@ import { writeFileAtomic } from './atomicWrite.js';
 import { folderKey } from '../shared/paths.js';
 import type { TabInfo } from '../shared/types.js';
 import {
-  HELLO_TIMEOUT_MS, MAX_PAYLOAD, mac, verifyMac,
+  HELLO_TIMEOUT_MS, MAX_PAYLOAD, replyMac, verifyHelloMac,
   type Command, type HelperKind, type HelperToHub, type HubToHelper,
 } from '../shared/protocol.js';
 
@@ -30,7 +30,13 @@ export class HelperServer extends EventEmitter {
   private hubJsonFile?: string;
   private conns: HelperConn[] = []; // in hello order; newest last
 
+  constructor() {
+    super();
+    this.setMaxListeners(0); // one 'hello' listener per pending waitFor
+  }
+
   async start(hubJsonFile: string): Promise<{ port: number; token: string }> {
+    if (this.wss) throw new Error('HelperServer already started');
     const token = randomBytes(32).toString('hex');
     const wss = new WebSocketServer({
       host: '127.0.0.1',
@@ -41,7 +47,7 @@ export class HelperServer extends EventEmitter {
     });
     await new Promise<void>((res, rej) => { wss.once('listening', res); wss.once('error', rej); });
     wss.on('connection', (ws) => this.accept(ws, token));
-    wss.on('error', () => {});
+    wss.on('error', (e) => console.error('helper server error:', e.message));
     this.wss = wss;
     const port = (wss.address() as { port: number }).port;
     this.hubJsonFile = hubJsonFile;
@@ -89,6 +95,7 @@ export class HelperServer extends EventEmitter {
   private accept(ws: WebSocket, token: string): void {
     const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
     let nextId = 1;
+    let helperNonce: string | undefined;
     let hubNonce: string | undefined;
     let conn: HelperConn | undefined;
     const send = (m: HubToHelper) => ws.send(JSON.stringify(m));
@@ -112,11 +119,12 @@ export class HelperServer extends EventEmitter {
       if (!m || typeof m !== 'object') return kill();
 
       if (!conn) {
-        if (m.type === 'challenge' && hubNonce === undefined && typeof m.nonce === 'string' && NONCE_RE.test(m.nonce)) {
+        if (m.type === 'challenge' && helperNonce === undefined && typeof m.nonce === 'string' && NONCE_RE.test(m.nonce)) {
+          helperNonce = m.nonce;
           hubNonce = randomBytes(16).toString('hex');
-          return send({ type: 'challengeReply', mac: mac(token, m.nonce), nonce: hubNonce });
+          return send({ type: 'challengeReply', mac: replyMac(token, m.nonce), nonce: hubNonce });
         }
-        if (m.type === 'hello' && hubNonce !== undefined && verifyMac(token, hubNonce, m.mac)
+        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac)
           && (m.kind === 'embedded' || m.kind === 'native') && nonEmpty(m.folder) && nonEmpty(m.windowId)) {
           clearTimeout(helloTimer);
           const { kind, folder, windowId } = m;
@@ -145,7 +153,9 @@ export class HelperServer extends EventEmitter {
         clearTimeout(p.timer);
         return m.ok ? p.resolve(m.value) : p.reject(new Error(typeof m.error === 'string' ? m.error : 'helper command failed'));
       }
-      if (m.type === 'tabsChanged' && validTabs(m.tabs)) return void this.emit('tabsChanged', conn, m.tabs);
+      if (m.type === 'tabsChanged' && validTabs(m.tabs)) {
+        return void this.emit('tabsChanged', conn, m.tabs.map((t) => ({ label: t.label, active: t.active, column: t.column ?? undefined })));
+      }
       kill();
     });
   }

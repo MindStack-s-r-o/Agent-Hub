@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
-import { mac, HELLO_TIMEOUT_MS } from '../../src/shared/protocol.js';
+import { replyMac, helloMac, HELLO_TIMEOUT_MS } from '../../src/shared/protocol.js';
 
 let dir: string, hubJson: string, server: HelperServer, port: number, token: string;
 const clients: WebSocket[] = [];
@@ -37,8 +37,8 @@ async function connect(folder = 'c:\\Repos\\x', kind: 'embedded' | 'native' = 'e
   const reply = nextMsg(ws);
   ws.send(JSON.stringify({ type: 'challenge', nonce: hn }));
   const r = await reply;
-  expect(r.mac).toBe(mac(token, hn));
-  ws.send(JSON.stringify({ type: 'hello', mac: mac(useToken, r.nonce), kind, folder, windowId }));
+  expect(r.mac).toBe(replyMac(token, hn));
+  ws.send(JSON.stringify({ type: 'hello', mac: helloMac(useToken, hn, r.nonce), kind, folder, windowId }));
   return ws;
 }
 const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', res));
@@ -147,10 +147,11 @@ describe('HelperServer', () => {
     let hello = false;
     server.on('hello', () => { hello = true; });
     const ws = await open();
+    const hn = randomBytes(16).toString('hex');
     const reply = nextMsg(ws);
-    ws.send(JSON.stringify({ type: 'challenge', nonce: randomBytes(16).toString('hex') }));
+    ws.send(JSON.stringify({ type: 'challenge', nonce: hn }));
     const r = await reply;
-    ws.send(JSON.stringify({ type: 'hello', mac: mac(token, r.nonce), ...fields }));
+    ws.send(JSON.stringify({ type: 'hello', mac: helloMac(token, hn, r.nonce), ...fields }));
     await closed(ws);
     expect(hello).toBe(false);
   });
@@ -172,5 +173,64 @@ describe('HelperServer', () => {
     await connect('c:\\Repos\\x');
     expect(await p).toMatchObject({ folder: 'c:\\Repos\\x' });
     expect(await server.waitFor('embedded', 'c:\\repos\\X', 10)).not.toBeNull();
+  });
+
+  it('rejects the reflection attack: a reply mac from socket B is not a valid hello for socket A', async () => {
+    let hello = false;
+    server.on('hello', () => { hello = true; });
+    const a = await open();
+    const ra = nextMsg(a);
+    const hnA = randomBytes(16).toString('hex');
+    a.send(JSON.stringify({ type: 'challenge', nonce: hnA }));
+    const hubNonceA = (await ra).nonce;
+    const b = await open();
+    const rb = nextMsg(b);
+    b.send(JSON.stringify({ type: 'challenge', nonce: hubNonceA }));
+    const reflected = (await rb).mac;
+    a.send(JSON.stringify({ type: 'hello', mac: reflected, kind: 'embedded', folder: 'c:/x', windowId: 'w' }));
+    await closed(a);
+    expect(hello).toBe(false);
+  });
+
+  it('closes on a second challenge', async () => {
+    const ws = await open();
+    const r = nextMsg(ws);
+    const nonce = randomBytes(16).toString('hex');
+    ws.send(JSON.stringify({ type: 'challenge', nonce }));
+    await r;
+    ws.send(JSON.stringify({ type: 'challenge', nonce }));
+    await closed(ws);
+  });
+
+  it.each([
+    ['tabsChanged', { type: 'tabsChanged', tabs: [] }],
+    ['result', { type: 'result', id: 1, ok: true }],
+  ])('closes on %s before hello', async (_n, msg) => {
+    const ws = await open();
+    ws.send(JSON.stringify(msg));
+    await closed(ws);
+  });
+
+  it('normalises tab column null to undefined', async () => {
+    const ws = await connect();
+    await onceHello();
+    const t = new Promise<unknown>((res) => server.once('tabsChanged', (_c, tabs) => res(tabs)));
+    ws.send(JSON.stringify({ type: 'tabsChanged', tabs: [{ label: 'a', active: false, column: null }] }));
+    expect(await t).toEqual([{ label: 'a', active: false, column: undefined }]);
+  });
+
+  it('waitFor removes its hello listener on timeout and on success', async () => {
+    const base = server.listenerCount('hello');
+    await server.waitFor('native', 'C:/y', 20);
+    expect(server.listenerCount('hello')).toBe(base);
+    const p = server.waitFor('embedded', 'c:/z', 2000);
+    expect(server.listenerCount('hello')).toBe(base + 1);
+    await connect('c:/z');
+    await p;
+    expect(server.listenerCount('hello')).toBe(base);
+  });
+
+  it('start() twice throws', async () => {
+    await expect(server.start(hubJson)).rejects.toThrow(/already started/);
   });
 });
