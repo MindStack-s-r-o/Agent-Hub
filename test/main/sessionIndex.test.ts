@@ -41,6 +41,23 @@ it('watch fires once (debounced) on a change and stops after dispose', async () 
   await fs.writeFile(path.join(dir, 'sessions', '1.json'), '{}');
   await fs.writeFile(path.join(dir, 'sessions', '2.json'), '{}');
   await new Promise((r) => setTimeout(r, 700));
+  expect(n).toBe(1);
+  stop();
+  await fs.writeFile(path.join(dir, 'sessions', '3.json'), '{}');
+  await new Promise((r) => setTimeout(r, 700));
+  expect(n).toBe(1);
+});
+
+it('watch sees subfolders created after watch() starts and ignores other paths', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-idx-'));
+  let n = 0;
+  const stop = new SessionIndex(dir).watch(() => n++);
+  await fs.writeFile(path.join(dir, 'unrelated.txt'), 'x');
+  await new Promise((r) => setTimeout(r, 700));
+  expect(n).toBe(0);
+  await fs.mkdir(path.join(dir, 'sessions'));
+  await fs.writeFile(path.join(dir, 'sessions', '1.json'), '{}');
+  await new Promise((r) => setTimeout(r, 700));
   stop();
   expect(n).toBe(1);
 });

@@ -58,10 +58,14 @@ export class SessionIndex {
   watch(onChange: () => void): () => void {
     let timer: NodeJS.Timeout | undefined;
     const fire = () => { clearTimeout(timer); timer = setTimeout(onChange, 300); };
-    // realpath: on 8.3 short paths (e.g. os.tmpdir()) libuv's recursive watch asserts and kills the process
-    const watchers = ['projects', 'sessions'].flatMap((d) => {
-      try { return [fs.watch(fs.realpathSync.native(path.join(this.claudeDir, d)), { recursive: true }, fire)]; } catch { return []; }
-    });
-    return () => { clearTimeout(timer); watchers.forEach((w) => w.close()); };
+    // Watch claudeDir itself (not projects/sessions) so subfolders Claude creates later are still seen.
+    // realpath: on 8.3 short paths (e.g. os.tmpdir()) libuv's recursive watch asserts and kills the process.
+    let watcher: fs.FSWatcher | undefined;
+    try {
+      watcher = fs.watch(fs.realpathSync.native(this.claudeDir), { recursive: true }, (_e, name) => {
+        if (name && /^(projects|sessions)([\\/]|$)/.test(name.toString())) fire();
+      });
+    } catch { /* claudeDir missing: nothing to watch */ }
+    return () => { clearTimeout(timer); watcher?.close(); };
   }
 }
