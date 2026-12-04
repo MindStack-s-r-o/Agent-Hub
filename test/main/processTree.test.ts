@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildCleanEnv } from '../../src/main/cleanEnv.js';
 import { descendants, listProcesses } from '../../src/main/processTree.js';
 
 describe('descendants', () => {
@@ -12,5 +13,9 @@ describe.runIf(process.platform === 'win32')('listProcesses', () => {
   it('lists this process', async () => {
     const procs = await listProcesses();
     expect(procs.find((p) => p.pid === process.pid)?.ppid).toBe(process.ppid);
+  });
+
+  it('rejects on timeout', async () => {
+    await expect(listProcesses(buildCleanEnv(), 1)).rejects.toThrow(/timed out/);
   });
 });
