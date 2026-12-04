@@ -41,7 +41,7 @@ saved normally; opening a chat by ID works.
 moving and minimising are fragile; kept as fallback); a VS Code fork; the hub as a VS Code extension; the
 Claude Desktop app (filters by org, no VS Code option); third-party GUIs.
 **Consequence:** you must have VS Code installed; the hub's embedded VS Code has its own settings and
-extensions, separate from your normal one.
+extensions, separate from your normal one. A move to VSCodium is planned (D20).
 
 ### D7. Patch the hub's copy of the Claude extension — user
 In serve-web the extension sees a "remote" window (`vscode.env.remoteName = 127.0.0.1:<port>`) and turns
@@ -81,11 +81,9 @@ per-origin, so a new port each start would reset both. The port is picked once a
 
 ## Security
 
-### D13. serve-web on loopback with a token; workspace trust stays on — build
+### D13. serve-web on loopback with a token — build
 serve-web gives code execution as you to anyone who reaches it: 127.0.0.1 only, a fresh 32-byte token
-each start, never logged. VS Code's workspace trust stays **on** in the embedded copy (turning it off
-would let a cloned repo's settings/tasks run programs without asking); VS Code and Claude each ask once
-per folder.
+each start, never logged. (Workspace trust was kept on here; reversed by D19.)
 
 ### D14. Child processes: no shell, clean environment — build
 Every process is spawned without a shell (folder names with `&`, `%`, `^` can't inject commands) and with
@@ -118,6 +116,22 @@ Two Claude processes appending to one session file is the failure to avoid.
   didn't happen is an error.
 - All flows that drive the same window are serialized.
 
+## After hands-on testing
+
+### D19. Workspace trust off in the embedded VS Code — build, after testing (replaces part of D13)
+In the first real run Claude never started: the fresh embedded profile opened every folder in Restricted
+Mode, which disables extensions without untrusted-workspace support (Claude has none), and the hub hides
+the status bar that shows it. The only symptom was "command 'claude-vscode.editor.open' not found".
+VS Code has no setting to pre-trust folders, and an extension can't grant trust, so the choice was a
+trust click per folder or trust off. Trust is off (`security.workspace.trust.enabled: false`, user
+setting, re-applied each start). Accepted cost: a folder's `.vscode` settings/tasks can run programs when
+the hub opens it. Why that's acceptable: the hub only opens folders you picked (your recent Claude
+workspaces or Browse), Claude runs commands as you in them anyway, and Claude's own trust prompt stays.
+`task.allowAutomaticTasks: "off"` closes the most direct path (a repo's `runOn: folderOpen` tasks).
+Narrower options checked and rejected: VS Code has no trusted-folders setting to pre-fill; declaring
+untrusted support in Claude's manifest would be a third patch site that every update can break.
+Your normal VS Code is untouched.
+
 ## How it was built
 
 ### D18. Spikes before design; subagent-driven implementation — user
@@ -132,6 +146,14 @@ Build rulings recorded during implementation: R1 helper uses `ws` (no Origin hea
 connection logic separate from the VS Code API for testing; R5 serve-web is stopped with a forced tree
 kill (a graceful kill can't stop the windowless process); R6 domain-separated handshake MACs; R7/R8
 handover rules above. Full log: `.superpowers/sdd/2026-12-04-agent-hub/progress.md` (local, not committed).
+
+## Planned
+
+### D20. Move the embedded editor to VSCodium — user (planned, not started)
+We aim to replace your installed VS Code (D6) with VSCodium's web server build (`reh-web`), pinned to a
+version and prepared during the Agent Hub build, so the hub no longer needs VS Code installed to show
+chats. "Open in VS Code" then only opens the folder in your normal VS Code. Design:
+`docs/superpowers/specs/2026-12-05-single-window-design.md`, Part B.
 
 ## Open items
 

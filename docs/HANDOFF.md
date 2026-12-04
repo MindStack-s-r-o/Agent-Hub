@@ -37,6 +37,7 @@ patched to restore dictation and live streaming (disabled in remote windows).
    token file and hub.json matter most).
 4. **Finish the branch** (`superpowers:finishing-a-development-branch`): decide merge vs PR, push.
    Ask before pushing — the remote is the MindStack org repo.
+5. **Planned: embedded editor rework** — one window for all chats, VSCodium prepared at build (D20), no bridge in your normal VS Code. Design: `docs/superpowers/specs/2026-12-05-single-window-design.md` (approved 2026-12-05; plan next).
 
 ## Process state (if you continue with superpowers subagent-driven-development)
 
