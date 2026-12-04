@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { readSessionMeta } from '../../src/main/jsonl.js';
+
+const FIX = path.resolve('test/fixtures');
+const ID = '11111111-1111-4111-8111-111111111111';
+
+async function tmpFile(name: string, content: string) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-jsonl-'));
+  const f = path.join(dir, name);
+  await fs.writeFile(f, content);
+  return f;
+}
+
+describe('readSessionMeta', () => {
+  it('reads fixture meta, skipping unknown and half-written lines', async () => {
+    const m = await readSessionMeta(path.join(FIX, 'projects', 'c--Repos-demo', `${ID}.jsonl`));
+    expect(m).toMatchObject({ sessionId: ID, cwd: 'c:\\Repos\\demo', entrypoint: 'claude-vscode', title: 'New title' });
+    expect(m!.lastActivity).toBeGreaterThan(0);
+  });
+
+  it('finds an ai-title that is only near the end of a 3 MB file quickly', async () => {
+    const filler = JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) }) + '\n';
+    const f = await tmpFile(`${ID}.jsonl`, filler.repeat(3000) + '{"type":"ai-title","aiTitle":"Tail title"}\n');
+    const t = performance.now();
+    const m = await readSessionMeta(f);
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(m?.title).toBe('Tail title');
+  });
+
+  it('falls back to the head ai-title, then to last-prompt (80 chars)', async () => {
+    const f1 = await tmpFile(`${ID}.jsonl`, '{"type":"ai-title","aiTitle":"Head"}\n');
+    expect((await readSessionMeta(f1))?.title).toBe('Head');
+    const f2 = await tmpFile(`${ID}.jsonl`, `{"type":"last-prompt","lastPrompt":"Fix the build"}\n`);
+    expect((await readSessionMeta(f2))?.title).toBe('Fix the build');
+    const f3 = await tmpFile(`${ID}.jsonl`, JSON.stringify({ type: 'last-prompt', lastPrompt: 'y'.repeat(200) }) + '\n');
+    expect((await readSessionMeta(f3))?.title).toBe('y'.repeat(80));
+  });
+
+  it('returns null for a missing file', async () => {
+    expect(await readSessionMeta(path.join(FIX, 'missing.jsonl'))).toBeNull();
+  });
+});

@@ -1,0 +1,6 @@
+{"type":"future-thing"}
+{"type":"session-owner","sessionId":"11111111-1111-4111-8111-111111111111"}
+{"type":"user","cwd":"c:\\Repos\\demo","entrypoint":"claude-vscode","message":{"role":"user","content":"hi"}}
+{"type":"ai-title","aiTitle":"Old"}
+{"type":"ai-title","aiTitle":"New title"}
+{"type":"assist
