@@ -38,26 +38,37 @@ describe('ensurePatchedClaude', () => {
 
   it('holds back an unpatchable update and leaves the real dir untouched', async () => {
     put(ext, '2.1.336', GOOD);
-    expect(await ensurePatchedClaude(fakeCli('2.2.0', BAD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: '2.2.0' });
+    expect(await ensurePatchedClaude(fakeCli('2.2.0', BAD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: '2.2.0', error: null });
     expect(installs.filter((i) => i.dir === ext)).toEqual([]);
     expect(fs.existsSync(tmp)).toBe(false);
   });
 
   it('installs and patches a patchable update', async () => {
     put(ext, '2.1.336', GOOD);
-    expect(await ensurePatchedClaude(fakeCli('2.2.0', GOOD), ext, tmp)).toEqual({ version: '2.2.0', patched: true, heldBack: null });
+    expect(await ensurePatchedClaude(fakeCli('2.2.0', GOOD), ext, tmp)).toEqual({ version: '2.2.0', patched: true, heldBack: null, error: null });
     expect(installs.filter((i) => i.dir === ext).map((i) => i.id)).toEqual(['anthropic.claude-code@2.2.0']);
     expect(fs.readFileSync(path.join(ext, folder('2.2.0'), 'extension.js'), 'utf8')).toContain('includePartialMessages:!0');
   });
 
   it('first install is kept even when unpatchable', async () => {
-    expect(await ensurePatchedClaude(fakeCli('2.2.0', BAD), ext, tmp)).toEqual({ version: '2.2.0', patched: false, heldBack: null });
+    expect(await ensurePatchedClaude(fakeCli('2.2.0', BAD), ext, tmp)).toEqual({ version: '2.2.0', patched: false, heldBack: null, error: null });
   });
 
   it('re-patches the current version when it is already the latest, and when offline', async () => {
     put(ext, '2.1.336', GOOD);
-    expect(await ensurePatchedClaude(fakeCli('2.1.336', GOOD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: null });
-    expect(await ensurePatchedClaude(fakeCli(null, GOOD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: null });
+    expect(await ensurePatchedClaude(fakeCli('2.1.336', GOOD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: null, error: null });
+    expect(await ensurePatchedClaude(fakeCli(null, GOOD), ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: null, error: 'offline' });
+  });
+
+  it('still re-patches the current version when the real-dir install fails', async () => {
+    put(ext, '2.1.336', GOOD);
+    const cli = fakeCli('2.2.0', GOOD);
+    const inner = cli.installExtension;
+    cli.installExtension = async (id, opts) => {
+      if (opts?.extensionsDir === ext) throw new Error('download failed: boom');
+      return inner(id, opts);
+    };
+    expect(await ensurePatchedClaude(cli, ext, tmp)).toEqual({ version: '2.1.336', patched: true, heldBack: null, error: 'download failed: boom' });
   });
 
   it('compares versions numerically', () => {

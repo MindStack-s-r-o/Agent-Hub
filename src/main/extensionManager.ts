@@ -1,41 +1,46 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { patchExtensionDir } from './patcher.js';
-import { compareVersions, type ServerCli } from './serverCli.js';
+import { compareVersions, extensionFolders, type ServerCli } from './serverCli.js';
 
 const ID = 'anthropic.claude-code';
 
-async function extensionFolder(extensionsDir: string, version: string): Promise<string | null> {
-  const names = await fs.readdir(extensionsDir).catch(() => [] as string[]);
-  const name = names.find((n) => n.toLowerCase().startsWith(`${ID}-${version}-`));
-  return name ? path.join(extensionsDir, name) : null;
-}
+const folderOf = (extensionsDir: string, version: string) =>
+  extensionFolders(ID, extensionsDir).find((f) => f.version === version)?.dir ?? null;
 
 // Installs the latest Claude extension only if our patch fits it; otherwise keeps the current one.
+// Failures (offline, failed download) never stop the current folder from being re-patched; the first is reported in `error`.
 export async function ensurePatchedClaude(
   cli: Pick<ServerCli, 'installExtension' | 'installedVersion'>,
   extensionsDir: string,
   tmpDir: string,
-): Promise<{ version: string | null; patched: boolean; heldBack: string | null }> {
+): Promise<{ version: string | null; patched: boolean; heldBack: string | null; error: string | null }> {
   let heldBack: string | null = null;
   let patched = false;
+  let error: string | null = null;
+  const note = (e: unknown) => { error ??= e instanceof Error ? e.message : String(e); };
   try {
     await fs.rm(tmpDir, { recursive: true, force: true });
-    // Offline or marketplace trouble must not stop us from patching what is already installed.
-    const latest = await cli.installExtension(ID, { extensionsDir: tmpDir }).then(() => cli.installedVersion(ID, tmpDir), () => null);
+    let latest: string | null = null;
+    try {
+      await cli.installExtension(ID, { extensionsDir: tmpDir });
+      latest = cli.installedVersion(ID, tmpDir);
+    } catch (e) { note(e); }
     const current = cli.installedVersion(ID, extensionsDir);
-    const upgrade = () => cli.installExtension(`${ID}@${latest}`, { extensionsDir });
-    if (latest && current === null) {
-      await upgrade();
-    } else if (latest && current && compareVersions(latest, current) > 0) {
-      const tmpFolder = await extensionFolder(tmpDir, latest);
-      if (tmpFolder && (await patchExtensionDir(tmpFolder)).ok) await upgrade();
-      else heldBack = latest;
-    }
+    try {
+      if (latest && (current === null || compareVersions(latest, current) > 0)) {
+        const tmpFolder = folderOf(tmpDir, latest);
+        // First install is kept even when unpatchable; an upgrade only when the patch fits.
+        if (current === null || (tmpFolder && (await patchExtensionDir(tmpFolder)).ok)) {
+          await cli.installExtension(`${ID}@${latest}`, { extensionsDir });
+        } else heldBack = latest;
+      }
+    } catch (e) { note(e); }
     const version = cli.installedVersion(ID, extensionsDir);
-    const folder = version ? await extensionFolder(extensionsDir, version) : null;
-    if (folder) patched = (await patchExtensionDir(folder)).ok;
-    return { version, patched, heldBack };
+    const folder = version ? folderOf(extensionsDir, version) : null;
+    if (folder) {
+      try { patched = (await patchExtensionDir(folder)).ok; } catch (e) { note(e); }
+    }
+    return { version, patched, heldBack, error };
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

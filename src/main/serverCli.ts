@@ -19,17 +19,22 @@ export class ServerCli {
     if (r.code !== 0) throw new Error(`Installing ${idOrVsix} failed (exit ${r.code}): ${r.stderr.trim().slice(-500)}`);
   }
 
-  // Highest version among folders named <id>-<ver>-win32-x64.
   installedVersion(id: string, extensionsDir = this.extensionsDir): string | null {
-    let names: string[];
-    try { names = fs.readdirSync(extensionsDir); } catch { return null; }
-    const prefix = `${id.toLowerCase()}-`;
-    const versions = names.flatMap((n) => {
-      const m = n.toLowerCase().startsWith(prefix) ? /^(\d+\.\d+\.\d+)(?:-.+)?$/.exec(n.slice(prefix.length)) : null;
-      return m ? [m[1]] : [];
-    });
-    return versions.sort(compareVersions).at(-1) ?? null;
+    return extensionFolders(id, extensionsDir).at(-1)?.version ?? null;
   }
+}
+
+// Folders named <id>-<ver>[-<platform>], sorted ascending by version. Single source of truth for the naming.
+export function extensionFolders(id: string, extensionsDir: string): { version: string; dir: string }[] {
+  let names: string[];
+  try { names = fs.readdirSync(extensionsDir); } catch { return []; }
+  const prefix = `${id.toLowerCase()}-`;
+  return names
+    .flatMap((n) => {
+      const m = n.toLowerCase().startsWith(prefix) ? /^(\d+\.\d+\.\d+)(?:-.+)?$/.exec(n.slice(prefix.length)) : null;
+      return m ? [{ version: m[1], dir: path.join(extensionsDir, n) }] : [];
+    })
+    .sort((x, y) => compareVersions(x.version, y.version));
 }
 
 // Numeric x.y.z compare (not string compare: 2.10.0 > 2.9.0).
