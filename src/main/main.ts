@@ -106,7 +106,6 @@ function registerIpc(): void {
     Menu.buildFromTemplate([
       { label: s.archived ? 'Unarchive' : 'Archive', click: act(() => h.setArchived(id, !s.archived)) },
       { label: 'Detach', click: act(() => h.detach(id)) },
-      // 'link': the hub already told the user they may need to pick the chat; null: the user declined the install.
       { label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) },
       { type: 'separator' },
       { label: 'Copy session ID', click: () => clipboard.writeText(id) },
@@ -225,9 +224,10 @@ async function start(): Promise<void> {
   };
 
   const h = new Hub({
-    state, index, helpers: helperServer, views: vm, vscode: new VsCodeCli(install, env), hubPids, helperVsix: vsix,
+    state, index, helpers: helperServer, views: vm, hubPids,
+    openFolder: (f) => new VsCodeCli(install, env).openFolder(f),
     ui: { notify: (msg) => status(msg), confirm },
-    now: Date.now, nativeHelperTimeoutMs: 30_000, embeddedHelperTimeoutMs: 45_000,
+    now: Date.now, embeddedHelperTimeoutMs: 45_000,
   });
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
   h.on('changed', () => { if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:changed'); });

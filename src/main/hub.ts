@@ -6,28 +6,24 @@ import { folderKey } from '../shared/paths.js';
 import type { StateStore } from './state.js';
 import type { SessionIndex } from './sessionIndex.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
-import type { VsCodeCli } from './vscode.js';
 import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
-  helpers: Pick<HelperServer, 'get' | 'waitFor'>;
+  helpers: Pick<HelperServer, 'waitFor'>;
   views: { show(folder: string): void; reveal(folder: string): void };
-  vscode: Pick<VsCodeCli, 'listExtensions' | 'installExtension' | 'openFolder' | 'openUrl'>;
+  /** null: no VS Code installation was found. */
+  openFolder: ((folder: string) => Promise<void>) | null;
   hubPids(): Promise<Set<number>>;
-  helperVsix: string;
   ui: { notify(msg: string): void; confirm(msg: string, buttons: string[]): Promise<number> };
-  now(): number; nativeHelperTimeoutMs: number; embeddedHelperTimeoutMs: number;
+  now(): number; embeddedHelperTimeoutMs: number;
 }
 
-const CLAUDE_EXT = 'anthropic.claude-code';
-const HELPER_EXT = 'mindstack.agent-hub-helper';
 // A pending chat that never got a session (e.g. closed unused) stops costing a jsonl scan per refresh.
 const PENDING_TTL_MS = 10 * 60_000;
 // The registry normally binds a new chat; the jsonl scan is only a late fallback, rate limited.
 const SCAN_GRACE_MS = 30_000;
 const SCAN_EVERY_MS = 30_000;
-const NATIVE_OPEN_TIMEOUT_MS = 60_000;
 
 export class Hub extends EventEmitter {
   private pending: PendingChat[] = [];
@@ -48,13 +44,12 @@ export class Hub extends EventEmitter {
         sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: name(s.cwd),
         title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt),
         archived: s.archived, busy: running.some((r) => r.sessionId === s.sessionId && r.status === 'busy'),
-        openIn: s.openIn,
       };
     }));
     for (const p of this.pending) {
       items.push({
         sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: name(p.folder), title: 'New chat',
-        lastActivity: p.requestedAt, archived: false, busy: false, openIn: 'hub',
+        lastActivity: p.requestedAt, archived: false, busy: false,
       });
     }
     return items;
@@ -65,28 +60,9 @@ export class Hub extends EventEmitter {
     return this.serial(this.folderLock(s.cwd), async () => {
       const hubPids = await this.d.hubPids();
       const there = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
-      let native = this.d.helpers.get('native', s.cwd);
-      // openIn says vscode but nothing runs there and no window is connected: stale flag, nothing to close.
-      const inVsCode = there.some((r) => r.entrypoint === 'claude-vscode') || (s.openIn === 'vscode' && (there.length > 0 || !!native));
-      if (inVsCode) {
-        if (await this.d.ui.confirm('This chat is open in VS Code. Move it here?', ['Move here', 'Cancel']) !== 0) return;
-        if (!native) {
-          // Without the helper nothing can close the chat there: say so now instead of waiting out the timeout.
-          if (!(await this.d.vscode.listExtensions()).includes(HELPER_EXT)) {
-            this.d.ui.notify("The hub can't close chats in your VS Code (its helper isn't installed there; \"Open in VS Code\" installs it). Close the chat in VS Code, then select it again.");
-            return;
-          }
-          this.d.ui.notify('Waiting for VS Code to close the chat...');
-          native = await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs) ?? undefined;
-        }
-        if (!native) { this.d.ui.notify('Close the chat in VS Code first, then select it again.'); return; }
-        await this.closeIn(native, sessionId);
-      } else if (there.length) {
-        this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
-      }
+      if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('This chat is open in VS Code. Close it there, then select it again.'); return; }
+      if (there.length) this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
       await this.inEmbedded(s.cwd, (c) => c.call('open', { sessionId }));
-      this.d.state.update(sessionId, { openIn: 'hub' });
-      await this.commit();
     });
   }
 
@@ -135,40 +111,10 @@ export class Hub extends EventEmitter {
     });
   }
 
-  /** null = the user declined to install the missing extensions; 'link' = no native helper connected (or its open failed): the user may need to pick the chat. */
-  async openInVsCode(sessionId: string): Promise<'helper' | 'link' | null> {
+  async openInVsCode(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
-    return this.serial(this.folderLock(s.cwd), async () => {
-      const have = new Set(await this.d.vscode.listExtensions());
-      const missing = [CLAUDE_EXT, HELPER_EXT].filter((id) => !have.has(id));
-      if (missing.length) {
-        if (await this.d.ui.confirm(`Install ${missing.join(' and ')} into your VS Code?`, ['Install', 'Cancel']) !== 0) return null;
-        for (const id of missing) await this.d.vscode.installExtension(id === HELPER_EXT ? this.d.helperVsix : id);
-      }
-      const hubPids = await this.d.hubPids();
-      const inHub = s.openIn === 'hub' || (await this.d.index.running()).some((r) => r.sessionId === sessionId && hubPids.has(r.pid));
-      // A chat in the hub must be closed there: wait for a reconnecting helper rather than skipping the close.
-      if (inHub) await this.closeIn(await this.embedded(s.cwd), sessionId);
-      await this.d.vscode.openFolder(s.cwd);
-      const native = await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs);
-      let result: 'helper' | 'link' = 'helper';
-      if (!native) {
-        result = 'link';
-        await this.d.vscode.openUrl(`vscode://${CLAUDE_EXT}/open?session=${sessionId}`);
-        this.d.ui.notify("If it didn't open, pick it from Claude's session history.");
-      } else {
-        try {
-          await native.call('open', { sessionId }, NATIVE_OPEN_TIMEOUT_MS);
-        } catch {
-          // The open may still be in flight: a second open via the link could land the chat twice.
-          result = 'link';
-          this.d.ui.notify("VS Code didn't confirm opening the chat. If it didn't open, pick it from Claude's session history.");
-        }
-      }
-      this.d.state.update(sessionId, { openIn: 'vscode' });
-      await this.commit();
-      return result;
-    });
+    if (!this.d.openFolder) throw new Error('VS Code was not found');
+    await this.d.openFolder(s.cwd);
   }
 
   /** Single-flight: events arriving during a run trigger one more run afterwards. */
@@ -239,12 +185,6 @@ export class Hub extends EventEmitter {
   /** Runs fn in the folder's view, then reveals it (also on failure, so the pane never stays blank). */
   private async inEmbedded<T>(folder: string, fn: (c: HelperConn) => Promise<T>): Promise<T> {
     try { return await fn(await this.embedded(folder)); } finally { this.d.views.reveal(folder); }
-  }
-
-  /** Focus the chat's tab, then close it; closeActive answers false when the active tab is not a Claude tab. */
-  private async closeIn(conn: HelperConn, sessionId: string): Promise<void> {
-    await conn.call('open', { sessionId });
-    if (await conn.call('closeActive') !== true) throw new Error('Could not close the chat in the other window');
   }
 
   private folderLock(folder: string): string { return 'f:' + folderKey(folder); }

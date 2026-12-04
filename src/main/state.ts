@@ -41,10 +41,10 @@ export class StateStore {
 
   get state(): HubState { return this._state; }
 
-  addSession(s: Omit<HubSession, 'addedAt' | 'archived' | 'openIn'>): HubSession {
+  addSession(s: Omit<HubSession, 'addedAt' | 'archived'>): HubSession {
     const existing = this._state.sessions.find((x) => x.sessionId === s.sessionId);
     if (existing) return existing;
-    const added: HubSession = { ...s, addedAt: new Date().toISOString(), archived: false, openIn: null };
+    const added: HubSession = { ...s, addedAt: new Date().toISOString(), archived: false };
     this._state.sessions.push(added);
     return added;
   }

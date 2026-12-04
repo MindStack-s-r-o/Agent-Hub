@@ -16,7 +16,7 @@ describe('StateStore', () => {
     s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created' });
     s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'attached' });
     expect(s.state.sessions).toHaveLength(1);
-    expect(s.state.sessions[0]).toMatchObject({ archived: false, openIn: null, origin: 'created' });
+    expect(s.state.sessions[0]).toMatchObject({ archived: false, origin: 'created' });
     s.update('a', { archived: true });
     s.setPort(1234);
     s.setPref('licenseAccepted', true);
@@ -43,5 +43,14 @@ describe('StateStore', () => {
     await fs.writeFile(f, '{"sessions": null}');
     expect((await StateStore.load(f)).state).toEqual({ port: null, sessions: [], prefs: {} });
     expect(await fs.readFile(f + '.bad-1', 'utf8')).toBe('{"sessions": null}');
+  });
+
+  it('loads a state with openIn from older runs', async () => {
+    const f = tmp + '\\state.json';
+    const old = { port: 1, prefs: {}, sessions: [{ sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created', openIn: 'vscode' }] };
+    await fs.writeFile(f, JSON.stringify(old));
+    const s = await StateStore.load(f);
+    expect(s.state.sessions).toHaveLength(1);
+    expect(s.addSession({ sessionId: 'b', cwd: 'C:\\x', origin: 'created' })).not.toHaveProperty('openIn');
   });
 });

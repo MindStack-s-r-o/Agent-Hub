@@ -31,7 +31,6 @@ function itemRow(i: HubListItem): HTMLElement {
   const row = el('div', i.sessionId ? 'item' : 'item pending');
   if (i.busy) row.append(el('span', 'dot'));
   row.append(el('span', 'title', i.title));
-  if (i.openIn === 'vscode') row.append(el('span', 'tag', 'VS Code'));
   row.append(el('span', 'time', rel(i.lastActivity)));
   row.title = i.cwd;
   const id = i.sessionId;
