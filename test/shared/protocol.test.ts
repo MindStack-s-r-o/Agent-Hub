@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mac, verifyMac, isUuid, replyMac, helloMac, verifyHelloMac } from '../../src/shared/protocol.js';
+import { mac, verifyMac, isUuid, replyMac, helloMac, verifyHelloMac, verifyReplyMac } from '../../src/shared/protocol.js';
 
 describe('protocol', () => {
   it('verifyMac accepts the right mac only, false on length mismatch', () => {
@@ -21,5 +21,12 @@ describe('protocol', () => {
     expect(verifyHelloMac('t', 'a', 'b', replyMac('t', 'b'))).toBe(false);
     expect(verifyHelloMac('t', 'a', 'b', helloMac('t', 'a', 'c'))).toBe(false);
     expect(verifyHelloMac('t', 'a', 'b', helloMac('x', 'a', 'b'))).toBe(false);
+  });
+  it('verifyReplyMac accepts only the reply mac for that token and nonce', () => {
+    expect(verifyReplyMac('t', 'a', replyMac('t', 'a'))).toBe(true);
+    expect(verifyReplyMac('t', 'a', replyMac('x', 'a'))).toBe(false);
+    expect(verifyReplyMac('t', 'a', replyMac('t', 'b'))).toBe(false);
+    expect(verifyReplyMac('t', 'a', helloMac('t', 'a', 'b'))).toBe(false);
+    expect(verifyReplyMac('t', 'a', mac('t', 'a'))).toBe(false);
   });
 });

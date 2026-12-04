@@ -41,3 +41,6 @@ export function helloMac(token: string, helperNonce: string, hubNonce: string): 
 export function verifyHelloMac(token: string, helperNonce: string, hubNonce: string, m: string): boolean {
   return verifyMac(token, 'agent-hub/hello:' + helperNonce + ':' + hubNonce, m);
 }
+export function verifyReplyMac(token: string, helperNonce: string, m: string): boolean {
+  return verifyMac(token, 'agent-hub/reply:' + helperNonce, m);
+}

@@ -1,0 +1,13 @@
+{
+  "name": "agent-hub-helper",
+  "displayName": "Agent Hub Helper",
+  "description": "Lets Agent Hub drive Claude Code in this VS Code window.",
+  "version": "0.1.0",
+  "publisher": "mindstack",
+  "engines": { "vscode": "^1.94.0" },
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "main": "./dist/extension.js",
+  "dependencies": { "ws": "^8.23.1" }
+}
