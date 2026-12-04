@@ -11,8 +11,8 @@ export interface HelperClientOptions {
   folder: string;
   windowId: string;
   handlers: Record<Command, (args?: { sessionId?: string }) => Promise<unknown>>;
-  /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). */
-  onHello?: () => void;
+  /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
+  onHello?: () => void | Promise<void>;
 }
 
 export function createHelperClient(o: HelperClientOptions): { stop(): void; tabsChanged(tabs: TabInfo[]): void } {
@@ -21,6 +21,7 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
   let retryTimer: NodeJS.Timeout | undefined;
   let ws: WebSocket | undefined;
   let ready = false;
+  let setup: Promise<unknown> = Promise.resolve(); // commands wait for onHello's work
 
   const retry = () => {
     if (stopped || retryTimer) return;
@@ -61,14 +62,22 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
         send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), kind: o.kind, folder: o.folder, windowId: o.windowId });
         ready = true;
         delay = 1000;
-        return o.onHello?.();
+        setup = Promise.resolve(o.onHello?.()).catch((e) => console.error('agent-hub-helper: onHello failed:', e));
+        return;
       }
       if (m.type !== 'cmd' || typeof m.id !== 'number') return s.terminate();
-      void run(m).then((r) => { if (s.readyState === WebSocket.OPEN) send({ type: 'result', id: m.id, ...r }); });
+      void run(m).then((r) => {
+        if (s.readyState !== WebSocket.OPEN) return;
+        try { send({ type: 'result', id: m.id, ...r }); } catch {
+          // e.g. a non-serialisable value: still answer so the hub call does not hang
+          try { send({ type: 'result', id: m.id, ok: false, error: 'result could not be sent' }); } catch { /* socket gone */ }
+        }
+      });
     });
   }
 
   async function run(m: Extract<HubToHelper, { type: 'cmd' }>): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+    await setup;
     try {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
       if (m.cmd === 'open' && !isUuid(m.args?.sessionId)) return { ok: false, error: 'open: sessionId must be a UUID' };

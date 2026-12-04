@@ -31,8 +31,8 @@ export function activate(context: vscode.ExtensionContext): void {
     folder,
     windowId: randomUUID(),
     handlers: {
-      open: async (args) => openClaude(args?.sessionId),
-      new: async () => openClaude(undefined),
+      open: async (args) => { await openClaude(args?.sessionId); },
+      new: async () => { await openClaude(undefined); },
       closeActive: async () => {
         const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
         return !!tab && isClaudeTab(tab) && vscode.window.tabGroups.close(tab);
@@ -43,11 +43,11 @@ export function activate(context: vscode.ExtensionContext): void {
     onHello: () => {
       if (kind !== 'embedded' || setupDone) return;
       setupDone = true; // restored tabs/sidebar only need clearing once per window
-      void (async () => {
+      return (async () => {
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         await vscode.commands.executeCommand('workbench.action.closePanel');
         await closeAllClaude();
-      })().catch(() => { /* cosmetic cleanup */ });
+      })().catch((e) => console.error('agent-hub-helper: window cleanup failed:', e));
     },
   });
 

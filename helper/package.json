@@ -8,6 +8,5 @@
   "activationEvents": ["onStartupFinished"],
   "extensionKind": ["workspace"],
   "capabilities": { "untrustedWorkspaces": { "supported": true } },
-  "main": "./dist/extension.js",
-  "dependencies": { "ws": "^8.23.1" }
+  "main": "./dist/extension.js"
 }
