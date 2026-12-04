@@ -7,6 +7,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { buildCleanEnv } from '../../src/main/cleanEnv.js';
+import { descendants, listProcesses } from '../../src/main/processTree.js';
 import { ServeWeb, parseReadyLine, pickPort, redactToken } from '../../src/main/serveWeb.js';
 import { locateVsCode, type VsCodeInstall } from '../../src/main/vscode.js';
 
@@ -38,6 +39,32 @@ describe('pickPort', () => {
   });
 });
 
+// Fake tunnel: node.exe with a --require preload (serve-web's own args would otherwise be read as a script path).
+describe('ServeWeb.start() failures', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-fake-'));
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const fake = (preload: string, startTimeoutMs?: number) => {
+    const script = path.join(tmp, `p${Math.random().toString(36).slice(2)}.cjs`).split(path.sep).join('/');
+    fs.writeFileSync(script, preload);
+    const install: VsCodeInstall = { codeExe: '', cliJs: '', tunnelExe: process.execPath, commit: 'x' };
+    return new ServeWeb({ install, env: { ...buildCleanEnv(), NODE_OPTIONS: `--require "${script}"` }, port: 1, tokenFile: 'x', dataDir: 'x', logFile: path.join(tmp, 'log'), startTimeoutMs });
+  };
+
+  it('rejects quickly when the process exits immediately', async () => {
+    const sw = fake('process.exit(3)');
+    await expect(sw.start()).rejects.toThrow(/exited with 3/);
+    await sw.stop(); // already exited: resolves
+  });
+
+  it('rejects after the start timeout and leaves no process behind', async () => {
+    const sw = fake('Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000)', 500);
+    const started = sw.start();
+    const pid = sw.pid!;
+    await expect(started).rejects.toThrow(/not ready after 500 ms/);
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
 let install: VsCodeInstall | undefined;
 try { install = locateVsCode(); } catch { /* integration skipped */ }
 
@@ -57,6 +84,8 @@ describe.runIf(process.platform === 'win32' && install)('ServeWeb (real VS Code)
     sw = new ServeWeb({ install: install!, env, port, tokenFile, dataDir: path.join(tmp, 'data'), logFile });
     const { origin, serverDir } = await sw.start();
     const pid = sw.pid!;
+    const tree = descendants(await listProcesses(env), pid);
+    expect(tree.size).toBeGreaterThan(0); // the node server child
     try {
       expect(origin).toBe(`http://127.0.0.1:${port}`);
       expect(serverDir).toBe(path.join(os.homedir(), '.vscode', 'cli', 'serve-web', install!.commit));
@@ -79,7 +108,7 @@ describe.runIf(process.platform === 'win32' && install)('ServeWeb (real VS Code)
     } finally {
       await sw.stop();
     }
-    expect(() => process.kill(pid, 0)).toThrow();
+    for (const p of [pid, ...tree]) expect(() => process.kill(p, 0), `pid ${p} still alive`).toThrow();
     await sw.stop(); // second stop resolves
   }, 180_000);
 });
