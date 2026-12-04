@@ -71,9 +71,8 @@ export class Hub extends EventEmitter {
       if (inVsCode) {
         if (await this.d.ui.confirm('This chat is open in VS Code. Move it here?', ['Move here', 'Cancel']) !== 0) return;
         native ??= await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs) ?? undefined;
-        if (!native) {
-          if (there.length) { this.d.ui.notify('Close the chat in VS Code first, then select it again.'); return; }
-        } else await this.closeIn(native, sessionId);
+        if (!native) { this.d.ui.notify('Close the chat in VS Code first, then select it again.'); return; }
+        await this.closeIn(native, sessionId);
       } else if (there.length) {
         this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
       }
@@ -111,16 +110,16 @@ export class Hub extends EventEmitter {
     await this.commit();
   }
 
-  setArchived(sessionId: string, archived: boolean): Promise<void> {
-    return this.serial('s:' + sessionId, async () => {
+  async setArchived(sessionId: string, archived: boolean): Promise<void> {
+    return this.serial(this.folderLock(this.session(sessionId).cwd), async () => {
       this.session(sessionId);
       this.d.state.update(sessionId, { archived });
       await this.commit();
     });
   }
 
-  detach(sessionId: string): Promise<void> {
-    return this.serial('s:' + sessionId, async () => {
+  async detach(sessionId: string): Promise<void> {
+    return this.serial(this.folderLock(this.session(sessionId).cwd), async () => {
       this.session(sessionId);
       this.detached.add(sessionId);
       this.d.state.remove(sessionId);
@@ -141,8 +140,7 @@ export class Hub extends EventEmitter {
       const hubPids = await this.d.hubPids();
       const inHub = s.openIn === 'hub' || (await this.d.index.running()).some((r) => r.sessionId === sessionId && hubPids.has(r.pid));
       // A chat in the hub must be closed there: wait for a reconnecting helper rather than skipping the close.
-      const embedded = inHub ? await this.embedded(s.cwd) : this.d.helpers.get('embedded', s.cwd);
-      if (embedded) await this.closeIn(embedded, sessionId);
+      if (inHub) await this.closeIn(await this.embedded(s.cwd), sessionId);
       await this.d.vscode.openFolder(s.cwd);
       const native = await this.d.helpers.waitFor('native', s.cwd, this.d.nativeHelperTimeoutMs);
       let result: 'helper' | 'link' = 'helper';

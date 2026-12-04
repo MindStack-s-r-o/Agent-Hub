@@ -65,6 +65,7 @@ beforeEach(async () => {
 
 describe('openInVsCode', () => {
   it('hands the chat over through the native helper', async () => {
+    state.update(S, { openIn: 'hub' });
     expect(await hub.openInVsCode(S)).toBe('helper');
     expect(embedded!.calls).toEqual([['open', { sessionId: S }], ['closeActive', undefined]]);
     expect(d.opened).toEqual([CWD]);
@@ -245,6 +246,7 @@ describe('never two places at once', () => {
   });
 
   it('openInVsCode aborts when the embedded closeActive reports false', async () => {
+    state.update(S, { openIn: 'hub' });
     embedded!.closeResult = false;
     await expect(hub.openInVsCode(S)).rejects.toThrow(/close/);
     expect(d.opened).toEqual([]);
@@ -262,6 +264,7 @@ describe('never two places at once', () => {
 
   it('flows on different chats of one window do not interleave', async () => {
     state.addSession({ sessionId: S2, cwd: 'c:/repos/demo/', origin: 'attached' });
+    state.update(S, { openIn: 'hub' }); state.update(S2, { openIn: 'hub' });
     embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
       await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]); return true;
     });
@@ -269,6 +272,22 @@ describe('never two places at once', () => {
     expect(embedded!.calls).toEqual([
       ['open', { sessionId: S }], ['closeActive', undefined], ['open', { sessionId: S2 }], ['closeActive', undefined],
     ]);
+  });
+
+  it('a chat already in VS Code is not touched in the embedded view', async () => {
+    state.update(S, { openIn: 'vscode' });
+    await hub.openInVsCode(S);
+    expect(embedded!.calls).toEqual([]);
+    expect(native!.calls).toEqual([['open', { sessionId: S }]]);
+  });
+
+  it('archive and detach wait for a running handover of the same window', async () => {
+    const order: string[] = [];
+    d.vscode.openFolder = async () => { await new Promise((r) => setTimeout(r, 20)); order.push('handover'); };
+    const done = hub.openInVsCode(S);
+    await hub.setArchived(S, true); order.push('archived');
+    await done;
+    expect(order).toEqual(['handover', 'archived']);
   });
 
   it('a rejected native open notifies and does not fall back to the link', async () => {
