@@ -28,12 +28,11 @@ const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', re
 const handlers = () => ({
   open: vi.fn(async () => 'opened'),
   new: vi.fn(async () => 'new'),
-  closeActive: vi.fn(async () => true),
   closeAllClaude: vi.fn(async () => 0),
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
 });
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
-  const c = createHelperClient({ hubJsonFile: hubJson, kind: 'embedded', folder: FOLDER, windowId: 'w1', handlers: h, ...extra });
+  const c = createHelperClient({ hubJsonFile: hubJson, folder: FOLDER, windowId: 'w1', handlers: h, ...extra });
   stoppers.push(() => c.stop());
   return { c, h };
 }
@@ -45,7 +44,6 @@ describe('createHelperClient', () => {
     const onHello = vi.fn();
     const { c, h } = client(undefined, { onHello });
     const conn = await hello;
-    expect(conn.kind).toBe('embedded');
     expect(conn.folder).toBe(FOLDER);
     expect(conn.windowId).toBe('w1');
 
@@ -87,7 +85,7 @@ describe('createHelperClient', () => {
     await hubSawClose;
     expect(challenged).toEqual(['challenge']);
     expect(hello).not.toHaveBeenCalled();
-    expect(server.get('embedded', FOLDER)).toBeUndefined();
+    expect(server.get(FOLDER)).toBeUndefined();
     for (const fn of Object.values(h)) expect(fn).not.toHaveBeenCalled();
   });
 

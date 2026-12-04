@@ -177,7 +177,7 @@ export class Hub extends EventEmitter {
 
   private async embedded(folder: string) {
     this.d.views.show(folder);
-    const conn = await this.d.helpers.waitFor('embedded', folder, this.d.embeddedHelperTimeoutMs);
+    const conn = await this.d.helpers.waitFor(folder, this.d.embeddedHelperTimeoutMs);
     if (!conn) throw new Error(`Helper for ${folder} did not connect`);
     return conn;
   }

@@ -22,6 +22,12 @@ describe('protocol', () => {
     expect(verifyHelloMac('t', 'a', 'b', helloMac('t', 'a', 'c'))).toBe(false);
     expect(verifyHelloMac('t', 'a', 'b', helloMac('x', 'a', 'b'))).toBe(false);
   });
+  it('v2 macs differ from the v1 strings', () => {
+    expect(helloMac('t', 'a', 'b')).not.toBe(mac('t', 'agent-hub/hello:a:b'));
+    expect(helloMac('t', 'a', 'b')).toBe(mac('t', 'agent-hub/v2/hello:a:b'));
+    expect(replyMac('t', 'a')).not.toBe(mac('t', 'agent-hub/reply:a'));
+    expect(replyMac('t', 'a')).toBe(mac('t', 'agent-hub/v2/reply:a'));
+  });
   it('verifyReplyMac accepts only the reply mac for that token and nonce', () => {
     expect(verifyReplyMac('t', 'a', replyMac('t', 'a'))).toBe(true);
     expect(verifyReplyMac('t', 'a', replyMac('x', 'a'))).toBe(false);

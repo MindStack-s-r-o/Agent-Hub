@@ -2,12 +2,11 @@
 import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
-import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type Command, type HelperKind, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
+import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 
 export interface HelperClientOptions {
   hubJsonFile: string;
-  kind: HelperKind;
   folder: string;
   windowId: string;
   handlers: Record<Command, (args?: { sessionId?: string }) => Promise<unknown>>;
@@ -59,7 +58,7 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
       if (!ready) {
         if (m.type !== 'challengeReply' || typeof m.nonce !== 'string' || !verifyReplyMac(token, nonce, m.mac)) return s.terminate();
         clearTimeout(handshakeTimer);
-        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), kind: o.kind, folder: o.folder, windowId: o.windowId });
+        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), folder: o.folder, windowId: o.windowId });
         ready = true;
         delay = 1000;
         setup = Promise.resolve(o.onHello?.()).catch((e) => console.error('agent-hub-helper: onHello failed:', e));

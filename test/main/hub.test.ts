@@ -16,7 +16,7 @@ const CWD = 'C:\\Repos\\Demo';
 
 type Call = [string, unknown];
 const conn = () => {
-  const c = { kind: 'embedded', folder: CWD, folderKey: folderKey(CWD), windowId: 'w', calls: [] as Call[],
+  const c = { folder: CWD, folderKey: folderKey(CWD), windowId: 'w', calls: [] as Call[],
     call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => { c.calls.push([cmd, args]); return undefined; }), close() {} };
   return c;
 };

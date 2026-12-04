@@ -7,11 +7,10 @@ import { folderKey } from '../shared/paths.js';
 import type { TabInfo } from '../shared/types.js';
 import {
   HELLO_TIMEOUT_MS, MAX_PAYLOAD, replyMac, verifyHelloMac,
-  type Command, type HelperKind, type HelperToHub, type HubToHelper,
+  type Command, type HelperToHub, type HubToHelper,
 } from '../shared/protocol.js';
 
 export interface HelperConn {
-  kind: HelperKind;
   folder: string;
   folderKey: string;
   windowId: string;
@@ -73,18 +72,18 @@ export class HelperServer extends EventEmitter {
     }
   }
 
-  get(kind: HelperKind, folder: string): HelperConn | undefined {
+  get(folder: string): HelperConn | undefined {
     const key = folderKey(folder);
-    return this.conns.findLast((c) => c.kind === kind && c.folderKey === key);
+    return this.conns.findLast((c) => c.folderKey === key);
   }
 
-  waitFor(kind: HelperKind, folder: string, timeoutMs: number): Promise<HelperConn | null> {
-    const existing = this.get(kind, folder);
+  waitFor(folder: string, timeoutMs: number): Promise<HelperConn | null> {
+    const existing = this.get(folder);
     if (existing) return Promise.resolve(existing);
     const key = folderKey(folder);
     return new Promise((resolve) => {
       const onHello = (c: HelperConn) => {
-        if (c.kind === kind && c.folderKey === key) done(c);
+        if (c.folderKey === key) done(c);
       };
       const timer = setTimeout(() => done(null), timeoutMs);
       const done = (c: HelperConn | null) => { clearTimeout(timer); this.off('hello', onHello); resolve(c); };
@@ -124,12 +123,11 @@ export class HelperServer extends EventEmitter {
           hubNonce = randomBytes(16).toString('hex');
           return send({ type: 'challengeReply', mac: replyMac(token, m.nonce), nonce: hubNonce });
         }
-        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac)
-          && (m.kind === 'embedded' || m.kind === 'native') && nonEmpty(m.folder) && nonEmpty(m.windowId)) {
+        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.folder) && nonEmpty(m.windowId)) {
           clearTimeout(helloTimer);
-          const { kind, folder, windowId } = m;
+          const { folder, windowId } = m;
           const self: HelperConn = {
-            kind, folder, folderKey: folderKey(folder), windowId,
+            folder, folderKey: folderKey(folder), windowId,
             call: (cmd, args, timeoutMs = 15000) => new Promise((resolve, reject) => {
               if (ws.readyState !== ws.OPEN) return reject(new Error('helper socket closed'));
               const id = nextId++;
