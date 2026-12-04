@@ -37,4 +37,11 @@ describe('StateStore', () => {
     await StateStore.load(f);
     expect(await fs.readFile(f + '.bad-2', 'utf8')).toBe('{nope2');
   });
+
+  it('valid JSON of the wrong shape is treated like corrupt', async () => {
+    const f = tmp + '\\state.json';
+    await fs.writeFile(f, '{"sessions": null}');
+    expect((await StateStore.load(f)).state).toEqual({ port: null, sessions: [], prefs: {} });
+    expect(await fs.readFile(f + '.bad-1', 'utf8')).toBe('{"sessions": null}');
+  });
 });

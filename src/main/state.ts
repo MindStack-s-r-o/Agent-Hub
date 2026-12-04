@@ -4,6 +4,18 @@ import { writeFileAtomic } from './atomicWrite.js';
 
 const defaults = (): HubState => ({ port: null, sessions: [], prefs: {} });
 
+// Throws on anything that is not a well-formed state, so load() treats it like corrupt JSON.
+function parseState(text: string): HubState {
+  const j = JSON.parse(text);
+  const obj = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const ok = obj(j)
+    && (j.sessions === undefined || Array.isArray(j.sessions))
+    && (j.prefs === undefined || obj(j.prefs))
+    && (j.port == null || typeof j.port === 'number');
+  if (!ok) throw new Error('bad state shape');
+  return { ...defaults(), ...j };
+}
+
 export class StateStore {
   private constructor(private file: string, private _state: HubState) {}
 
@@ -16,7 +28,7 @@ export class StateStore {
       throw e;
     }
     try {
-      return new StateStore(file, { ...defaults(), ...JSON.parse(text) });
+      return new StateStore(file, parseState(text));
     } catch {
       // Corrupt: keep it for inspection and start fresh.
       for (let n = 1; ; n++) {
