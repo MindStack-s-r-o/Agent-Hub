@@ -29,6 +29,31 @@ describe('VsCodeCli', () => {
     cli.run = async () => ({ code: 1, stdout: '' });
     await expect(cli.openFolder('C:\\x')).rejects.toThrow();
   });
+
+  // codeExe = node, cliJs = a tmp script: a real child without touching VS Code.
+  const nodeCli = (script: string, timeoutMs?: number) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-'));
+    const cliJs = path.join(dir, 'c.js');
+    fs.writeFileSync(cliJs, script);
+    return new VsCodeCli({ ...install, codeExe: process.execPath, cliJs }, buildCleanEnv(), timeoutMs);
+  };
+
+  it('kills a hung child and rejects on timeout', async () => {
+    const cli = nodeCli('setTimeout(()=>{},5000)', 200);
+    await expect(cli.run(['x'])).rejects.toThrow(/timed out after 200 ms/);
+  });
+
+  it('includes stderr in the error of a failing child', async () => {
+    const cli = nodeCli('console.error("boom happened");process.exit(3)');
+    await expect(cli.installExtension('a.b')).rejects.toThrow(/exited with 3: boom happened/);
+  });
+
+  it('rejects openFolder/openUrl values starting with "-"', async () => {
+    const cli = new VsCodeCli(install, {});
+    cli.run = async () => { throw new Error('must not run'); };
+    await expect(cli.openFolder('-x')).rejects.toThrow(/Refusing/);
+    await expect(cli.openUrl('--foo')).rejects.toThrow(/Refusing/);
+  });
 });
 
 describe.runIf(process.platform === 'win32')('locateVsCode', () => {
