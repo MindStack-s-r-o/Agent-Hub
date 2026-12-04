@@ -36,6 +36,26 @@ describe('matchNewChats', () => {
     ]);
   });
 
+  it('returns a duplicated sessionId once, bound to the oldest pending only', () => {
+    const pending: PendingChat[] = [
+      { pendingId: 'p1', folder: 'C:\Repos\Demo', requestedAt: 100 },
+      { pendingId: 'p2', folder: 'C:\Repos\Demo', requestedAt: 200 },
+    ];
+    const running = [run(1, 'S', 'C:\Repos\Demo'), run(2, 'S', 'C:\Repos\Demo')];
+    expect(matchNewChats(pending, running, new Set([1, 2]), new Set())).toEqual([{ pendingId: 'p1', sessionId: 'S', cwd: 'C:\Repos\Demo' }]);
+  });
+
+  it('returns a duplicated sessionId once with pendingId null', () => {
+    const running = [run(1, 'S', 'C:\Repos\Demo'), run(2, 'S', 'C:\Repos\Demo')];
+    expect(matchNewChats([], running, new Set([1, 2]), new Set())).toEqual([{ pendingId: null, sessionId: 'S', cwd: 'C:\Repos\Demo' }]);
+  });
+
+  it('a non-hub duplicate does not hide the hub entry', () => {
+    const running = [run(99, 'S', 'C:\Repos\Demo'), run(1, 'S', 'C:\Repos\Demo')];
+    expect(matchNewChats([], running, new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'S', cwd: 'C:\Repos\Demo' }]);
+    expect(matchNewChats([], running.reverse(), new Set([1]), new Set())).toHaveLength(1);
+  });
+
   it('does not bind across folders', () => {
     expect(matchNewChats(P, [run(1, 'X', 'C:\\Repos\\Other')], new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'X', cwd: 'C:\\Repos\\Other' }]);
   });

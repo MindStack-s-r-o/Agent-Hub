@@ -9,8 +9,10 @@ export function matchNewChats(
 ): { pendingId: string | null; sessionId: string; cwd: string }[] {
   const free = [...pending].sort((a, b) => a.requestedAt - b.requestedAt);
   const out: { pendingId: string | null; sessionId: string; cwd: string }[] = [];
+  const seen = new Set<string>(); // a restarting chat can briefly list one sessionId under two pids
   for (const r of running) {
-    if (!hubPids.has(r.pid) || known.has(r.sessionId)) continue;
+    if (!hubPids.has(r.pid) || known.has(r.sessionId) || seen.has(r.sessionId)) continue;
+    seen.add(r.sessionId);
     const i = free.findIndex((p) => folderKey(p.folder) === folderKey(r.cwd));
     out.push({ pendingId: i < 0 ? null : free.splice(i, 1)[0].pendingId, sessionId: r.sessionId, cwd: r.cwd });
   }
