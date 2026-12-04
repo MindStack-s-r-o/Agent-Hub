@@ -1,0 +1,40 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { StateStore } from '../../src/main/state.js';
+
+let tmp: string;
+beforeEach(async () => { tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-state-')); });
+afterEach(() => fs.rm(tmp, { recursive: true, force: true }));
+
+describe('StateStore', () => {
+  it('missing file gives defaults; addSession is idempotent; save round-trips', async () => {
+    const f = tmp + '\\state.json';
+    const s = await StateStore.load(f);
+    expect(s.state).toEqual({ port: null, sessions: [], prefs: {} });
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created' });
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'attached' });
+    expect(s.state.sessions).toHaveLength(1);
+    expect(s.state.sessions[0]).toMatchObject({ archived: false, openIn: null, origin: 'created' });
+    s.update('a', { archived: true });
+    s.setPort(1234);
+    s.setPref('licenseAccepted', true);
+    await s.save();
+    const r = (await StateStore.load(f)).state;
+    expect(r).toMatchObject({ port: 1234, prefs: { licenseAccepted: true } });
+    expect(r.sessions[0]).toMatchObject({ sessionId: 'a', archived: true });
+    s.remove('a');
+    expect(s.state.sessions).toHaveLength(0);
+  });
+
+  it('corrupt file gives defaults and is kept as .bad-<n>', async () => {
+    const f = tmp + '\\state.json';
+    await fs.writeFile(f, '{nope');
+    expect((await StateStore.load(f)).state).toEqual({ port: null, sessions: [], prefs: {} });
+    expect(await fs.readFile(f + '.bad-1', 'utf8')).toBe('{nope');
+    await fs.writeFile(f, '{nope2');
+    await StateStore.load(f);
+    expect(await fs.readFile(f + '.bad-2', 'utf8')).toBe('{nope2');
+  });
+});
