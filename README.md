@@ -90,13 +90,13 @@ helper build, the patch code and the patched extension on disk.
 
 ### Releasing
 
-1. Bump `version` in `package.json` in a pull request and merge it.
-2. Tag the merge commit on `main` and push the tag: `git tag v0.2.0` then `git push origin v0.2.0`.
-3. The Release workflow (`.github/workflows/release.yml`) checks that the tag matches `package.json`, builds and
-   smoke-tests the packaged app, and uploads the installer, `latest.yml` and the `.blockmap` to a **draft**
-   release.
-4. Check the draft on GitHub (all three files are there) and publish it. Installed hubs see only published
-   releases.
+1. Bump `version` in `package.json` in a pull request (on its own or with the change it ships) and merge it.
+2. The merge to `main` starts the Release workflow (`.github/workflows/release.yml`). If tag `v<version>` does not
+   exist yet, it builds and smoke-tests the packaged app, uploads the installer, `latest.yml` and the `.blockmap`
+   to a **draft** release, and tags the commit `v<version>`. A `package.json` change without a new version is
+   skipped. If the run fails, no tag is made: fix it in a new pull request, or re-run the job.
+3. Check the draft on GitHub (all three files are there, add release notes) and publish it. Installed hubs see
+   only published releases.
 
 ## First run
 

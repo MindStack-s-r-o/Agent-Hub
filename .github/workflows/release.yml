@@ -1,20 +1,46 @@
 name: Release
 
-# A pushed tag vX.Y.Z builds the installer, smoke-tests the packaged app and uploads it to a draft release.
+# A merged version bump releases: a push to main whose package.json version has no tag yet builds the installer,
+# smoke-tests the packaged app, uploads it to a draft release and tags the commit v<version>.
 # A person checks the draft and publishes it; installed apps only see published releases.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: [package.json]
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      released: ${{ steps.version.outputs.released }}
+    steps:
+      - uses: actions/checkout@v7
+      # A tag exists once a release was built (it is pushed last), so package.json changes without a bump are skipped.
+      - id: version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a release version: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then echo "released=true"; else echo "released=false"; fi >> "$GITHUB_OUTPUT"
+          echo "$tag"
+
   release:
+    needs: check
+    if: needs.check.outputs.released == 'false'
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -25,10 +51,6 @@ jobs:
         with:
           path: vendor/downloads
           key: vendor-${{ hashFiles('vendor.json') }}
-      - name: Tag matches package.json
-        run: |
-          $v = (Get-Content package.json | ConvertFrom-Json).version
-          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match package.json version $v" }
       - run: npm ci
       - run: npm run vendor
       - run: npm run build
@@ -43,3 +65,9 @@ jobs:
         run: npx electron-builder --win --prepackaged release/win-unpacked --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Last, so a failed run leaves no tag and the next push (or a re-run) tries again. Pins the draft to this commit:
+      # without the tag, publishing would create it on whatever main is then. A tag pushed with GITHUB_TOKEN starts no workflow.
+      - name: Tag the released commit
+        run: |
+          git tag $env:TAG $env:GITHUB_SHA
+          git push origin $env:TAG

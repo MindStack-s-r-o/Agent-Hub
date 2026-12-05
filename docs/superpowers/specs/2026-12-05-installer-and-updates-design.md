@@ -88,18 +88,22 @@ them.
 
 ### CD (`.github/workflows/release.yml`)
 
-- On a pushed tag `v*`. Same setup as CI, then:
-  1. Fail if the tag is not `v` + the `package.json` version.
+- On a push to `main` that changes `package.json` (developer's choice, 2026-12-05: a merged version bump releases;
+  no manual tag). A first job reads the version and stops if tag `v<version>` exists (no bump) or the version is not
+  `x.y.z[-pre]`. Otherwise, same setup as CI, then:
+  1. (No tag check: the workflow makes the tag.)
   2. `electron-builder --win --dir` (unpacked app in `release/win-unpacked`).
   3. Run `smoke.test.ts` against `release/win-unpacked/MindStack Agent Hub.exe` (the test takes the executable from an
      env var, defaulting to the source tree as now). This checks the shipped files, not the source tree.
   4. `electron-builder --win --prepackaged release/win-unpacked --publish always` with
      `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` and `contents: write`: the tested app is what ships.
+  5. Tag the commit `v<version>` and push the tag, last: a failed run leaves no tag, so the next push or a re-run
+     retries; the tag pins the draft to the tested commit (publishing a draft without one tags whatever `main` is
+     then). A tag pushed with `GITHUB_TOKEN` starts no workflow.
 - It uploads the installer, `latest.yml` and the `.blockmap` (differential downloads) to a **draft** release
   (electron-builder's default). A person publishes the draft; installed apps see only published releases. This is the
   release gate.
-- Release process: bump `version` in `package.json` in a PR, merge, tag `vX.Y.Z` on `main`, push the tag, check the
-  draft, publish it.
+- Release process: bump `version` in `package.json` in a PR, merge, check the draft, publish it.
 
 ### Docs
 
