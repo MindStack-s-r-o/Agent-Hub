@@ -16,7 +16,7 @@ await build({
 
 // The preload must be CJS: sandboxed preloads cannot be ES modules.
 await build({
-  entryPoints: { 'preload-left': 'src/preload/left.ts' },
+  entryPoints: { 'preload-left': 'src/preload/left.ts', 'preload-overlay': 'src/preload/overlay.ts' },
   outdir: 'dist',
   outExtension: { '.js': '.cjs' },
   bundle: true,
@@ -27,7 +27,7 @@ await build({
 });
 
 await build({
-  entryPoints: { left: 'src/renderer/left.ts' },
+  entryPoints: { left: 'src/renderer/left.ts', overlay: 'src/renderer/overlay.ts' },
   outdir: 'dist/renderer',
   bundle: true,
   platform: 'browser',
@@ -48,5 +48,5 @@ mkdirSync('dist/renderer', { recursive: true });
 writeFileSync('dist/renderer/theme.css', themeCss(dark, light));
 copyFileSync(CODICON, 'dist/renderer/codicon.css');
 writeFileSync('dist/theme.json', JSON.stringify(windowColors(dark, light)));
-for (const f of ['left.html', 'left.css', 'backdrop.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);
+for (const f of ['left.html', 'left.css', 'backdrop.css', 'overlay.html', 'overlay.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);
 writeFileSync('dist/renderer/backdrop.html', readFileSync('src/renderer/backdrop.html', 'utf8').replace('<!-- mark -->', readFileSync('assets/mark.svg', 'utf8')));
