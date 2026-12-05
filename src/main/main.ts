@@ -272,7 +272,7 @@ async function openMenu(req: MenuRequest): Promise<void> {
       break;
     }
     case 'more': entries = moreMenu(); break;
-    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme)); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: null }); break;
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
