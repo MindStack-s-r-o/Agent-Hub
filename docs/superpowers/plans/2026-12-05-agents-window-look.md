@@ -751,7 +751,8 @@ git commit -m "feat: frameless Agents-window frame: layout, zoom, hub shortcuts,
   - The **New Session** row (`Ctrl + N` hint) and the **Attach Existing Chats** row call `act('new')` / `act('attach')`.
   - The **Sessions** header has the filter button (orange dot when `counts().needs > 0`, `filter-filled` when a filter
     is on) and "…", both via `openMenu`.
-  - A 2 px progress line under the header runs while `onProgress` text is non-null.
+  - (Removed after build: a 2 px line under the header during start read as a border when Windows animations are off;
+    the panel's "Starting the editor…" text carries start-up progress.)
   - The tree comes from `buildTree`.
     - **Folder rows:** `folder-opened` / `folder` icon; click toggles collapse (saved with `setCollapsed`); hover shows
       **+** (`act('newHere', { folder: cwd })`); right-click opens the folder menu. Folder rows inside Archived have no

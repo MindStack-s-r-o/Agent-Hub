@@ -56,7 +56,6 @@ function render(): void {
   topbar.render(snap);
   sidebar.render(snap);
   paintPanel();
-  $('side-line').classList.toggle('on', progress !== null);
   syncBar();
 }
 
@@ -72,7 +71,7 @@ hub.onChanged(() => void refresh());
 hub.onProgress((text) => {
   const done = text === null && progress !== null;
   progress = text;
-  if (snap) { paintPanel(); $('side-line').classList.toggle('on', progress !== null); }
+  if (snap) paintPanel();
   if (done) void refresh(); // the editor is up: the list payload says so
 });
 hub.onUi((a) => { sidebar.onUi(a); topbar.onUi(a); });
