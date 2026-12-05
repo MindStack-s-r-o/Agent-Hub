@@ -53,4 +53,12 @@ describe('StateStore', () => {
     expect(s.state.sessions).toHaveLength(1);
     expect(s.addSession({ sessionId: 'b', cwd: 'C:\\x', origin: 'created' })).not.toHaveProperty('openIn');
   });
+
+  it('loads a state whose prefs.theme is unknown without treating it as corrupt', async () => {
+    const f = tmp + '\\state.json';
+    const session = { sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created' };
+    await fs.writeFile(f, JSON.stringify({ port: null, sessions: [session], prefs: { theme: 'blue' } }));
+    expect((await StateStore.load(f)).state.sessions).toHaveLength(1);
+    await expect(fs.access(f + '.bad-1')).rejects.toThrow();
+  });
 });

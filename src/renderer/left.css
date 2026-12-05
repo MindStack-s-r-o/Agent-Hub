@@ -9,6 +9,7 @@ button.primary { background: var(--vscode-button-background); color: var(--vscod
 button.primary:hover { background: var(--vscode-button-hoverBackground); }
 button:disabled { opacity: .5; cursor: default; }
 header button { flex: 1; }
+header button.icon { flex: none; width: 28px; padding: 5px 0; }
 main { flex: 1; overflow-y: auto; padding: 4px 0; }
 .group > .name, summary { padding: 6px 10px 2px; color: var(--vscode-descriptionForeground); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 summary { cursor: pointer; }

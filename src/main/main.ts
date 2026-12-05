@@ -1,8 +1,9 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, WebContentsView } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isUuid } from '../shared/protocol.js';
+import { toThemePref } from '../shared/theme.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { writeMachineSettings } from './embeddedSetup.js';
@@ -105,10 +106,30 @@ function registerIpc(): void {
       { label: 'Copy session ID', click: () => clipboard.writeText(id) },
     ]).popup({ window });
   });
+  handle('hub:getTheme', 'system', () => toThemePref(state.state.prefs.theme));
+  handle('hub:setTheme', 'system', async (v: unknown) => {
+    const p = toThemePref(v);
+    if (p !== v) throw new Error('Invalid theme');
+    nativeTheme.themeSource = p;
+    state.setPref('theme', p);
+    await state.save();
+    return p;
+  });
+}
+
+// editor.background of the bundled Dark / Light 2026 themes (written by the build).
+function windowColors(): { dark: string; light: string } {
+  try { return JSON.parse(fs.readFileSync(path.join(appDir, 'dist', 'theme.json'), 'utf8')); } catch (e) {
+    console.warn('theme.json unreadable, using fallback window colors:', errText(e));
+    return { dark: '#1e1e1e', light: '#ffffff' };
+  }
 }
 
 function createWindow(): void {
-  const win = new BaseWindow({ width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: '#1e1e1e' });
+  const colors = windowColors();
+  const background = () => (nativeTheme.shouldUseDarkColors ? colors.dark : colors.light);
+  const win = new BaseWindow({ width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: background() });
+  nativeTheme.on('updated', () => { if (!win.isDestroyed()) win.setBackgroundColor(background()); });
   const view = new WebContentsView({
     webPreferences: { preload: path.join(appDir, 'dist', 'preload-left.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -129,6 +150,7 @@ function createWindow(): void {
 
 async function start(): Promise<void> {
   state = await StateStore.load(path.join(dataDir, 'state.json'));
+  nativeTheme.themeSource = toThemePref(state.state.prefs.theme);
   registerIpc();
   createWindow();
 

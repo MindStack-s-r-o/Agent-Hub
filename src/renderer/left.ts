@@ -1,4 +1,5 @@
 import { folderKey } from '../shared/paths.js';
+import { nextThemePref, type ThemePref } from '../shared/theme.js';
 import type { HubListItem, SessionMeta } from '../shared/types.js';
 import type { HubApi } from '../preload/left.js';
 
@@ -120,6 +121,22 @@ async function attach(): Promise<void> {
   ok.addEventListener('click', async () => { const ids = picked(); modal.close(); await hub.attach(ids); });
   openModal('Attach existing chats', rows, [ok]);
 }
+
+const THEMES: Record<ThemePref, { icon: string; label: string }> = {
+  system: { icon: '◐', label: 'Theme: System' },
+  light: { icon: '☀', label: 'Theme: Light' },
+  dark: { icon: '☾', label: 'Theme: Dark' },
+};
+let theme: ThemePref = 'system';
+function renderTheme(p: ThemePref): void {
+  theme = p;
+  const b = $('theme');
+  b.textContent = THEMES[p].icon;
+  b.setAttribute('aria-label', THEMES[p].label);
+  b.title = THEMES[p].label;
+}
+$('theme').addEventListener('click', async () => renderTheme(await hub.setTheme(nextThemePref(theme))));
+void hub.getTheme().then(renderTheme);
 
 $('new').addEventListener('click', () => void newSession());
 $('attach').addEventListener('click', () => void attach());

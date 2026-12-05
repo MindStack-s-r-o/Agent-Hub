@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ThemePref } from '../shared/theme.js';
 import type { HubListItem, SessionMeta } from '../shared/types.js';
 
 // The only surface the left panel gets; main validates every argument again.
@@ -11,6 +12,8 @@ const api = {
   attachCandidates: (): Promise<SessionMeta[]> => ipcRenderer.invoke('hub:attachCandidates'),
   attach: (ids: { sessionId: string; cwd: string }[]): Promise<void> => ipcRenderer.invoke('hub:attach', ids),
   contextMenu: (sessionId: string): Promise<void> => ipcRenderer.invoke('hub:contextMenu', sessionId),
+  getTheme: (): Promise<ThemePref> => ipcRenderer.invoke('hub:getTheme'),
+  setTheme: (p: ThemePref): Promise<ThemePref> => ipcRenderer.invoke('hub:setTheme', p),
   onChanged: (cb: () => void): void => { ipcRenderer.on('hub:changed', () => cb()); },
   onStatus: (cb: (text: string) => void): void => { ipcRenderer.on('hub:status', (_e, text: unknown) => cb(String(text))); },
 };
