@@ -73,6 +73,12 @@ const product = JSON.parse(await fs.readFile(productFile, 'utf8'));
 delete product.extensionsGallery;
 await fs.writeFile(productFile, JSON.stringify(product, null, 2));
 
+// The empty editor's engraved logo: the MindStack mark in VS Code's letterpress tints. Opacity on the group, so overlaps stay even.
+const mark = readFileSync('assets/mark.svg', 'utf8');
+for (const [name, color, opacity] of [['dark', '#B2B2B2', 0.3], ['light', '#B2B2B2', 0.1], ['hcDark', '#3C3C3C', 1], ['hcLight', '#B2B2B2', 1]]) {
+  await fs.writeFile(path.join(server, 'out', 'media', `letterpress-${name}.svg`), mark.replaceAll('currentColor', color).replace('<g>', `<g opacity="${opacity}">`));
+}
+
 const extJs = path.join(claude, 'extension', 'extension.js');
 const src = await fs.readFile(extJs, 'utf8');
 const patched = patchExtensionJs(src);

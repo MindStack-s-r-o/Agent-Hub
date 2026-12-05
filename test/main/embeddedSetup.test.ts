@@ -18,6 +18,10 @@ describe('writeMachineSettings', () => {
     expect(MACHINE_SETTINGS['workbench.editor.editorActionsLocation']).toBe('hidden');
   });
 
+  it('hides the empty-editor shortcut hints (they name switched-off commands)', () => {
+    expect(MACHINE_SETTINGS['workbench.tips.enabled']).toBe(false);
+  });
+
   it('keeps other keys and adds the chat-only settings', async () => {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
     fs.writeFileSync(file(), '{"editor.fontSize": 15}');

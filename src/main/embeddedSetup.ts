@@ -5,6 +5,7 @@ import { writeFileAtomic } from './atomicWrite.js';
 export const MACHINE_SETTINGS = {
   'workbench.activityBar.location': 'hidden', 'workbench.statusBar.visible': false, 'workbench.layoutControl.enabled': false,
   'workbench.editor.showTabs': 'none', 'workbench.editor.editorActionsLocation': 'hidden', 'breadcrumbs.enabled': false, 'window.commandCenter': false,
+  'workbench.tips.enabled': false, // the empty editor's shortcut hints name commands the hub switches off
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
   'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
