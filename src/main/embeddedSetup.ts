@@ -7,7 +7,36 @@ export const MACHINE_SETTINGS = {
   'workbench.editor.showTabs': 'none', 'workbench.editor.editorActionsLocation': 'hidden', 'breadcrumbs.enabled': false, 'window.commandCenter': false,
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
+  'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark 2026',
+  'workbench.preferredLightColorTheme': 'Light 2026', 'workbench.colorTheme': 'Dark 2026',
 };
+
+const W = 'workbench.action.', T = W + 'terminal.', X = 'workbench.extensions.action.';
+// VS Code's own command filter (spec 4a): CommandService refuses any id mapped to 'off', from every route (palette, keys, menus, extensions).
+export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
+  // Palette and every quick-access opener (typing '>' turns any of them into the palette)
+  ...[W + 'showCommands', W + 'quickOpen', W + 'quickOpenView', W + 'openView', W + 'quickOpenWithModes', W + 'showAllEditors',
+    W + 'showAllEditorsByMostRecentlyUsed', W + 'showEditorsInActiveGroup', W + 'openPreviousEditorFromHistory', W + 'gotoLine', W + 'gotoOffset',
+    W + 'gotoSymbol', W + 'showAllSymbols', W + 'quickTextSearch', W + 'quickOpenTerm', 'debug.startFromConfig', 'workbench.mcp.browseResources'],
+  // Settings, keybindings and themes
+  ...[W + 'openSettings', W + 'openSettings2', W + 'openSettingsJson', W + 'openGlobalSettings', W + 'openApplicationSettingsJson',
+    W + 'openRawDefaultSettings', W + 'openGlobalKeybindings', W + 'openGlobalKeybindingsFile', W + 'openDefaultKeybindingsFile',
+    W + 'selectTheme', W + 'selectIconTheme', W + 'selectProductIconTheme'],
+  // Extensions view: every id the bundle registers that shows or focuses it, plus VSIX install and disable-all
+  ...['workbench.view.extensions', X + 'focusExtensionsView', X + 'installExtensions', X + 'showRecommendedKeymapExtensions',
+    X + 'showLanguageExtensions', X + 'showRecommendedExtensions', X + 'showPopularExtensions', X + 'recentlyPublishedExtensions',
+    X + 'installedExtensions', X + 'listBuiltInExtensions', X + 'extensionUpdates', X + 'showEnabledExtensions', X + 'showDisabledExtensions',
+    X + 'showExtensionsForLanguage', X + 'showExtensionsWithIds', X + 'listWorkspaceUnsupportedExtensions', X + 'showRecommendedExtension',
+    X + 'installVSIX', X + 'disableAll'],
+  // Terminal and panel (newLocal is VS Code's default entry, kept in the list on purpose)
+  ...[T + 'new', T + 'newLocal', T + 'split', T + 'newWithProfile', T + 'newInActiveWorkspace', T + 'newWithCwd', T + 'selectDefaultShell',
+    T + 'toggleTerminal', T + 'focus', W + 'createTerminalEditor', W + 'createTerminalEditorSide', W + 'createTerminalEditorSameGroup', W + 'togglePanel'],
+  // Other views
+  ...['workbench.view.explorer', 'revealInExplorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.view.debug',
+    'workbench.debug.action.toggleRepl', W + 'toggleSidebarVisibility', W + 'toggleAuxiliaryBar'],
+  // Walkthroughs
+  ...[W + 'openWalkthrough'],
+].map((id) => [id, 'off'] as const));
 
 // Trust off (D19): the hub only opens folders you picked, Claude keeps its own trust prompt, and Restricted Mode
 // would silently disable Claude behind the hidden status bar. Application-scoped, so it must be a user setting.
@@ -15,6 +44,8 @@ export const USER_SETTINGS_SEED = {
   'extensions.autoUpdate': 'off', 'extensions.autoCheckUpdates': false, 'workbench.startupEditor': 'none',
   'security.workspace.trust.enabled': false,
   'task.allowAutomaticTasks': 'off', // with trust off, a repo's folderOpen tasks would otherwise run unasked
+  // Application-scoped, so the machine file would ignore them.
+  'window.menuBarVisibility': 'hidden', 'extensions.ignoreRecommendations': true, 'commands.filters': COMMAND_FILTERS,
 };
 
 // shortcut: plain JSON.parse, so JSONC (comments/trailing commas) counts as invalid; upgrade if VS Code-written JSONC shows up here.
@@ -29,26 +60,6 @@ function parseObject(json: string | null): Record<string, unknown> | null {
 export function mergeUserSettings(existingJson: string | null): string | null {
   const existing = existingJson === null ? {} : parseObject(existingJson);
   return existing && JSON.stringify({ ...existing, ...USER_SETTINGS_SEED }, null, 2);
-}
-
-// Default chords that close editors. The key filter in viewSecurity only sees single keys, so the two-step Ctrl+K chords
-// (and Ctrl+W / Ctrl+F4, as a second line) are unbound here, in the user's keybindings.json. Keys read from the bundled workbench.
-const CLOSE_BINDINGS: [string, string][] = [
-  ['ctrl+w', 'workbench.action.closeActiveEditor'], ['ctrl+f4', 'workbench.action.closeActiveEditor'],
-  ['ctrl+w', 'workbench.action.closeGroup'], ['ctrl+f4', 'workbench.action.closeGroup'],
-  ['ctrl+k w', 'workbench.action.closeEditorsInGroup'], ['ctrl+k u', 'workbench.action.closeUnmodifiedEditors'],
-  ['ctrl+k ctrl+w', 'workbench.action.closeAllEditors'], ['ctrl+k ctrl+shift+w', 'workbench.action.closeAllGroups'],
-];
-export const CLOSE_UNBINDINGS = CLOSE_BINDINGS.map(([key, command]) => ({ key, command: '-' + command }));
-
-/** Existing user keybindings plus the unbindings; null when existing keybindings are present but not a plain JSON array (leave them untouched). */
-export function mergeUserKeybindings(existingJson: string | null): string | null {
-  let existing: unknown[] = [];
-  if (existingJson !== null) {
-    try { const v: unknown = JSON.parse(existingJson); if (!Array.isArray(v)) return null; existing = v; } catch { return null; }
-  }
-  const has = (u: { key: string; command: string }) => existing.some((e) => (e as Record<string, unknown> | null)?.key === u.key && (e as Record<string, unknown> | null)?.command === u.command);
-  return JSON.stringify([...existing, ...CLOSE_UNBINDINGS.filter((u) => !has(u))], null, 2);
 }
 
 export async function writeMachineSettings(dataDir: string): Promise<void> {

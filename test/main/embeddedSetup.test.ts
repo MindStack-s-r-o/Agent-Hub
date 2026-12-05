@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CLOSE_UNBINDINGS, MACHINE_SETTINGS, USER_SETTINGS_SEED, mergeUserKeybindings, mergeUserSettings, writeMachineSettings } from '../../src/main/embeddedSetup.js';
+import { COMMAND_FILTERS, MACHINE_SETTINGS, USER_SETTINGS_SEED, mergeUserSettings, writeMachineSettings } from '../../src/main/embeddedSetup.js';
 
 let tmp: string;
 beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-setup-')); });
@@ -52,25 +52,32 @@ describe('mergeUserSettings', () => {
   });
 });
 
-describe('mergeUserKeybindings', () => {
-  const unbound = (json: string) => (JSON.parse(json) as { key: string; command: string }[]).filter((e) => e.command.startsWith('-')).map((e) => e.key + ' ' + e.command);
-  it('unbinds the Ctrl+K close chords, Ctrl+W and Ctrl+F4 when there are no keybindings yet', () => {
-    expect(unbound(mergeUserKeybindings(null)!)).toEqual(expect.arrayContaining([
-      'ctrl+k w -workbench.action.closeEditorsInGroup', 'ctrl+k u -workbench.action.closeUnmodifiedEditors',
-      'ctrl+k ctrl+w -workbench.action.closeAllEditors', 'ctrl+k ctrl+shift+w -workbench.action.closeAllGroups',
-      'ctrl+w -workbench.action.closeActiveEditor', 'ctrl+f4 -workbench.action.closeActiveEditor',
-    ]));
+describe('theme, menu bar and command filter', () => {
+  it('pins the 2026 theme pair and follows the color scheme', () => {
+    expect(MACHINE_SETTINGS).toMatchObject({
+      'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark 2026',
+      'workbench.preferredLightColorTheme': 'Light 2026', 'workbench.colorTheme': 'Dark 2026',
+    });
   });
-  it('keeps the own bindings of the user and adds each unbinding once', () => {
-    const mine = { key: 'ctrl+alt+x', command: 'my.command' };
-    const once = mergeUserKeybindings(JSON.stringify([mine, CLOSE_UNBINDINGS[0]]))!;
-    expect(JSON.parse(once)[0]).toEqual(mine);
-    expect(JSON.parse(once)).toHaveLength(1 + CLOSE_UNBINDINGS.length);
-    expect(mergeUserKeybindings(once)).toBe(once);
+
+  it('seeds the application-scoped lockdown settings', () => {
+    expect(USER_SETTINGS_SEED).toMatchObject({ 'window.menuBarVisibility': 'hidden', 'extensions.ignoreRecommendations': true, 'commands.filters': COMMAND_FILTERS });
+    expect(Object.keys(MACHINE_SETTINGS)).not.toContain('window.menuBarVisibility');
+    expect(Object.keys(MACHINE_SETTINGS)).not.toContain('commands.filters');
   });
-  it('leaves keybindings that are not a plain JSON array (JSONC, object) alone by returning null', () => {
-    expect(mergeUserKeybindings('[ // mine\n]')).toBeNull();
-    expect(mergeUserKeybindings('{}')).toBeNull();
-    expect(mergeUserKeybindings('nope')).toBeNull();
+
+  it('filters the palette, settings, extensions and terminal doors', () => {
+    for (const id of ['workbench.action.showCommands', 'workbench.action.openView', 'workbench.action.openSettings', 'workbench.view.extensions',
+      'workbench.action.terminal.new', 'workbench.action.terminal.newLocal', 'workbench.action.terminal.split', 'revealInExplorer']) {
+      expect(COMMAND_FILTERS[id], id).toBe('off');
+    }
+    expect(Object.values(COMMAND_FILTERS).every((v) => v === 'off')).toBe(true);
+  });
+
+  it('leaves what the hub and Claude need', () => {
+    for (const id of ['workbench.action.closeSidebar', 'workbench.action.closePanel', 'workbench.action.focusFirstEditorGroup', 'workbench.action.reloadWindow',
+      'workbench.action.terminal.selectAll', 'workbench.action.terminal.copySelection', 'claude-vscode.editor.open']) {
+      expect(Object.keys(COMMAND_FILTERS), id).not.toContain(id);
+    }
   });
 });

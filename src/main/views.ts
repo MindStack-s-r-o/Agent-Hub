@@ -1,13 +1,13 @@
 import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { mergeUserKeybindings, mergeUserSettings } from './embeddedSetup.js';
+import { mergeUserSettings } from './embeddedSetup.js';
 import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
 const PARTITION = 'persist:agent-hub-codium';
 const DB = 'vscode-web-db', STORE = 'vscode-userdata-store';
-const SETTINGS_KEY = '/User/settings.json', KEYBINDINGS_KEY = '/User/keybindings.json';
+const SETTINGS_KEY = '/User/settings.json';
 
 const SEED_TIMEOUT_MS = 20_000;
 
@@ -107,7 +107,7 @@ export class ViewManager {
         await Promise.race([
           (async () => {
             await wc.loadURL(`${this.o.origin}/?tkn=${this.o.token}`);
-            for (const [key, name, merge] of [[SETTINGS_KEY, 'settings.json', mergeUserSettings], [KEYBINDINGS_KEY, 'keybindings.json', mergeUserKeybindings]] as const) {
+            for (const [key, name, merge] of [[SETTINGS_KEY, 'settings.json', mergeUserSettings]] as const) {
               const merged = merge(await wc.executeJavaScript(idbScript(readOp(key))) as string | null);
               if (merged === null) console.warn(`seeding skipped: existing ${name} is not plain JSON`);
               else await wc.executeJavaScript(idbScript(writeOp(key, merged)));
