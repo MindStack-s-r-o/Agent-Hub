@@ -240,7 +240,8 @@ The menu item runs `code <folder>` (no shell, clean environment) and does nothin
 ours in your VS Code, nothing closed in the hub, no chat opened there. VS Code is looked up per user, system
 wide and as `code.cmd` on PATH; when absent the item is hidden and the hub starts normally. Handover rules:
 D17. An older bridge left in your VS Code is removed once by hand:
-`code --uninstall-extension mindstack.agent-hub-helper`; the hub doesn't touch your VS Code.
+`code --uninstall-extension mindstack.agent-hub-helper`; the hub doesn't touch your VS Code. File links in a
+chat also use VS Code: D31.
 
 ### D26. Editor server process — build
 Loopback and token as D13. The server and, through it, the extension host get the hub's registry-built
@@ -298,6 +299,17 @@ Accepted costs: Claude's settings buttons do nothing; Claude's auto-mode setup s
 command filter lives in the best-effort seed, so one run after a failed first seed has no filter. Everything that is off,
 with where it lives and how to get it back, is in [lockdown.md](lockdown.md); the design and its two reviews are in the
 [spec](superpowers/specs/2026-12-05-theme-and-lockdown-design.md).
+
+## File links (2026-12-05)
+
+### D31. File links in a chat open in desktop VS Code — owner
+A file link opened in the embedded editor as a split beside the chat that the hub cannot close (tabs and title buttons are
+hidden, D30). Now the patched `open_file` request hands the resolved path to the hub through the helper, and the hub runs
+`code <chat folder> -g <file>:<line>`: VS Code reuses the window showing that folder or opens one. The hub accepts only a
+folder one of its chats (pending included) is in, and only an existing file on a drive path, with no other `:` and not a
+`.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
+diffs still open in the embedded editor. Design, review and the window-choice check are in the
+[spec](superpowers/specs/2026-12-05-open-file-in-vscode-design.md).
 
 ## Open items
 

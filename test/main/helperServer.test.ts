@@ -111,6 +111,7 @@ describe('HelperServer', () => {
     const events: string[] = [];
     server.on('strayPanel', () => events.push('stray'));
     server.on('tabsChanged', () => events.push('tabs'));
+    server.on('openFile', () => events.push('open'));
     const h1 = onceHello();
     const ws1 = await connect('w1');
     await h1;
@@ -119,6 +120,7 @@ describe('HelperServer', () => {
     await h2;
     ws1.send(JSON.stringify({ type: 'strayPanel' }));
     ws1.send(JSON.stringify({ type: 'tabsChanged', tabs: [] }));
+    ws1.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts' }));
     await new Promise((r) => setTimeout(r, 50));
     expect(events).toEqual([]);
     ws2.send(JSON.stringify({ type: 'strayPanel' }));
@@ -328,6 +330,20 @@ describe('HelperServer', () => {
     ws.send(JSON.stringify({ type: 'strayPanel', sessionId: sid }));
     expect(await got).toEqual([sid]);
     ws.send(JSON.stringify({ type: 'strayPanel', sessionId: 'nope' }));
+    await closed(ws);
+  });
+
+  it('emits openFile, closes on a malformed one', async () => {
+    const ws = await connect();
+    await onceHello();
+    const next = () => new Promise<unknown[]>((res) => server.once('openFile', (...a) => res(a)));
+    let got = next();
+    ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', line: 3 }));
+    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', 3]);
+    got = next();
+    ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts' }));
+    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', undefined]);
+    ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', line: 0 }));
     await closed(ws);
   });
 

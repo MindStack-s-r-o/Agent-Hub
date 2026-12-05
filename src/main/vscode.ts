@@ -6,7 +6,7 @@ export interface VsCodeInstall { codeExe: string; cliJs: string }
 
 type Env = Record<string, string | undefined>;
 
-// VS Code is optional (only "Open in VS Code" uses it): null when absent, never throws.
+// VS Code is optional ("Open in VS Code" and chat file links use it): null when absent, never throws.
 export function findVsCode(
   env: Env = process.env,
   exists: (p: string) => boolean = fs.existsSync,
@@ -50,6 +50,10 @@ export class VsCodeCli {
   // VS Code reuses the window already showing this folder, or opens a new one.
   async openFolder(folder: string): Promise<void> { await this.ok([noOption(folder)]); }
   async openUrl(url: string): Promise<void> { await this.ok(['--open-url', noOption(url)]); }
+  // The folder picks (or opens) the window; -g puts the file in it at the line.
+  async openFileAt(folder: string, file: string, line?: number): Promise<void> {
+    await this.ok([noOption(folder), '-g', noOption(file) + (line ? `:${line}` : '')]);
+  }
 
   private async ok(args: string[]) {
     const r = await this.run(args);

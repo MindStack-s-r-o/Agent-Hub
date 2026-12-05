@@ -1,7 +1,19 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import type { SessionMeta } from '../shared/types.js';
+
+/**
+ * A file a chat's link asks VS Code to open: an existing file on a drive path. No other ':' (an alternate data stream would
+ * be misread as `-g`'s `:line`), no UNC (the existence check would reach the network), no .code-workspace (VS Code opens
+ * it as a workspace, not as text).
+ */
+export function fileLinkTarget(file: unknown, isFile = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true): string {
+  const f = typeof file === 'string' ? path.win32.normalize(file) : '';
+  if (!/^[A-Za-z]:\\[^:]*$/.test(f) || /\.code-workspace$/i.test(f) || !isFile(f)) throw new Error('Refused path');
+  return f;
+}
 
 /** A folder for a new session: a drive path the user could have picked (a known workspace or the last Browse result). */
 export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], browsed: string | null): string {

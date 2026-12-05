@@ -172,6 +172,28 @@ describe('createHelperClient', () => {
     await expect(got2).resolves.toEqual([undefined]);
   });
 
+  it('forwards file links to the hub, dropping a bad line and refusing a missing folder', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const next = () => new Promise<unknown[]>((res) => server.once('openFile', (...a) => res(a)));
+    let got = next();
+    c.openFile('C:\\r', 'C:\\r\\a.ts', 7);
+    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', 7]);
+    // The hub closes the socket on a bad line, so each of these arriving at all proves the line was dropped.
+    for (const bad of [0, -1, 1.5, '3', undefined]) {
+      got = next();
+      c.openFile('C:\\r', 'C:\\r\\a.ts', bad);
+      await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', undefined]);
+    }
+    got = next();
+    c.openFile(undefined, 'C:\\r\\x.ts', 1);
+    c.openFile('C:\\r', '', 1);
+    c.openFile('C:\\r', 'C:\\r\\b.ts', 2);
+    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\b.ts', 2]);
+  });
+
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */
   async function fakeHub(onConnect: (ws: import('ws').WebSocket, seen: any[]) => void) {
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });

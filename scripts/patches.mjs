@@ -13,6 +13,14 @@ const FOLDER_DONE = 'globalThis.__agentHubCwd?.(';
 const BODY_WINDOW = 600; // shortcut: the folder read sits ~170 chars into setupPanel (2.1.337); the version pin makes a window enough
 // The chat's "new tab" and "open in editor" requests do nothing: the hub opens chats.
 const HANDLERS = ['new_conversation_tab', 'open_in_editor'];
+// File links: the open_file request marks its openFile call, and openFile hands a marked call to the hub (helper global)
+// instead of opening a split the hub cannot close. openFile's other callers (settings, memory files, plans) are untouched.
+const OPEN_FILE_CALL = /else this\.openFile\((\w+),(\w+)\);return\{type:"open_file_response"\}/g;
+const OPEN_FILE_DEF = /async openFile\((\w+),(\w+),(\w+)\)\{/g;
+const OPEN_FILE_PATH = /(\w+)=\w+\.resolve\(\1\);let \w+=\w+\.Uri\.file\(\1\)/;
+const OPEN_FILE_EDITOR = /let (\w+);try\{\1=this\.panelTab\?\.viewColumn\}catch\{\}/;
+const OPEN_FILE_DONE = 'globalThis.__agentHubOpenFile?.(';
+const OPEN_FILE_WINDOW = 1500; // shortcut: the editor part sits ~1000 chars into openFile (2.1.337); the version pin makes a window enough
 
 // The panel lists only transcripts of the interactive entrypoints unless this getter says otherwise; chats written by the SDK
 // (entrypoint sdk-ts, sdk-py, sdk-cli) would not resolve and open as an empty new chat. The base-class getter already returns !0.
@@ -42,6 +50,23 @@ function patchFolder(src) {
   return src.slice(0, start + m.index) + replacement + src.slice(start + m.index + m[0].length);
 }
 
+function patchOpenFile(src) {
+  if (src.includes(OPEN_FILE_DONE) && src.includes('{agentHub:!0}')) return src;
+  const calls = [...src.matchAll(OPEN_FILE_CALL)];
+  const defs = [...src.matchAll(OPEN_FILE_DEF)];
+  if (calls.length !== 1 || defs.length !== 1) return null;
+  const [, , loc, opts] = defs[0]; // openFile(path, location, options)
+  const start = defs[0].index + defs[0][0].length;
+  const body = src.slice(start, start + OPEN_FILE_WINDOW);
+  const file = OPEN_FILE_PATH.exec(body)?.[1];
+  const editor = OPEN_FILE_EDITOR.exec(body);
+  if (!file || !editor) return null;
+  const at = start + editor.index;
+  const out = src.slice(0, at) + `if(${opts}?.agentHub){${OPEN_FILE_DONE}${file},${loc}?.startLine,this.cwd);return}` + src.slice(at);
+  const [call, s, r] = calls[0];
+  return out.replace(call, () => `else this.openFile(${s},${r},{agentHub:!0});return{type:"open_file_response"}`);
+}
+
 function patchHandler(src, type) {
   const anchor = `type==="${type}"){`;
   const done = `${anchor}return{type:"${type}_response"};`;
@@ -66,6 +91,9 @@ export function patchExtensionJs(src) {
     if (patched === null) missing.push(`handler:${type}`);
     else out = patched;
   }
+  const openFile = patchOpenFile(out);
+  if (openFile === null) missing.push('open-file');
+  else out = openFile;
   const programmatic = [...out.matchAll(PROGRAMMATIC)].length;
   if (programmatic === 1) out = out.replace(PROGRAMMATIC, () => PROGRAMMATIC_DONE);
   else if (programmatic > 0 || count(out, PROGRAMMATIC_DONE) < 2) missing.push('programmatic-sessions'); // already patched: the base-class getter plus ours

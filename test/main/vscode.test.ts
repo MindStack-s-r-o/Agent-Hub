@@ -25,7 +25,10 @@ describe('VsCodeCli', () => {
     await cli.openFolder('C:\\x');
     await cli.openUrl('vscode://a');
     await cli.installExtension('a.b');
-    expect(calls).toEqual([['--list-extensions'], ['C:\\x'], ['--open-url', 'vscode://a'], ['--install-extension', 'a.b']]);
+    await cli.openFileAt('C:\\x', 'C:\\x\\a b.ts', 12);
+    await cli.openFileAt('C:\\x', 'C:\\x\\a.ts');
+    expect(calls).toEqual([['--list-extensions'], ['C:\\x'], ['--open-url', 'vscode://a'], ['--install-extension', 'a.b'],
+      ['C:\\x', '-g', 'C:\\x\\a b.ts:12'], ['C:\\x', '-g', 'C:\\x\\a.ts']]);
     cli.run = async () => ({ code: 1, stdout: '' });
     await expect(cli.openFolder('C:\\x')).rejects.toThrow();
   });
@@ -53,6 +56,8 @@ describe('VsCodeCli', () => {
     cli.run = async () => { throw new Error('must not run'); };
     await expect(cli.openFolder('-x')).rejects.toThrow(/Refusing/);
     await expect(cli.openUrl('--foo')).rejects.toThrow(/Refusing/);
+    await expect(cli.openFileAt('-x', 'C:\\a')).rejects.toThrow(/Refusing/);
+    await expect(cli.openFileAt('C:\\x', '-a')).rejects.toThrow(/Refusing/);
   });
 });
 

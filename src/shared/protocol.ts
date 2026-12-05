@@ -9,7 +9,9 @@ export type HelperToHub =
   | { type: 'hello'; mac: string; windowId: string }
   | { type: 'result'; id: number; ok: boolean; value?: unknown; error?: string }
   | { type: 'tabsChanged'; tabs: TabInfo[] }
-  | { type: 'strayPanel'; sessionId?: string };
+  | { type: 'strayPanel'; sessionId?: string }
+  // A file link clicked in a chat: the hub opens it in desktop VS Code (patched open_file request).
+  | { type: 'openFile'; folder: string; path: string; line?: number };
 export type HubToHelper =
   | { type: 'challengeReply'; mac: string; nonce: string }
   | { type: 'cmd'; id: number; cmd: Command; args?: CmdArgs };

@@ -15,7 +15,9 @@ export interface HelperClientOptions {
   onHello?: () => void | Promise<void>;
 }
 
-export function createHelperClient(o: HelperClientOptions): { stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void } {
+export function createHelperClient(o: HelperClientOptions): {
+  stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void; openFile(folder: unknown, file: unknown, line: unknown): void;
+} {
   let stopped = false;
   let delay = 1000;
   let retryTimer: NodeJS.Timeout | undefined;
@@ -109,6 +111,15 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
     },
     strayPanel(sessionId) {
       if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'strayPanel', ...(isUuid(sessionId) ? { sessionId } : {}) } satisfies HelperToHub));
+    },
+    // Values come from the patched Claude extension: a line the hub would reject is dropped, not sent.
+    openFile(folder, file, line) {
+      if (typeof folder !== 'string' || !folder || typeof file !== 'string' || !file || !ready || ws?.readyState !== WebSocket.OPEN) {
+        console.warn('agent-hub-helper: file link not sent', { folder, file, connected: ready });
+        return;
+      }
+      const l = typeof line === 'number' && Number.isInteger(line) && line > 0 ? { line } : {};
+      ws.send(JSON.stringify({ type: 'openFile', folder, path: file, ...l } satisfies HelperToHub));
     },
   };
 }

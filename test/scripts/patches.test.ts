@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'programmatic-sessions'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -65,6 +65,34 @@ describe('patchExtensionJs', () => {
     expect(out).toContain('type==="open_in_editor"){return{type:"open_in_editor_response"};if(');
     const twice = `${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`;
     expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['handler:open_in_editor'] });
+  });
+
+  it('open-file patch hands only the open_file request to the hub', () => {
+    const out = patched(FIXTURE);
+    expect(out).toContain('else this.openFile(s,r,{agentHub:!0});return{type:"open_file_response"}');
+    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd);return}let l;try{l=this.panelTab');
+    expect(out.match(/__agentHubOpenFile/g)).toHaveLength(1);
+    const call = 'else this.openFile(s,r);return{type:"open_file_response"}';
+    expect(patchExtensionJs(`${FIXTURE}\n${call}`)).toEqual({ ok: false, missing: ['open-file'] });
+    expect(patchExtensionJs(FIXTURE.replace('let l;try{l=this.panelTab?.viewColumn}catch{}', ''))).toEqual({ ok: false, missing: ['open-file'] });
+    expect(patchExtensionJs(FIXTURE.replace('o=un.resolve(o);', ''))).toEqual({ ok: false, missing: ['open-file'] });
+  });
+
+  it('patched openFile calls the hub only when the open_file marker is passed', async () => {
+    const def = patched(FIXTURE).split('\n').find((l) => l.startsWith('async openFile('))!;
+    const run = async (opts: unknown) => {
+      const handed: unknown[][] = [], shown: unknown[] = [];
+      const ctx = {
+        globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a) },
+        un: { resolve: (p: string) => p }, Ps: { statSync: () => ({ isDirectory: () => false }) },
+        J: { Uri: { file: (p: string) => p }, window: { showTextDocument: (s: unknown) => shown.push(s) } },
+      };
+      const self = vm.runInNewContext(`({cwd:'C:\\\\r',panelTab:{viewColumn:1},${def}})`, ctx);
+      await self.openFile('C:\\r\\a.ts', { startLine: 5 }, opts);
+      return { handed, shown };
+    };
+    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r']], shown: [] });
+    expect(await run({ pinned: true })).toEqual({ handed: [], shown: ['C:\\r\\a.ts'] });
   });
 });
 

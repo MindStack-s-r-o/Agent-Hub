@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedFolder, attachCandidates, resolveAttach } from '../../src/main/ipcInput.js';
+import { allowedFolder, attachCandidates, fileLinkTarget, resolveAttach } from '../../src/main/ipcInput.js';
 import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
@@ -40,5 +40,24 @@ describe('attachCandidates', () => {
   });
   it('hides sdk-cli chats from Attach', () => {
     expect(attachCandidates([{ ...meta('x', 'C:/x'), entrypoint: 'sdk-cli' }], new Set())).toEqual([]);
+  });
+});
+
+describe('fileLinkTarget', () => {
+  const files = ['C:\\r\\a.ts', 'C:\\r\\my file&%x.ts', 'C:\\r\\w.code-workspace', 'C:\\r\\W.CODE-WORKSPACE'];
+  const isFile = (p: string) => files.some((f) => f.toLowerCase() === p.toLowerCase());
+
+  it('accepts an existing file on a drive path, normalized, characters verbatim', () => {
+    expect(fileLinkTarget('C:\\r\\a.ts', isFile)).toBe('C:\\r\\a.ts');
+    expect(fileLinkTarget('c:/r/a.ts', isFile)).toBe('c:\\r\\a.ts');
+    expect(fileLinkTarget('C:\\r\\my file&%x.ts', isFile)).toBe('C:\\r\\my file&%x.ts');
+  });
+
+  it('refuses missing files, workspace files, streams, UNC, relative paths and non-strings', () => {
+    for (const bad of ['C:\\r\\w.code-workspace', 'C:\\r\\W.CODE-WORKSPACE', 'C:\\r\\a.ts:stream', '\\\\host\\share\\a.ts',
+      '\\\\?\\C:\\r\\a.ts', 'r\\a.ts', '-C:\\x', '', 42, undefined]) {
+      expect(() => fileLinkTarget(bad, () => true), String(bad)).toThrow('Refused path');
+    }
+    expect(() => fileLinkTarget('C:\\r\\missing.ts', isFile)).toThrow('Refused path');
   });
 });

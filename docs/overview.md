@@ -13,8 +13,9 @@ all your local workspaces and both of your Claude accounts, into one window:
 
 The hub has no chat logic of its own. What you read and type is Anthropic's extension, working on the same
 session files (`~\.claude\projects\…\<id>.jsonl`) as VS Code and the CLI, so a chat is the same chat
-everywhere. Your normal VS Code is optional: it is used only for "Open in VS Code", which opens the
-chat's folder there.
+everywhere. Your normal VS Code is optional: it is used for "Open in VS Code", which opens the
+chat's folder there, and for file links clicked in a chat, which open at that line in the folder's VS Code window.
+Without VS Code a file link only shows a warning.
 
 ## Why it exists
 
@@ -49,7 +50,8 @@ MindStack Agent Hub (Electron)
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 
-Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open in VS Code".
+Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open in VS Code" and
+`code <folder> -g <file>:<line>` for a file link clicked in a chat (D31).
 
 Shared between the hub and your normal VS Code: everything in `~\.claude` (chats, login, Claude
 settings). Separate: VS Code settings, extensions and open tabs. A chat that is open in VS Code is not

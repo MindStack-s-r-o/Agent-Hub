@@ -156,6 +156,9 @@ export class HelperServer extends EventEmitter {
       if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId))) {
         return void this.emit('strayPanel', m.sessionId);
       }
+      if (m.type === 'openFile' && nonEmpty(m.folder) && nonEmpty(m.path) && (m.line === undefined || (Number.isInteger(m.line) && m.line > 0))) {
+        return void this.emit('openFile', m.folder, m.path, m.line);
+      }
       kill();
     });
   }
