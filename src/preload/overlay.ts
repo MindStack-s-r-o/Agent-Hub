@@ -11,6 +11,8 @@ const api = {
   /** `index` is the position in the menu's `entries` array (separators and headers count). */
   pick: (menuId: number, index: number): void => ipcRenderer.send('overlay:pick', menuId, index),
   dismiss: (): void => ipcRenderer.send('overlay:dismiss'),
+  /** The pointer moved over another menu-bar name while a menu-bar menu is open. */
+  switchMenu: (name: string): void => ipcRenderer.send('overlay:switchMenu', name),
   newSession: (folder: string): void => ipcRenderer.send('overlay:newSession', folder),
   browse: (): Promise<string | null> => ipcRenderer.invoke('overlay:browse'),
   attachCandidates: (): Promise<SessionMeta[]> => ipcRenderer.invoke('overlay:attachCandidates'),

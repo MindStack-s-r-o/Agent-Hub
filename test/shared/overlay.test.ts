@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampToWindow, matches, nextSelectable } from '../../src/shared/overlay.js';
+import { clampToWindow, matches, nextSelectable, toBarBoxes } from '../../src/shared/overlay.js';
 
 describe('overlay helpers', () => {
   const win = { w: 1000, h: 700 };
@@ -26,5 +26,18 @@ describe('overlay helpers', () => {
     expect(nextSelectable(ok, 1, 'last')).toBe(4);
     expect(nextSelectable([true, false], 0, 'last')).toBe(0);
     expect(nextSelectable([false, false], -1, 'next')).toBe(-1);
+  });
+});
+
+describe('toBarBoxes', () => {
+  const box = { x: 40, y: 5, width: 30, height: 26 };
+  it('accepts three sane boxes and keeps only their numbers', () => {
+    expect(toBarBoxes({ file: box, view: { ...box, x: 80, extra: 1 }, help: { ...box, x: 120 } })).toEqual({ file: box, view: { ...box, x: 80 }, help: { ...box, x: 120 } });
+  });
+  it('rejects anything else', () => {
+    for (const v of [null, 5, 'x', {}, { file: box, view: box }, { file: box, view: box, help: null }, { file: box, view: box, help: { ...box, width: -1 } },
+      { file: box, view: box, help: { ...box, x: NaN } }, { file: box, view: box, help: { ...box, y: 1e9 } }, { file: box, view: box, help: { x: 1, y: 1, width: 'a', height: 2 } }]) {
+      expect(toBarBoxes(v)).toBeUndefined();
+    }
   });
 });

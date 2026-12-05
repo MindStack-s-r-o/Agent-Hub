@@ -5,9 +5,6 @@ import type { ChatState, HubListItem, HubSnapshot } from '../shared/types.js';
 import type { HubApi, UiEvent } from '../preload/left.js';
 import { $, below, el, icon } from './dom.js';
 
-/** A new chat whose `new` call has not returned yet: main only sets `showing` to it afterwards. */
-export const newInFlight = (s: HubSnapshot): HubListItem[] => s.items.filter((i) => i.pendingId !== null && s.showing.pendingId !== i.pendingId);
-
 const SPIN_AFTER = 300; // ms: quicker work gets no spinner
 const BUTTONS = {
   stop: { id: 'stop', icon: 'debug-stop', label: 'Stop' },
@@ -34,7 +31,6 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
   let order: TreeNode[] = []; // the tree nodes, in the order of the DOM rows
   const selecting = new Map<string, number>(); // sessions whose select call is pending -> click order
   let lastClick = 0;
-  const stopping = new Set<string>(); // live sessions whose stop, archive or detach call is pending
   const firstSeen = new Map<string, number>(); // busy row -> when it started, for the 300 ms spinner delay
   let timer: number | undefined;
 
@@ -49,10 +45,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     void host.busy(hub.select(id)).finally(() => { if (selecting.get(id) === mine) selecting.delete(id); render(); });
   }
   function act(id: ActionId, item: HubListItem, extra: { confirm?: boolean } = {}): void {
-    const sid = item.sessionId!;
-    const stops = (id === 'stop' || id === 'archive' || id === 'detach') && item.state !== 'stopped'; // no process: nothing to wait for
-    if (stops) { stopping.add(sid); render(); }
-    void hub.act(id, { sessionId: sid, ...extra }).finally(() => { if (stops) { stopping.delete(sid); render(); } });
+    void hub.act(id, { sessionId: item.sessionId!, ...extra }); // "Stopping…" comes from main (snapshot.stopping), after any confirm
   }
   const toggle = (key: string) => { if (!collapsed.delete(key)) collapsed.add(key); save(); render(); };
   function activate(n: TreeNode): void {
@@ -106,7 +99,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     const ago = /^\d+ /.test(rt) ? `${rt} ago` : rt === 'now' ? 'just now' : rt;
     row.title = `${title}\n${i.cwd}\n${words} · last activity ${ago}`;
     if (i.sessionId) {
-      const entries = (i.archived ? archivedMenu : sessionMenu)({ live: i.state !== 'stopped', ready: s.ready, vsCode: s.vsCode });
+      const entries = (i.archived ? archivedMenu : sessionMenu)({ live: i.live, ready: s.ready, vsCode: s.vsCode });
       const acts = el('span', 'actions');
       for (const b of rowButtons(entries)) {
         const d = BUTTONS[b];
@@ -164,10 +157,9 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
 
     // What is busy right now, and for how long.
     const busy = new Map<string, string>();
-    for (const i of newInFlight(s)) busy.set(i.pendingId!, 'Opening…');
     if (s.opening) busy.set(s.opening, 'Opening…');
     for (const id of selecting.keys()) busy.set(id, 'Opening…');
-    for (const id of stopping) busy.set(id, 'Stopping…');
+    for (const id of s.stopping) busy.set(id, 'Stopping…');
     for (const k of [...firstSeen.keys()]) if (!busy.has(k)) firstSeen.delete(k);
     for (const k of busy.keys()) if (!firstSeen.has(k)) firstSeen.set(k, Date.now());
     clearTimeout(timer);
@@ -266,7 +258,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
         break;
       case 'ArrowRight':
         if (expandable && !isOpen) activate(f.n);
-        else if (expandable && order[i + 1]?.kind === 'row') go(i + 1);
+        else if (expandable && (f.n.kind === 'archived' ? order[i + 1] : order[i + 1]?.kind === 'row')) go(i + 1); // the first child (the folder under Archived, or the first row)
         break;
       case 'Enter': case ' ': activate(f.n); break;
       case 'Delete':

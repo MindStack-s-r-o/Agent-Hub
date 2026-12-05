@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { titleBarColors } from '../../scripts/theme.mjs';
 import { counts, type Filter } from '../shared/listModel.js';
+import { toBarBoxes, type BarName } from '../shared/overlay.js';
 import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
@@ -113,8 +114,8 @@ async function snapshot(): Promise<HubSnapshot> {
   const base = { ready: isReady(), vsCode: !!vsCode };
   if (hub) return { items: await hub.list(), ...hub.view(), ...base };
   // Before the hub exists: the saved chats, stopped (or needing you where the saved flag says so).
-  const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await index.meta(s.sessionId, s.cwd), s.attention ? 'interaction' : 'stopped')));
-  return { items, showing: {}, opening: queued?.id ?? null, ...base };
+  const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await index.meta(s.sessionId, s.cwd), s.attention ? 'interaction' : 'stopped', false)));
+  return { items, showing: {}, opening: queued?.id ?? null, stopping: [], ...base };
 }
 
 /** A click on a session: before the hub exists it is remembered and run once the hub is there; only the last one counts. */
@@ -261,7 +262,8 @@ async function openMenu(req: MenuRequest): Promise<void> {
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
-  overlay?.showMenu({ x: anchor.x, y: anchor.y }, entries, (aid) => { runAction(aid, target).catch(fail); });
+  const zones = req.kind === 'file' || req.kind === 'view' || req.kind === 'help' ? toBarBoxes(req.bar) : undefined;
+  overlay?.showMenu({ x: anchor.x, y: anchor.y }, entries, (aid) => { runAction(aid, target).catch(fail); }, zones && { open: req.kind as BarName, zones });
 }
 
 // The hub's own keys, in every view; Electron's application menu (and its shortcuts) is gone.
@@ -278,7 +280,7 @@ function editorKey(e: ElectronEvent, input: Input): void {
 }
 
 function registerIpc(): void {
-  handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, ready: false, vsCode: false } as HubSnapshot, snapshot);
+  handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, stopping: [], ready: false, vsCode: false } as HubSnapshot, snapshot);
   handle<OpenOutcome | 'failed'>('hub:select', 'chrome', 'failed', (id: unknown) => selectClick(id));
   handle('hub:act', 'chrome', undefined, (id: unknown, t: unknown) => runAction(id as ActionId, typeof t === 'object' && t !== null ? t as Target : {}));
   handle('hub:openMenu', 'chrome', undefined, (req: MenuRequest) => openMenu(req));
@@ -294,6 +296,10 @@ function registerIpc(): void {
 
   listen('overlay:pick', 'overlay', (menuId: unknown, i: unknown) => overlay?.pick(menuId as number, i as number));
   listen('overlay:dismiss', 'overlay', () => overlay?.close());
+  listen('overlay:switchMenu', 'overlay', async (name: unknown) => {
+    const s = overlay?.barSwitch(name);
+    if (s) await openMenu({ kind: s.name, anchor: s.anchor, bar: s.zones });
+  });
   listen('overlay:drawn', 'overlay', (box: { width?: unknown; height?: unknown } | null) => {
     const w = Number(box?.width), h = Number(box?.height);
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 0 || h < 0) return;

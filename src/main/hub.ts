@@ -41,11 +41,11 @@ const lastOf = (ids: string[], last: string | undefined): string[] => [...ids.fi
 const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 
 /** The list row of a saved chat; state is what Hub.chatState derives (main uses 'stopped' before the hub exists). */
-export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState): HubListItem {
+export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState, live: boolean): HubListItem {
   return {
     sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: folderName(s.cwd),
     title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt),
-    archived: s.archived, state,
+    archived: s.archived, state, live,
   };
 }
 
@@ -59,7 +59,8 @@ export class Hub extends EventEmitter {
   private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
   // What the single editor window shows: the chat last opened successfully (a new chat is pending until the registry gives it an id).
   private showing: Showing = {};
-  private opening: string | null = null; // the chat of the last selectSession click, until that click settles
+  private opening: string | null = null; // the chat of the last selectSession click, or a new chat's pending id, until that call settles
+  private stoppingNow = new Set<string>(); // chats whose stop is running (the confirm, if any, has passed)
   private openSeq = 0;
   // sessionId -> registry status of chats running in the hub editor, as of the last capture (the only writer).
   private live = new Map<string, string>();
@@ -74,19 +75,19 @@ export class Hub extends EventEmitter {
   async list(): Promise<HubListItem[]> {
     const items = await Promise.all(this.d.state.state.sessions.map(async (s): Promise<HubListItem> => {
       const m = await this.d.index.meta(s.sessionId, s.cwd);
-      return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, s.attention === true));
+      return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, s.attention === true), this.live.has(s.sessionId));
     }));
     for (const p of this.pending) {
       items.push({
         sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
-        lastActivity: p.requestedAt, archived: false, state: 'idle',
+        lastActivity: p.requestedAt, archived: false, state: 'idle', live: false,
       });
     }
     return items;
   }
 
   /** What is on screen and which chat the last click is still opening. */
-  view(): { showing: Showing; opening: string | null } { return { showing: { ...this.showing }, opening: this.opening }; }
+  view(): { showing: Showing; opening: string | null; stopping: string[] } { return { showing: { ...this.showing }, opening: this.opening, stopping: [...this.stoppingNow] }; }
 
   /** Whether the last capture saw this chat running in the hub editor. */
   isLive(sessionId: string): boolean { return this.live.has(sessionId); }
@@ -203,15 +204,19 @@ export class Hub extends EventEmitter {
     return this.serial(EMBEDDED, async () => {
       const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
       this.pending.push(p);
+      const token = ++this.openSeq;
+      this.opening = p.pendingId;
       this.emit('changed');
       try {
         await this.inEmbedded((c) => c.call('new', { folder }));
+        this.showing = { pendingId: p.pendingId };
       } catch (e) {
         this.pending = this.pending.filter((x) => x !== p);
-        this.emit('changed');
         throw e;
+      } finally {
+        if (this.openSeq === token) this.opening = null; // a later click keeps its own mark
+        this.emit('changed');
       }
-      this.showing = { pendingId: p.pendingId };
       return p.pendingId;
     });
   }
@@ -295,11 +300,16 @@ export class Hub extends EventEmitter {
     if (!mine.length) return 'none';
     if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
     this.stopping.add(sessionId);
+    this.stoppingNow.add(sessionId);
+    this.emit('changed'); // the row says "Stopping…" from here
     try {
       await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
     } catch (e) {
       this.stopping.delete(sessionId); // still running: its end of work stays news
       throw e;
+    } finally {
+      this.stoppingNow.delete(sessionId);
+      this.emit('changed');
     }
     if (this.showing.sessionId === sessionId) this.showing = {};
     this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone

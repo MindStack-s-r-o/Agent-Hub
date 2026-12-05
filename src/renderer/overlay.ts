@@ -1,5 +1,5 @@
 import { relTime } from '../shared/listModel.js';
-import { clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
+import { BAR_NAMES, clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView, SessionMeta } from '../shared/types.js';
 import type { OverlayApi } from '../preload/overlay.js';
 
@@ -30,6 +30,20 @@ let gen = 0; // bumped on every content change: late attachCandidates() answers 
 let onKey: ((e: KeyboardEvent) => void) | null = null;
 
 // ---------- menu ----------
+/** Transparent boxes over the top bar's names while a File / View / Help menu is open: the chrome page under this view gets no pointer events. */
+function barZones(c: Extract<OverlayContent, { kind: 'menu' }>): HTMLElement[] {
+  if (!c.bar) return [];
+  const { open, zones } = c.bar;
+  return BAR_NAMES.map((name) => {
+    const z = el('div', name === open ? 'zone on' : 'zone');
+    const b = zones[name];
+    z.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px`;
+    z.setAttribute('aria-hidden', 'true');
+    if (name === open) z.addEventListener('click', () => overlay.dismiss());
+    else z.addEventListener('pointerenter', () => overlay.switchMenu(name));
+    return z;
+  });
+}
 function showMenu(c: Extract<OverlayContent, { kind: 'menu' }>): void {
   const menu = el('div', 'menu');
   menu.setAttribute('role', 'menu');
@@ -67,7 +81,7 @@ function showMenu(c: Extract<OverlayContent, { kind: 'menu' }>): void {
     rows.push(row);
   });
   scrim.hidden = false;
-  scrim.replaceChildren(menu);
+  scrim.replaceChildren(...barZones(c), menu);
   // Measured once it is in the page, then moved so it stays inside the window.
   const at = clampToWindow(c.anchor, { w: menu.offsetWidth, h: menu.offsetHeight }, { w: innerWidth, h: innerHeight });
   menu.style.left = `${at.x}px`;

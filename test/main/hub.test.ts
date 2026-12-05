@@ -830,7 +830,7 @@ describe('what is on screen and what is opening', () => {
     const a = hub.selectSession(S); const b = hub.selectSession(S2);
     expect(hub.view().opening).toBe(S2);
     release(); await a; await b;
-    expect(hub.view()).toEqual({ showing: { sessionId: S2 }, opening: null });
+    expect(hub.view()).toEqual({ showing: { sessionId: S2 }, opening: null, stopping: [] });
   });
 
   it('opening stays set until the last of several clicks settles, even the same chat twice', async () => {
@@ -841,7 +841,7 @@ describe('what is on screen and what is opening', () => {
     release(); await a;
     expect(hub.view().opening).toBe(S);
     await Promise.all([b, c]);
-    expect(hub.view()).toEqual({ showing: { sessionId: S }, opening: null });
+    expect(hub.view()).toEqual({ showing: { sessionId: S }, opening: null, stopping: [] });
   });
 
   it('opening ends when the open fails', async () => {
@@ -850,6 +850,62 @@ describe('what is on screen and what is opening', () => {
     expect(hub.view().opening).toBe(S);
     await expect(p).rejects.toThrow(/did not connect/);
     expect(hub.view().opening).toBeNull();
+  });
+});
+
+describe('live, a new chat opening and a stop running', () => {
+  it('a chat is live when it runs in the hub; a saved attention flag alone is not live', async () => {
+    registry = [run(10, S, CWD)];
+    await hub.refresh();
+    expect((await hub.list())[0]).toMatchObject({ sessionId: S, live: true });
+    registry = [];
+    await hub.refresh();
+    state.update(S, { attention: true });
+    expect((await hub.list())[0]).toMatchObject({ sessionId: S, state: 'interaction', live: false });
+  });
+
+  it('opening is the pending id of a new chat while newSession runs, and ends when it settles', async () => {
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    embedded!.call.mockImplementationOnce(async () => { await gate; });
+    const p = hub.newSession('C:/New');
+    await vi.waitFor(() => expect(hub.view().opening).not.toBeNull());
+    expect((await hub.list()).find((i) => i.pendingId)!.pendingId).toBe(hub.view().opening);
+    release(); const id = await p;
+    expect(hub.view()).toEqual({ showing: { pendingId: id }, opening: null, stopping: [] });
+    await hub.selectSession(S); // another chat on screen: the pending row is not opening
+    expect(hub.view().opening).toBeNull();
+  });
+
+  it('opening ends when newSession fails', async () => {
+    embedded!.call.mockImplementationOnce(async () => { throw new Error('boom'); });
+    await expect(hub.newSession(CWD)).rejects.toThrow('boom');
+    expect(hub.view().opening).toBeNull();
+  });
+
+  it('stopping starts after the confirm and ends when the stop settles', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    let answer!: (n: number) => void; d.ui.confirm = () => new Promise<number>((r) => { answer = r; });
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    const p = hub.close(S);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(hub.view().stopping).toEqual([]);
+    embedded!.call.mockImplementation(async (c: string) => { if (c === 'closeActive') await gate; });
+    const changed = vi.fn(); hub.on('changed', changed);
+    answer(0);
+    await vi.waitFor(() => expect(hub.view().stopping).toEqual([S]));
+    expect(changed).toHaveBeenCalled();
+    release(); await p;
+    expect(hub.view().stopping).toEqual([]);
+  });
+
+  it('a cancelled confirm and a chat that is not running never show stopping', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    d.ui.confirm = async () => 1;
+    const seen: string[][] = []; hub.on('changed', () => seen.push(hub.view().stopping));
+    await hub.close(S);
+    registry = [];
+    await hub.close(S);
+    expect(seen.flat()).toEqual([]);
   });
 });
 
@@ -931,14 +987,14 @@ describe('close with its own question', () => {
 describe('listItem', () => {
   it('builds the row from the session, its meta and state', () => {
     const s = state.state.sessions[0]!;
-    expect(listItem(s, { title: 'T', lastActivity: 5 } as SessionMeta, 'idle')).toEqual({
-      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, archived: false, state: 'idle',
+    expect(listItem(s, { title: 'T', lastActivity: 5 } as SessionMeta, 'idle', true)).toEqual({
+      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, archived: false, state: 'idle', live: true,
     });
-    expect(listItem(s, null, 'stopped')).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
+    expect(listItem(s, null, 'stopped', false)).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
   });
 });
 it('a wait for the editor helper that fails (server exited) ends the open and clears opening', async () => {
   d.helpers.waitFor = () => Promise.reject(new Error('The editor server stopped (exit 1).'));
   await expect(hub.selectSession(S)).rejects.toThrow('The editor server stopped');
-  expect(hub.view()).toEqual({ showing: {}, opening: null });
+  expect(hub.view()).toEqual({ showing: {}, opening: null, stopping: [] });
 });

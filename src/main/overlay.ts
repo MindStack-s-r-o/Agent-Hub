@@ -1,5 +1,5 @@
 import type { ActionId, MenuEntry } from '../shared/menus.js';
-import type { OverlayContent } from '../shared/overlay.js';
+import { BAR_NAMES, type BarName, type BarZones, type Box, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView } from '../shared/types.js';
 import type { Rect } from './layout.js';
 import type { Messages } from './messages.js';
@@ -28,8 +28,8 @@ export class OverlayManager {
     o.messages.on('changed', (m: MessageView | null) => { if (m) o.view.raise(); this.send(); this.apply(); });
   }
 
-  showMenu(anchor: { x: number; y: number }, entries: MenuEntry[], run: (id: ActionId) => void): void {
-    this.open({ kind: 'menu', menuId: ++this.lastMenuId, anchor, entries });
+  showMenu(anchor: { x: number; y: number }, entries: MenuEntry[], run: (id: ActionId) => void, bar?: BarZones): void {
+    this.open({ kind: 'menu', menuId: ++this.lastMenuId, anchor, entries, ...(bar ? { bar } : {}) });
     this.entries = entries; this.run = run;
   }
 
@@ -51,6 +51,19 @@ export class OverlayManager {
     const run = this.run;
     this.close();
     run?.(entry.id);
+  }
+
+  /**
+   * The pointer entered another menu-bar name while a menu-bar menu is open: what to open instead (the new name, its anchor
+   * under the name, the same boxes), or null when the name is unknown, is the open one, or no menu-bar menu is open.
+   */
+  barSwitch(name: unknown): { name: BarName; anchor: { x: number; y: number }; zones: Record<BarName, Box> } | null {
+    const c = this.content;
+    if (c.kind !== 'menu' || !c.bar) return null;
+    const n = BAR_NAMES.find((x) => x === name);
+    if (!n || n === c.bar.open) return null;
+    const b = c.bar.zones[n];
+    return { name: n, anchor: { x: b.x, y: b.y + b.height }, zones: c.bar.zones };
   }
 
   drawn(box: { width: number; height: number }): void { this.box = box; this.apply(); }

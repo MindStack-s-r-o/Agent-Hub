@@ -9,11 +9,14 @@ export interface HubState { port: number | null; sessions: HubSession[]; prefs: 
 export interface SessionMeta { sessionId: string; file: string; cwd: string | null; title: string | null; entrypoint: string | null; lastActivity: number; apiError: boolean }
 export interface RunningSession { pid: number; sessionId: string; cwd: string; entrypoint: string | null; status: string; updatedAt: number }
 export type ChatState = 'stopped' | 'idle' | 'working' | 'interaction' | 'error';
-export interface HubListItem { sessionId: string | null; pendingId: string | null; cwd: string; workspaceName: string; title: string; lastActivity: number; archived: boolean; state: ChatState }
+export interface HubListItem { sessionId: string | null; pendingId: string | null; cwd: string; workspaceName: string; title: string; lastActivity: number; archived: boolean; state: ChatState;
+  /** The chat runs in the hub editor (a process to Stop); `state` alone cannot say: a saved attention flag also reads 'interaction'. */
+  live: boolean }
 export interface TabInfo { label: string; active: boolean; column: number | undefined }
 export type MessageLevel = 'info' | 'warning' | 'error';
 export interface Showing { sessionId?: string; pendingId?: string }
-export interface HubSnapshot { items: HubListItem[]; showing: Showing; opening: string | null; ready: boolean; vsCode: boolean }
+/** opening: the chat of the last click, or a new chat's pending id, until that call settles. stopping: chats whose stop is running now (after any confirm). */
+export interface HubSnapshot { items: HubListItem[]; showing: Showing; opening: string | null; stopping: string[]; ready: boolean; vsCode: boolean }
 export type OpenOutcome = 'opened' | 'refused';
 /** actions: the labels of the message's own buttons; 'OK' is drawn by the overlay. */
 export interface MessageView { id: number; level: MessageLevel; text: string; actions: string[] }

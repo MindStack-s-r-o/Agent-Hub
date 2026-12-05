@@ -14,6 +14,10 @@ button:disabled { opacity: .5; cursor: default; }
    instead of dragging the window by the strip underneath. */
 #scrim { position: fixed; inset: 0; -webkit-app-region: no-drag; }
 
+/* Over a top-bar name while its menu (or a neighbour's) is open; the open one keeps the highlight the chrome gave it. */
+.zone { position: absolute; border-radius: 5px; cursor: default; }
+.zone.on { background: color-mix(in srgb, var(--vscode-titleBar-activeForeground) 14%, transparent); }
+
 /* VS Code scrollbar: 10px, no arrows, transparent track, square thumb shown only on hover or while scrolling. */
 .sb::-webkit-scrollbar { width: 10px; height: 10px; }
 .sb::-webkit-scrollbar-track, .sb::-webkit-scrollbar-corner { background: transparent; }

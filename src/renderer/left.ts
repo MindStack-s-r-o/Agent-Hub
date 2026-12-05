@@ -1,7 +1,7 @@
 import type { HubSnapshot } from '../shared/types.js';
 import type { HubApi } from '../preload/left.js';
 import { $ } from './dom.js';
-import { createSidebar, newInFlight } from './sidebar.js';
+import { createSidebar } from './sidebar.js';
 import { createTopBar } from './topbar.js';
 
 declare global { interface Window { hub: HubApi } }
@@ -18,7 +18,7 @@ let seq = 0;
 
 /** The 2 px line under the top bar, over the panel's width: shows 300 ms after a call starts, hides when it settles. */
 function syncBar(): void {
-  const want = calls > 0 || (snap !== null && newInFlight(snap).length > 0); // a picker's new session runs in the overlay: its pending row is the sign
+  const want = calls > 0 || snap?.opening != null; // main reports the call of a click, and a picker's new session (its pending id), until it settles
   if (!want) { clearTimeout(barTimer); barTimer = undefined; barOn = false; }
   else if (!barOn && barTimer === undefined) barTimer = window.setTimeout(() => { barTimer = undefined; barOn = true; paintBar(); }, SHOW_AFTER);
   paintBar();

@@ -1,12 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { Filter } from '../shared/listModel.js';
 import type { ActionId } from '../shared/menus.js';
+import type { Box } from '../shared/overlay.js';
 import type { ThemePref } from '../shared/theme.js';
 import type { HubSnapshot, OpenOutcome } from '../shared/types.js';
 
 export interface MenuRequest {
   kind: 'session' | 'archived' | 'folder' | 'sidebar' | 'filter' | 'more' | 'file' | 'view' | 'help';
   sessionId?: string; folder?: string; filter?: Filter; anchor: { x: number; y: number };
+  /** With a File / View / Help menu: where the three names are, so the overlay can switch menus when the pointer moves over another name. */
+  bar?: Record<'file' | 'view' | 'help', Box>;
 }
 export type UiEvent = 'collapseAll' | 'expandAll' | Filter | 'openMenu:file' | 'openMenu:view' | 'openMenu:help';
 

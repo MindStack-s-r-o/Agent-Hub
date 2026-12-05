@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 /* TOP, SIDEBAR and GAP are the values in src/main/layout.ts: main places the editor panel at the same spot. */
-:root { --top: 36px; --side: 300px; --gap: 8px; --blue: var(--vscode-charts-blue); --stopped: var(--vscode-descriptionForeground); }
+:root { --top: 36px; --side: 300px; --gap: 8px; --blue: var(--vscode-progressBar-background); --stopped: var(--vscode-descriptionForeground); }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { position: relative; background: var(--vscode-sideBar-background); color: var(--vscode-sideBar-foreground); font: 13px "Segoe UI", sans-serif; user-select: none; }
 :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
@@ -18,7 +18,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .appicon { font-size: 16px; margin: 0 8px 0 0; color: var(--blue); }
 #menubar { display: flex; gap: 0; }
 .mb { height: 26px; padding: 0 8px; border-radius: 5px; display: flex; align-items: center; }
-.mb:hover, .mb.on { background: color-mix(in srgb, currentColor 14%, transparent); }
+.mb:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .mb u { text-decoration: none; }
 #menubar.alt u { text-decoration: underline; }
 #where { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; opacity: .8; }
@@ -89,9 +89,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* ---------- the area behind the editor panel ---------- */
 #panel { position: absolute; top: var(--top); left: calc(var(--side) + var(--gap)); right: var(--gap); bottom: var(--gap); border-radius: 8px;
   background: var(--vscode-editor-background); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
-/* Same size and tint as VSCodium's letterpress (workbench.css, letterpress-*.svg), which takes over once a chat has been closed. */
-#panel svg { width: min(256px, 70%); color: #B2B2B2; opacity: .3; }
-@media (prefers-color-scheme: light) { #panel svg { opacity: .1; } }
+/* Same size as VSCodium's letterpress (workbench.css, letterpress-*.svg), which takes over once a chat has been closed; the tint is the sidebar text colour, faded. */
+#panel svg { width: min(256px, 70%); color: var(--vscode-sideBar-foreground); opacity: .25; }
+@media (prefers-color-scheme: light) { #panel svg { opacity: .05; } }
 #panel-msg { margin-top: 24px; max-width: 80%; line-height: 1.6; color: var(--vscode-descriptionForeground); }
 #panel-msg .codicon { margin-right: 6px; vertical-align: -2px; }
 #panel-msg:empty { display: none; }

@@ -142,4 +142,27 @@ describe('OverlayManager', () => {
     o.pick(menuId, 0); expect(ran).toEqual([]);
     o.drawn({ width: 1, height: 1 }); expect(v.visible.at(-1)).toBe(false);
   });
+
+  describe('barSwitch (pointer moves over another menu-bar name)', () => {
+    const b = (x: number) => ({ x, y: 5, width: 30, height: 26 });
+    const zones = { file: b(40), view: b(80), help: b(120) };
+    it('answers the other name with its anchor under the name; the open name, unknown names and other content give null', () => {
+      const { o } = make();
+      expect(o.barSwitch('view')).toBeNull(); // nothing open
+      o.showMenu({ x: 40, y: 31 }, [{ id: 'new', label: 'New' }], () => {}, { open: 'file', zones });
+      expect(o.barSwitch('file')).toBeNull();
+      expect(o.barSwitch('edit')).toBeNull(); expect(o.barSwitch(undefined)).toBeNull(); expect(o.barSwitch({})).toBeNull();
+      expect(o.barSwitch('view')).toEqual({ name: 'view', anchor: { x: 80, y: 31 }, zones });
+      o.showMenu({ x: 5, y: 5 }, [{ id: 'new', label: 'New' }], () => {}); // a row menu: no bar
+      expect(o.barSwitch('view')).toBeNull();
+      o.showMenu({ x: 40, y: 31 }, [{ id: 'new', label: 'New' }], () => {}, { open: 'help', zones });
+      o.showPicker('picker-attach');
+      expect(o.barSwitch('file')).toBeNull();
+    });
+    it('sends the zones with the menu', () => {
+      const { view: v, o } = make();
+      o.showMenu({ x: 40, y: 31 }, [{ id: 'new', label: 'New' }], () => {}, { open: 'file', zones });
+      expect((v.sent.at(-1)!.content as { bar?: unknown }).bar).toEqual({ open: 'file', zones });
+    });
+  });
 });

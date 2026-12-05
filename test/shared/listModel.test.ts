@@ -3,7 +3,7 @@ import { buildTree, counts, relTime, stateWords, type TreeNode } from '../../src
 import { folderKey } from '../../src/shared/paths.js';
 import type { HubListItem } from '../../src/shared/types.js';
 
-const item = (o: Partial<HubListItem>): HubListItem => ({ sessionId: 'id', pendingId: null, cwd: 'C:\\R\\A', workspaceName: 'A', title: 't', lastActivity: 0, archived: false, state: 'stopped', ...o });
+const item = (o: Partial<HubListItem>): HubListItem => ({ sessionId: 'id', pendingId: null, cwd: 'C:\\R\\A', workspaceName: 'A', title: 't', lastActivity: 0, archived: false, state: 'stopped', live: false, ...o });
 const show = (t: TreeNode[]) => t.map((n) => n.kind === 'row' ? n.item.sessionId : n.kind === 'folder' ? `f:${n.name}:${n.archived}` : `archived:${n.count}`);
 const open = { filter: 'all', collapsed: new Set<string>(), archivedOpen: true } as const;
 
