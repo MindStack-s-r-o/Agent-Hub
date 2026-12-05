@@ -23,10 +23,28 @@ export function classifyNavigation(url: string, origin: string): NavAction {
   return { action: 'allow' };
 }
 
-/** Ctrl+W / Ctrl+F4 would close the editor holding the chat; Ctrl+N opens an untitled editor beside it and Ctrl+Shift+N a new window; the hub list is the only way to switch chats. */
-// `code` is the physical key, so other keyboard layouts are covered; AltGr is Ctrl+Alt on Windows (Czech AltGr+W types '|'), so `alt` lets it through.
-export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; code: string }): boolean {
-  return input.type === 'keyDown' && input.control && !input.alt && (input.code === 'KeyW' || input.code === 'F4' || input.code === 'KeyN');
+const CTRL_LETTERS = new Set(['a', 'c', 'v', 'x', 'z', 'y', 'd', 'f']); // select all, copy, paste, cut, undo, redo, dictation, find in the chat
+const CTRL_CODES = new Set(['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter']); // text editing and navigation in the chat input
+
+/**
+ * Allow list for the editor view (true = drop the key before VSCodium sees it; it covers the chat's webview frame too):
+ * - Meta, and every Ctrl/Alt chord not listed below, would reach VS Code commands (palette, terminal, close/new editor, switch editor, menus).
+ * - F1-F12 open the palette and the like; typing, Esc, Tab, arrows, Home/End, PageUp/Down and Shift+those pass.
+ * - Ctrl+Alt is AltGr on Windows (Czech `@`, `{`): only a typed character or a dead key passes, not Ctrl+Alt+arrows (move the chat to another group).
+ * - Alt+Enter is the newline in the chat input.
+ * - Ctrl+A/C/V/X/Z/Y/D/F, Ctrl+arrows/Home/End/Backspace/Delete/Enter are the chat's own shortcuts; Ctrl+Shift passes only redo (Z) and the same movement keys, never X/C/D/Y (Extensions, terminal, Debug).
+ * Letters are judged by the typed character when Latin (QWERTZ: code KeyY types Z), else by the physical key (non-Latin layouts).
+ */
+export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; meta: boolean; key: string; code: string }): boolean {
+  if (input.type !== 'keyDown') return false;
+  if (input.meta) return true;
+  const { control, alt, shift, key, code } = input;
+  if (!control && !alt) return /^F([1-9]|1[0-2])$/.test(code);
+  if (control && alt) return !(key.length === 1 || key === 'Dead');
+  if (alt) return code !== 'Enter' && code !== 'NumpadEnter';
+  const letter = /^[a-z]$/i.test(key) ? key.toLowerCase() : code.startsWith('Key') ? code.slice(3).toLowerCase() : null;
+  if (letter) return shift ? letter !== 'z' : !CTRL_LETTERS.has(letter);
+  return !CTRL_CODES.has(code === 'NumpadEnter' ? 'Enter' : code);
 }
 
 /** `https://<single-label>.vscode-cdn.net`, default port, no credentials. */

@@ -47,27 +47,40 @@ describe('shouldCancelSocket', () => {
 });
 
 describe('isBlockedKey', () => {
-  const key = (code: string, o: Partial<{ type: string; control: boolean; alt: boolean; shift: boolean }> = {}) =>
-    ({ type: 'keyDown', control: true, alt: false, shift: false, code, ...o });
-  it('blocks Ctrl+W and Ctrl+F4 on keyDown, by physical key (any layout, Shift or not)', () => {
-    expect(isBlockedKey(key('KeyW'))).toBe(true);
-    expect(isBlockedKey(key('KeyW', { shift: true }))).toBe(true);
-    expect(isBlockedKey(key('F4'))).toBe(true);
-  });
-  it('blocks Ctrl+N (new untitled editor) and Ctrl+Shift+N (New Window, bound in the bundled workbench)', () => {
-    expect(isBlockedKey(key('KeyN'))).toBe(true);
-    expect(isBlockedKey(key('KeyN', { shift: true }))).toBe(true);
-  });
-  it('lets other keys, AltGr (Ctrl+Alt) and every keyUp through', () => {
-    expect(isBlockedKey(key('KeyC'))).toBe(false);
-    expect(isBlockedKey(key('KeyW', { control: false }))).toBe(false);
-    expect(isBlockedKey(key('KeyW', { alt: true }))).toBe(false);
-    expect(isBlockedKey(key('KeyW', { type: 'keyUp' }))).toBe(false);
-    expect(isBlockedKey(key('F4', { type: 'keyUp' }))).toBe(false);
-    expect(isBlockedKey(key('KeyN', { control: false }))).toBe(false);
-    expect(isBlockedKey(key('KeyN', { alt: true }))).toBe(false); // AltGr+N types a character
-    expect(isBlockedKey(key('KeyN', { type: 'keyUp' }))).toBe(false);
-  });
+  type Mods = Partial<{ type: string; control: boolean; alt: boolean; shift: boolean; meta: boolean }>;
+  const k = (code: string, key: string, o: Mods = {}) =>
+    ({ type: 'keyDown', control: false, alt: false, shift: false, meta: false, code, key, ...o });
+  const C: Mods = { control: true };
+  const CS: Mods = { control: true, shift: true };
+  const CA: Mods = { control: true, alt: true };
+  const pass: [string, ReturnType<typeof k>][] = [
+    ['letter', k('KeyA', 'a')], ['Shift+letter', k('KeyA', 'A', { shift: true })],
+    ['Enter', k('Enter', 'Enter')], ['Shift+Enter', k('Enter', 'Enter', { shift: true })], ['Escape', k('Escape', 'Escape')],
+    ['Tab', k('Tab', 'Tab')], ['Shift+Tab', k('Tab', 'Tab', { shift: true })], ['ArrowUp', k('ArrowUp', 'ArrowUp')],
+    ['PageDown', k('PageDown', 'PageDown')], ['Backspace', k('Backspace', 'Backspace')], ['dead key', k('Equal', 'Dead')],
+    ...['KeyC', 'KeyV', 'KeyX', 'KeyA', 'KeyZ', 'KeyY', 'KeyD', 'KeyF'].map((c): [string, ReturnType<typeof k>] => [`Ctrl+${c}`, k(c, c.slice(3).toLowerCase(), C)]),
+    ['Ctrl+Backspace', k('Backspace', 'Backspace', C)], ['Ctrl+ArrowLeft', k('ArrowLeft', 'ArrowLeft', C)],
+    ['Ctrl+Shift+ArrowRight', k('ArrowRight', 'ArrowRight', CS)], ['Ctrl+Shift+Home', k('Home', 'Home', CS)],
+    ['Ctrl+NumpadEnter', k('NumpadEnter', 'Enter', C)],
+    ['Ctrl+Shift+Z', k('KeyZ', 'Z', CS)], ['QWERTZ redo (code KeyY, key Z)', k('KeyY', 'Z', CS)],
+    ['non-Latin layout Ctrl+C (by code)', k('KeyC', 'с', C)],
+    ['AltGr @', k('KeyV', '@', CA)], ['AltGr dead', k('Digit2', 'Dead', CA)],
+    ['Alt+Enter', k('Enter', 'Enter', { alt: true })], ['Alt+Shift+Enter', k('Enter', 'Enter', { alt: true, shift: true })],
+    ['F1 keyUp', k('F1', 'F1', { type: 'keyUp' })], ['char event', k('KeyA', 'a', { type: 'char' })],
+  ];
+  const drop: [string, ReturnType<typeof k>][] = [
+    ['F1', k('F1', 'F1')], ['F5', k('F5', 'F5')], ['Shift+F10', k('F10', 'F10', { shift: true })],
+    ['Ctrl+Shift+P', k('KeyP', 'P', CS)], ['Ctrl+P', k('KeyP', 'p', C)], ['Ctrl+,', k('Comma', ',', C)],
+    ['Ctrl+`', k('Backquote', '`', C)], ['Ctrl+K', k('KeyK', 'k', C)], ['Ctrl+J', k('KeyJ', 'j', C)],
+    ['Ctrl+R', k('KeyR', 'r', C)], ['Ctrl+W', k('KeyW', 'w', C)], ['Ctrl+F4', k('F4', 'F4', C)], ['Ctrl+N', k('KeyN', 'n', C)],
+    ['Ctrl+Tab', k('Tab', 'Tab', C)], ['Ctrl+PageDown', k('PageDown', 'PageDown', C)],
+    ['Ctrl+Shift+X', k('KeyX', 'X', CS)], ['Ctrl+Shift+C', k('KeyC', 'C', CS)], ['Ctrl+Shift+D', k('KeyD', 'D', CS)],
+    ['QWERTZ Debug Console (code KeyZ, key Y)', k('KeyZ', 'Y', CS)],
+    ['Ctrl+Alt+ArrowLeft', k('ArrowLeft', 'ArrowLeft', CA)], ['Alt+Y', k('KeyY', 'y', { alt: true })], ['Alt+F', k('KeyF', 'f', { alt: true })],
+    ['Meta+A', k('KeyA', 'a', { meta: true })],
+  ];
+  it.each(pass)('lets through %s', (_n, i) => expect(isBlockedKey(i)).toBe(false));
+  it.each(drop)('drops %s', (_n, i) => expect(isBlockedKey(i)).toBe(true));
 });
 
 describe('isAllowedSubframe', () => {
