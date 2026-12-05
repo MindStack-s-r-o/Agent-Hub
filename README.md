@@ -15,105 +15,55 @@ The chats are rendered by the Claude Code extension itself, not a look-alike. Ag
 VSCodium (the open-source build of VS Code) and its own copy of the Claude Code extension for it, so you
 get everything the extension does: streaming, thinking, slash commands, settings, diffs, dictation.
 
-**You need:** Windows 10 or 11 and Claude Code installed and signed in (`claude.exe`). VS Code and its Claude
-extension are not required.
-
 "Claude" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic
 or Microsoft.
 
+- [Install](#install): to use the hub.
+- [Development](#development): to build, test and release it.
+
 ## Install
 
-Download `MindStack-Agent-Hub-Setup-<version>.exe` from the
-[Releases page](https://github.com/MindStack-s-r-o/Agent-Hub/releases) and run it. It installs for your user only,
-into `%LOCALAPPDATA%\Programs\agent-hub`, without admin rights, and adds Start menu and desktop shortcuts.
-The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then
-**Run anyway**. Uninstall it from Windows Settings → Apps.
-
-Updates work like VS Code's: the hub checks for a new version at start and every 4 hours and downloads it by
-itself. A dot on **Help** means one is ready; **Help → Restart to Update** installs it and starts the new
-version (the usual warning about working chats comes first). If you don't, it installs the next time you quit.
-**Help → Check for Updates…** checks right away, and Help shows the version you run.
-
-## How it works
-
-The hub runs the bundled, version-locked VSCodium web server (with the Claude extension) on `127.0.0.1`
-and embeds one editor window in which all chats run, each in its own folder. It has no chat logic of its
-own: what you read and type is the extension, on the same session files, so a chat is the same chat in
-the hub, in VS Code and in the CLI. Your normal VS Code is never changed. The hub won't open a chat that
-is already open in VS Code.
-
-## Requirements
+### What you need
 
 - Windows 10 or 11 (tested on Windows 11).
-- Claude Code (`claude.exe`), logged in. Every chat runs under whatever account it is signed in to.
-- VS Code is optional: only "Open Folder in VS Code" uses it (found in the per-user or system install, or as
-  `code.cmd` on PATH). Without it the hub works and that button and menu item are hidden.
-- Node 24, to build and run from source. Python is not needed.
-- Internet access for `npm run vendor` (first run, and after a pin changes): it downloads the pinned VSCodium
-  server and Claude extension into `vendor/`. At run time the hub needs none for the editor itself.
+- Claude Code (`claude.exe`), installed and signed in. Every chat runs under whatever account it is signed in to.
 
-## Build and run from source
+That is all. Everything else (the editor and the Claude extension) comes with the installer. VS Code is optional:
+only **Open Folder in VS Code** uses it (found in the per-user or system install, or as `code.cmd` on PATH);
+without it that button and menu item are hidden.
 
-```
-npm install
-npm start
-```
+### Download and install
 
-`npm start` runs `scripts/start.mjs`: it builds `vendor/` (`scripts/vendor.mjs`: the pinned VSCodium web server,
-the patched Claude extension and the helper extension; a no-op when `vendor/stamp.json` is current), rebuilds
-the app with `scripts/build.mjs`, then launches Electron. The first `npm start` therefore downloads the
-pinned server and extension (`npm run vendor` by hand does the same). `npm test` runs the tests.
-`npm start` keeps its data in `%APPDATA%\Agent Hub Dev`, so it can run next to an installed hub.
+1. Download **`MindStack-Agent-Hub-Setup-<version>.exe`** from the
+   [latest release](https://github.com/MindStack-s-r-o/Agent-Hub/releases/latest) (all versions:
+   [Releases](https://github.com/MindStack-s-r-o/Agent-Hub/releases)).
+2. Run it. It installs for your user only, into `%LOCALAPPDATA%\Programs\agent-hub`, without admin rights, and
+   adds Start menu and desktop shortcuts.
+3. The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then
+   **Run anyway**.
 
-`npm run dist` builds the installer into `release\` (`MindStack Agent Hub Setup <version>.exe`, `latest.yml` and a
-`.blockmap`, which the updater reads) and checks that every `vendor\` file made it into the package.
+### Updates
 
-If you ran an earlier version, remove its bridge from your normal VS Code once:
+Updates work like VS Code's: the hub checks for a new version at start and every 4 hours and downloads it by
+itself. A dot on **Help** means one is ready; **Help → Restart to Update** installs it and starts the new version
+(the usual warning about working chats comes first). If you don't, it installs the next time you quit.
+**Help → Check for Updates…** checks right away, and Help shows the version you run.
+
+### Uninstall
+
+Windows Settings → Apps → **MindStack Agent Hub** → Uninstall. Your hub data in `%APPDATA%\Agent Hub` stays (see
+[Where data lives](#where-data-lives)); delete that folder by hand to remove it too. Your chats in `~\.claude` are
+Claude Code's and are never touched.
+
+If you used a source build from before the installer, remove its bridge from your normal VS Code once:
 `code --uninstall-extension mindstack.agent-hub-helper`.
-
-### Bumping a pin
-
-The editor is pinned in `vendor.json`:
-
-- `server`: `url` (the VSCodium `reh-web` win32-x64 `.tar.gz` release asset) and `sha256` of that file.
-- `claude`: `version`, `dir` (the folder the extension gets in `vendor/extensions/`, named
-  `anthropic.claude-code-<version>-win32-x64`; it must follow the new version), `url` (Open VSX `.vsix`)
-  and `sha256` of that file.
-
-Get a hash from the release's `.sha256` file (the server), or download the file and run
-`Get-FileHash -Algorithm SHA256 <file>`; the vendor build refuses a download whose hash differs.
-To update one: change every field above that depends on the version, run `npm run vendor`, then `npm test`,
-then the checks marked "on bump" in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
-fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
-text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
-helper build, the patch code and the patched extension on disk.
-
-### Releasing
-
-1. Bump `version` in `package.json` in a pull request (on its own or with the change it ships) and merge it.
-2. The merge to `main` runs the Tests workflow (`.github/workflows/tests.yml`, which also runs on every pull
-   request). When it passes, the Release workflow (`.github/workflows/release.yml`) checks the version: if it is
-   higher than every `v*` tag, it builds and smoke-tests the packaged app, uploads the installer, `latest.yml` and
-   the `.blockmap` to a **draft** release, and tags the tested commit `v<version>`. Without a higher version
-   nothing is released. If a run fails, no tag is made: fix it in a new pull request, or re-run the job.
-3. Check the draft on GitHub and publish it. It has the installer, `latest.yml` and the `.blockmap`, and a
-   description the workflow wrote: a short install note and GitHub's list of pull requests merged since the last
-   release (so pull request titles are the changelog). Edit it as you like; a re-run never overwrites it. Installed
-   hubs see only published releases.
-
-## First run
-
-1. The hub starts the vendored VSCodium server (`vendor\server`), with its extensions copied from
-   `vendor\extensions` into `%APPDATA%\Agent Hub\server\extensions-<stamp>`. Nothing is downloaded or
-   installed at run time.
-2. When you open a folder for the first time, Claude asks its own trust question, once per folder.
-   VS Code's workspace trust is off in the hub (decisions.md D19).
 
 ## Using it
 
 The window looks like the VS Code Agents window: a top bar with the hub's own menus, a sessions sidebar on
 the left and the chat in a rounded panel. The hub draws everything around the chat; the chat itself is the
-extension's.
+extension's. When you open a folder for the first time, Claude asks its own trust question, once per folder
+(VS Code's workspace trust is off in the hub, decisions.md D19).
 
 - **New Session** (top of the sidebar, File menu, Ctrl+N): pick a recent folder (taken from your existing
   chats) or Browse, and a new chat opens in the right panel, in that folder. The **+** on a folder row starts
@@ -136,8 +86,9 @@ extension's.
   never opens the chat. **Unarchive** moves it back without opening it; **Unarchive and Open** (Enter, or a click on an
   archived row) unarchives and opens it. **Detach** removes the chat from the list, closing it first when it runs in the hub.
 - Menu bar: **File** (New Session, Attach Existing Chats, Exit), **View** (Theme: System / Light / Dark, Zoom In,
-  Zoom Out, Reset Zoom, **Reload Editor**, which asks first when a chat is working) and **Help** (Toggle Developer
-  Tools). The theme sets the whole app; System follows Windows.
+  Zoom Out, Reset Zoom, **Reload Editor**, which asks first when a chat is working) and **Help** (the version,
+  **Check for Updates…** / **Restart to Update**, Toggle Developer Tools). The theme sets the whole app; System
+  follows Windows.
 - Shortcuts, anywhere in the window: Ctrl+N (New Session), Ctrl+= / Ctrl+- / Ctrl+0 (zoom, saved),
   Ctrl+Shift+I (developer tools of the hub's own view), Alt+F / Alt+V / Alt+H (open a menu), Esc (close a
   menu, picker or message). In the sidebar: Up / Down, Left / Right (collapse or expand a folder), Enter, Delete.
@@ -155,12 +106,23 @@ extension's.
 - Quitting while a chat is working asks for confirmation. On quit the hub stops the editor server's process
   tree.
 
+## How it works
+
+The hub runs the bundled, version-locked VSCodium web server (with the Claude extension) on `127.0.0.1`
+and embeds one editor window in which all chats run, each in its own folder. It has no chat logic of its
+own: what you read and type is the extension, on the same session files, so a chat is the same chat in
+the hub, in VS Code and in the CLI. Your normal VS Code is never changed. The hub won't open a chat that
+is already open in VS Code.
+
+On start, the extensions bundled with the hub are copied into `%APPDATA%\Agent Hub\server\extensions-<stamp>`.
+Nothing is downloaded or installed at run time, except the hub's own updates.
+
 ## Where data lives
 
-`%APPDATA%\Agent Hub\`:
+`%APPDATA%\Agent Hub\` (a development build uses `%APPDATA%\Agent Hub Dev\` instead):
 
 - `state.json`: the hub's chat list, archive flags, the server port, preferences.
-- `server\`: the embedded editor's data and settings, and `extensions-<stamp>\` (a copy of `vendor\extensions`;
+- `server\`: the embedded editor's data and settings, and `extensions-<stamp>\` (a copy of the bundled extensions;
   folders of older stamps are removed on start).
 - `no-folder\`: an empty folder the hub owns. A chat the hub did not place gets this instead of your home
   folder (and the hub says so).
@@ -168,11 +130,96 @@ extension's.
 - `update.log`: the updater's checks and downloads (installed app only).
 - `token`: the server's connection token (new each start). `electron\` is Electron's own profile.
 
-The hub only reads `~\.claude` (chat files and the running-chat registry). It never writes there. The
-editor server is always force-stopped on quit, so Claude's `~\.claude\ide\*.lock` files from past runs
-accumulate; they are harmless and can be deleted by hand while the hub is closed.
+The program itself is in `%LOCALAPPDATA%\Programs\agent-hub`. The hub only reads `~\.claude` (chat files and the
+running-chat registry). It never writes there. The editor server is always force-stopped on quit, so Claude's
+`~\.claude\ide\*.lock` files from past runs accumulate; they are harmless and can be deleted by hand while the hub
+is closed.
 
-## The Claude extension patch
+## Security notes
+
+- The editor server and the helper channel listen on `127.0.0.1` only. The server is started with a
+  connection token file; there is no tokenless mode.
+- Tokens are 32 random bytes, regenerated on every start, compared in constant time, and `tkn=` is
+  redacted from logs and messages. The helper channel rejects connections that carry a browser
+  `Origin` header and requires mutual authentication.
+- Child processes get an environment rebuilt from the registry, not the hub's own, and are started
+  without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*` and
+  `ELECTRON_*` variable plus `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT` (markers of a parent
+  session); your own `NODE_*` (for example `NODE_EXTRA_CA_CERTS`) and `CLAUDE_CODE_*` settings stay.
+- Workspace trust is off in the embedded VS Code (D19): the hub only opens folders you picked, and Claude
+  keeps its own trust prompt. Don't point the hub at a repo you don't trust.
+- The hub's data files are in your user profile; it does not tighten their permissions beyond that.
+- Installers and updates are not code-signed. An update is checked against the SHA-512 in the release's
+  `latest.yml`, both downloaded over HTTPS from this repository's published releases, so whoever can publish a
+  release here can ship an update.
+
+## Known limitations
+
+- The installer is not code-signed: SmartScreen warns on the first install (see [Install](#install)).
+- The Claude extension's commands, session files and registry are undocumented and may change. Because the
+  extension is pinned, an update shows up as a failing `npm run vendor` when you bump (a patch no longer
+  fits) or as broken chat detection; it never changes under you at run time.
+- Memory: one editor window (all folders) plus about 250 MB per running chat.
+- Windows only.
+
+## Development
+
+### What you need
+
+- Windows 10 or 11.
+- Node 24 (with npm 11). Python is not needed.
+- Git, and internet access for `npm run vendor` (the first run, and after a pin changes): it downloads the pinned
+  VSCodium server and Claude extension (about 270 MB) into `vendor/`.
+- Claude Code (`claude.exe`), signed in, to use the hub you run.
+
+### Build and run
+
+```
+npm install
+npm start
+```
+
+`npm start` runs `scripts/start.mjs`: it builds `vendor/` (`scripts/vendor.mjs`: the pinned VSCodium web server,
+the patched Claude extension and the helper extension; a no-op when `vendor/stamp.json` is current), rebuilds
+the app with `scripts/build.mjs`, then launches Electron. The first `npm start` therefore downloads the
+pinned server and extension (`npm run vendor` by hand does the same). A development build keeps its data in
+`%APPDATA%\Agent Hub Dev`, so it runs next to an installed hub, and has no updater.
+
+npm 11 runs a package's install scripts only when `allowScripts` in `package.json` approves it (electron, esbuild,
+vsce-sign). After bumping one of them, approve the new version with `npm install-scripts approve <package>`.
+
+### Tests
+
+`npm run build`, then `npm test` (vitest). Run them from PowerShell: under Git Bash vitest fails to find its runner.
+The e2e tests start the built app with the vendored server, so they need `npm run vendor` and `npm run build`
+first; `test/e2e/crash.test.ts` is skipped on CI (it needs a recent workspace and a signed-in `claude.exe`).
+
+### Build the installer
+
+`npm run dist` builds the installer into `release\` (`MindStack Agent Hub Setup <version>.exe`, `latest.yml` and a
+`.blockmap`, which the updater reads) with electron-builder, and checks that every `vendor\` file made it into the
+package. `vendor/` is copied into the package as-is by `scripts/afterPack.cjs`. To try the packaged app without
+installing it, run `release\win-unpacked\MindStack Agent Hub.exe`; with `HUB_EXE` set to that path,
+`npx vitest run test/e2e/smoke.test.ts` smoke-tests it.
+
+### Bumping a pin
+
+The editor is pinned in `vendor.json`:
+
+- `server`: `url` (the VSCodium `reh-web` win32-x64 `.tar.gz` release asset) and `sha256` of that file.
+- `claude`: `version`, `dir` (the folder the extension gets in `vendor/extensions/`, named
+  `anthropic.claude-code-<version>-win32-x64`; it must follow the new version), `url` (Open VSX `.vsix`)
+  and `sha256` of that file.
+
+Get a hash from the release's `.sha256` file (the server), or download the file and run
+`Get-FileHash -Algorithm SHA256 <file>`; the vendor build refuses a download whose hash differs.
+To update one: change every field above that depends on the version, run `npm run vendor`, then `npm test`,
+then the checks marked "on bump" in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
+fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
+text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
+helper build, the patch code and the patched extension on disk. A pin bump reaches users with the next release.
+
+### The Claude extension patch
 
 The extension in `vendor\extensions` is changed once, at vendor time (`scripts/patches.mjs`, run by
 `npm run vendor`); the original `extension.js` is kept as `extension.js.orig`. Your normal VS Code is never
@@ -189,36 +236,30 @@ patched. A patch that doesn't fit fails the build.
 5. SDK-written chats are listed. Only an `sdk-ts` chat was verified to resume; Attach still hides `sdk-cli`
    chats (decisions.md D23).
 
-There is no update check: the extension version is pinned in `vendor.json`.
+The extension itself never updates: its version is pinned in `vendor.json`.
 
-## Security notes
+### Releasing
 
-- The editor server and the helper channel listen on `127.0.0.1` only. The server is started with a
-  connection token file; there is no tokenless mode.
-- Tokens are 32 random bytes, regenerated on every start, compared in constant time, and `tkn=` is
-  redacted from logs and messages. The helper channel rejects connections that carry a browser
-  `Origin` header and requires mutual authentication.
-- Child processes get an environment rebuilt from the registry, not the hub's own, and are started
-  without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*` and
-  `ELECTRON_*` variable plus `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT` (markers of a parent
-  session); your own `NODE_*` (for example `NODE_EXTRA_CA_CERTS`) and `CLAUDE_CODE_*` settings stay.
-- Workspace trust is off in the embedded VS Code (D19): the hub only opens folders you picked, and Claude
-  keeps its own trust prompt. Don't point the hub at a repo you don't trust.
-- The hub's data files are in your user profile; it does not tighten their permissions beyond that.
+1. Bump `version` in `package.json` in a pull request (on its own or with the change it ships) and merge it.
+2. The merge to `main` runs the Tests workflow (`.github/workflows/tests.yml`, which also runs on every pull
+   request). When it passes, the Release workflow (`.github/workflows/release.yml`) checks the version: if it is
+   higher than every `v*` tag, it builds and smoke-tests the packaged app, uploads the installer, `latest.yml` and
+   the `.blockmap` to a **draft** release, and tags the tested commit `v<version>`. Without a higher version
+   nothing is released. If a run fails, no tag is made: fix it in a new pull request, or re-run the job.
+3. Check the draft on GitHub and publish it. It has the installer, `latest.yml` and the `.blockmap`, and a
+   description the workflow wrote: a short install note and GitHub's list of pull requests merged since the last
+   release (so pull request titles are the changelog). Edit it as you like; a re-run never overwrites it. Installed
+   hubs see only published releases.
 
-## Known limitations
+Keep old releases: an update downloads only the changed parts of the installer by comparing with the previous
+release's `.blockmap`.
 
-- No installer yet: run it from source. The VSCodium server and Open VSX extension licences have not been
-  reviewed for redistribution.
-- The Claude extension's commands, session files and registry are undocumented and may change. Because the
-  extension is pinned, an update shows up as a failing `npm run vendor` when you bump (a patch no longer
-  fits) or as broken chat detection; it never changes under you at run time.
-- Memory: one editor window (all folders) plus about 250 MB per running chat.
-- Windows only.
+### Docs
 
 Manual check list: `docs/verification-2026-12.md`. Decisions: `docs/decisions.md`. Design:
-`docs/superpowers/specs/2026-12-04-agent-hub-design.md` and, for the single window and the VSCodium bundle,
-`docs/superpowers/specs/2026-12-05-single-window-design.md`.
+`docs/superpowers/specs/2026-12-04-agent-hub-design.md`, the single window and the VSCodium bundle in
+`docs/superpowers/specs/2026-12-05-single-window-design.md`, and the installer and updates in
+`docs/superpowers/specs/2026-12-05-installer-and-updates-design.md`.
 
 ## Licence
 
