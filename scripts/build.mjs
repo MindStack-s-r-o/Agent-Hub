@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { resolveTheme, themeCss, windowBackgrounds } from './theme.mjs';
 
 // ESM output (package is "type": "module"); the banner gives bundled CJS deps (ws) a require().
 await build({
@@ -34,5 +35,14 @@ await build({
   target: 'chrome140',
 });
 
+const THEMES = 'vendor/server/extensions/theme-defaults/themes';
+if (!['2026-dark', '2026-light'].every((n) => existsSync(`${THEMES}/${n}.json`))) {
+  throw new Error('vendor/ is missing the theme files. Run "npm run vendor" first.');
+}
+const dark = resolveTheme(`${THEMES}/2026-dark.json`);
+const light = resolveTheme(`${THEMES}/2026-light.json`);
+
 mkdirSync('dist/renderer', { recursive: true });
+writeFileSync('dist/renderer/theme.css', themeCss(dark, light));
+writeFileSync('dist/theme.json', JSON.stringify(windowBackgrounds(dark, light)));
 for (const f of ['left.html', 'left.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);
