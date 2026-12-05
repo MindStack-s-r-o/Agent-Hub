@@ -36,8 +36,6 @@ export function activate(context: vscode.ExtensionContext): void {
     console.error('agent-hub-helper: not running inside the hub editor (AGENT_HUB_HELPER_PORT/TOKEN/AGENT_HUB_NO_FOLDER missing); not activating');
     return;
   }
-  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!folder) return;
 
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
@@ -59,7 +57,6 @@ export function activate(context: vscode.ExtensionContext): void {
   const client: ReturnType<typeof createHelperClient> = createHelperClient({
     port,
     token,
-    folder,
     windowId: randomUUID(),
     handlers: {
       open: async (args) => {

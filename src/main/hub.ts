@@ -11,7 +11,7 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'waitFor'>;
-  views: { show(folder: string): void; reveal(folder: string): void };
+  views: { show(): void; reveal(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
   hubPids(): Promise<Set<number>>;
@@ -33,6 +33,7 @@ export class Hub extends EventEmitter {
   private refreshAgain = false;
   private lastScan = -Infinity;
   private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
+  private showing: string | undefined; // the chat last selected: what the single editor window should be showing
 
   constructor(private d: HubDeps) { super(); }
 
@@ -58,12 +59,13 @@ export class Hub extends EventEmitter {
 
   async selectSession(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
+    this.showing = sessionId;
     return this.serial(this.folderLock(s.cwd), async () => {
       const hubPids = await this.d.hubPids();
       const there = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
       if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('This chat is open in VS Code. Close it there, then select it again.'); return; }
       if (there.length) this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
-      await this.inEmbedded(s.cwd, (c) => c.call('open', { sessionId }));
+      await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
     });
   }
 
@@ -74,7 +76,7 @@ export class Hub extends EventEmitter {
       this.pending.push(p);
       this.emit('changed');
       try {
-        await this.inEmbedded(folder, (c) => c.call('new'));
+        await this.inEmbedded((c) => c.call('new', { folder }));
       } catch (e) {
         this.pending = this.pending.filter((x) => x !== p);
         this.emit('changed');
@@ -82,6 +84,16 @@ export class Hub extends EventEmitter {
       }
       return p.pendingId;
     });
+  }
+
+  /** The editor window restarted its helper: put the chat the user was looking at back. */
+  async reopenShowing(): Promise<void> {
+    if (this.showing && this.d.state.state.sessions.some((s) => s.sessionId === this.showing)) await this.selectSession(this.showing);
+  }
+
+  /** A chat panel opened without the hub asking for it (it has no project folder). */
+  strayPanel(): void {
+    this.d.ui.notify("Start new chats from the hub's New session; this one has no project folder.");
   }
 
   async attach(ids: { sessionId: string; cwd: string }[]): Promise<void> {
@@ -189,16 +201,16 @@ export class Hub extends EventEmitter {
     return s;
   }
 
-  private async embedded(folder: string) {
-    this.d.views.show(folder);
-    const conn = await this.d.helpers.waitFor(folder, this.d.embeddedHelperTimeoutMs);
-    if (!conn) throw new Error(`Helper for ${folder} did not connect`);
+  private async embedded() {
+    this.d.views.show();
+    const conn = await this.d.helpers.waitFor(this.d.embeddedHelperTimeoutMs);
+    if (!conn) throw new Error('The editor helper did not connect');
     return conn;
   }
 
-  /** Runs fn in the folder's view, then reveals it (also on failure, so the pane never stays blank). */
-  private async inEmbedded<T>(folder: string, fn: (c: HelperConn) => Promise<T>): Promise<T> {
-    try { return await fn(await this.embedded(folder)); } finally { this.d.views.reveal(folder); }
+  /** Runs fn in the editor view, then reveals it (also on failure, so the pane never stays blank). */
+  private async inEmbedded<T>(fn: (c: HelperConn) => Promise<T>): Promise<T> {
+    try { return await fn(await this.embedded()); } finally { this.d.views.reveal(); }
   }
 
   private folderLock(folder: string): string { return 'f:' + folderKey(folder); }
@@ -208,7 +220,7 @@ export class Hub extends EventEmitter {
     this.emit('changed');
   }
 
-  // Flows sharing a key never overlap: one session's double click, or two chats driving one window's helper.
+  // Flows sharing a key never overlap: one folder's double click. The helper queues what reaches the one window.
   private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const run = (this.chains.get(key) ?? Promise.resolve()).then(fn);
     const tail = run.catch(() => undefined);

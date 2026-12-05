@@ -1,41 +1,29 @@
-import { folderKey, toServeWebFolderParam } from '../shared/paths.js';
+export type NavAction = { action: 'allow' } | { action: 'external' } | { action: 'deny' };
 
-export type NavAction = { action: 'allow' } | { action: 'switchFolder'; folder: string } | { action: 'external' } | { action: 'deny' };
-
-export function viewUrl(origin: string, token: string, folder: string): string {
-  return `${origin}/?tkn=${token}&folder=${encodeURIComponent(toServeWebFolderParam(folder))}`;
+/** The one view is an empty window: no folder, no workspace. */
+export function viewUrl(origin: string, token: string): string {
+  return `${origin}/?tkn=${token}&ew=true`;
 }
 
 function parse(url: string): URL | null {
   try { return new URL(url); } catch { return null; }
 }
 
-/** Only a drive path is a valid folder: `/c:/X` -> `c:\X`. Anything else (`--flag`, `vscode-vfs://…`, empty) is rejected. */
-function toFolder(raw: string): string | null {
-  const m = /^\/([a-zA-Z]:\/.*)$/.exec(raw);
-  return m ? m[1]!.replaceAll('/', '\\') : null;
-}
+// Params that would make the workbench open a folder or a workspace, or load an extension from a path.
+const FORBIDDEN_PARAMS = ['folder', 'workspace', 'payload'];
 
-/** `?folder=/c:/X` -> `c:\X`; null when the URL is foreign, unparsable, has no folder or an invalid one. */
-export function folderFromUrl(url: string, origin: string): string | null {
-  const u = parse(url);
-  const raw = u?.origin === origin ? u.searchParams.get('folder') : null;
-  return raw === null ? null : toFolder(raw);
-}
-
-// Params that would make the workbench open something else or load an extension from a path.
-const FORBIDDEN_PARAMS = ['workspace', 'ew', 'payload'];
-
-export function classifyNavigation(url: string, origin: string, viewFolder: string): NavAction {
+export function classifyNavigation(url: string, origin: string): NavAction {
   const u = parse(url);
   if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return { action: 'deny' };
   if (u.origin !== origin) return { action: 'external' };
   if (FORBIDDEN_PARAMS.some((p) => u.searchParams.has(p))) return { action: 'deny' };
-  const raw = u.searchParams.get('folder');
-  if (raw === null) return { action: 'allow' };
-  const folder = toFolder(raw);
-  if (folder === null) return { action: 'deny' };
-  return folderKey(folder) === folderKey(viewFolder) ? { action: 'allow' } : { action: 'switchFolder', folder };
+  if (u.searchParams.has('ew') && u.searchParams.get('ew') !== 'true') return { action: 'deny' };
+  return { action: 'allow' };
+}
+
+/** Ctrl+W / Ctrl+F4 would close the editor holding the chat; the hub list is the only way to switch chats. */
+export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; key: string }): boolean {
+  return input.type === 'keyDown' && input.control && (input.key.toLowerCase() === 'w' || input.key === 'F4');
 }
 
 /** `https://<single-label>.vscode-cdn.net`, default port, no credentials. */

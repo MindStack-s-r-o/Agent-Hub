@@ -10,6 +10,10 @@ afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const file = () => path.join(tmp, 'data', 'Machine', 'settings.json');
 
 describe('writeMachineSettings', () => {
+  it('hides the editor tabs: the hub list is the only chat switcher', () => {
+    expect(MACHINE_SETTINGS['workbench.editor.showTabs']).toBe('none');
+  });
+
   it('keeps other keys and adds the chat-only settings', async () => {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
     fs.writeFileSync(file(), '{"editor.fontSize": 15}');

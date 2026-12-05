@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,6 @@ import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
 import type { RunningSession } from '../../src/shared/types.js';
-import { folderKey } from '../../src/shared/paths.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
@@ -16,7 +16,7 @@ const CWD = 'C:\\Repos\\Demo';
 
 type Call = [string, unknown];
 const conn = () => {
-  const c = { folder: CWD, folderKey: folderKey(CWD), windowId: 'w', calls: [] as Call[],
+  const c = { windowId: 'w', calls: [] as Call[],
     call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => { c.calls.push([cmd, args]); return undefined; }), close() {} };
   return c;
 };
@@ -27,7 +27,7 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; shown: string[]; revealed: string[] };
+let d: HubDeps & { opened: string[]; notes: string[]; shown: number; revealed: number };
 let hub: Hub;
 let nowMs: number;
 
@@ -37,17 +37,17 @@ beforeEach(async () => {
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
   nowMs = 1000; registry = [];
-  const opened: string[] = [], notes: string[] = [], shown: string[] = [], revealed: string[] = [];
+  const opened: string[] = [], notes: string[] = [];
   d = {
     state,
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
     helpers: { waitFor: async () => (embedded ?? null) as unknown as HelperConn | null },
-    views: { show: (f) => { shown.push(f); }, reveal: (f) => { revealed.push(f); } },
+    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; } },
     openFolder: async (f) => { opened.push(f); },
     hubPids: async () => new Set([10]),
     ui: { notify: (m) => { notes.push(m); }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50,
-    opened, notes, shown, revealed,
+    opened, notes, shown: 0, revealed: 0,
   };
   hub = new Hub(d);
 });
@@ -114,17 +114,17 @@ describe('openInVsCode', () => {
 describe('selectSession', () => {
   it('opens the chat in the embedded view', async () => {
     await hub.selectSession(S);
-    expect(d.shown).toEqual([CWD]);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
+    expect(d.shown).toBe(1);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('reveals the view only after the chat is open, and also when the open fails', async () => {
-    embedded!.call.mockImplementationOnce(async () => { expect(d.revealed).toEqual([]); });
+    embedded!.call.mockImplementationOnce(async () => { expect(d.revealed).toBe(0); });
     await hub.selectSession(S);
-    expect(d.revealed).toEqual([CWD]);
+    expect(d.revealed).toBe(1);
     embedded = undefined;
     await expect(hub.newSession(CWD)).rejects.toThrow(/did not connect/);
-    expect(d.revealed).toEqual([CWD, CWD]);
+    expect(d.revealed).toBe(2);
   });
 
   it('refuses to open a chat running in VS Code', async () => {
@@ -138,27 +138,60 @@ describe('selectSession', () => {
     registry = [run(99, S, CWD, 'idle', 'cli')];
     await hub.selectSession(S);
     expect(d.notes).toEqual(['This chat is running in a terminal; opening it here too may conflict.']);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('does not warn for a chat running in the hub', async () => {
     registry = [run(10, S, CWD)];
     await hub.selectSession(S);
     expect(d.notes).toEqual([]);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S }]]);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('uses the cwd from state, and fails when the embedded helper never connects', async () => {
     embedded = undefined;
     await expect(hub.selectSession(S)).rejects.toThrow(/did not connect/);
-    expect(d.shown).toEqual([CWD]);
+    expect(d.shown).toBe(1);
+  });
+});
+
+describe('the one embedded view', () => {
+  it('re-opens the showing chat only when a hello replaces an earlier one', async () => {
+    const helpers = new EventEmitter(); // wired as main.ts wires the HelperServer
+    helpers.on('hello', (_c, replaced: boolean) => { if (replaced) void hub.reopenShowing(); });
+    await hub.selectSession(S);
+    embedded!.calls.length = 0;
+    helpers.emit('hello', embedded, false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(embedded!.calls).toEqual([]);
+    helpers.emit('hello', embedded, true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
+  });
+
+  it('re-opens nothing when no chat was ever selected', async () => {
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('does nothing when the showing chat was detached meanwhile', async () => {
+    await hub.selectSession(S);
+    await hub.detach(S);
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('shows the notice on strayPanel', () => {
+    hub.strayPanel();
+    expect(d.notes).toEqual(["Start new chats from the hub's New session; this one has no project folder."]);
   });
 });
 
 describe('newSession and refresh', () => {
   it('binds the new hub chat from the registry and drops the pending item', async () => {
     const id = await hub.newSession('C:\\Repos\\Demo');
-    expect(embedded!.calls).toEqual([['new', undefined]]);
+    expect(embedded!.calls).toEqual([['new', { folder: CWD }]]);
     expect((await hub.list()).filter((i) => i.pendingId === id)).toHaveLength(1);
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
@@ -217,13 +250,13 @@ describe('attach, archive, detach, list, busy', () => {
   });
 });
 
-it('chats of one window do not interleave', async () => {
+it('chats of one folder do not interleave', async () => {
   state.addSession({ sessionId: S2, cwd: 'c:/repos/demo/', origin: 'attached' });
   embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
     await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]);
   });
   await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
-  expect(embedded!.calls).toEqual([['open', { sessionId: S }], ['open', { sessionId: S2 }]]);
+  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['open', { sessionId: S2, folder: 'c:/repos/demo/' }]]);
 });
 
 describe('refresh capture limits', () => {

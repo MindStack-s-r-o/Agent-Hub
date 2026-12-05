@@ -32,10 +32,11 @@ async function connect(folder = 'c:\\Repos\\x', windowId = 'w1', useToken = toke
   ws.send(JSON.stringify({ type: 'challenge', nonce: hn }));
   const r = await reply;
   expect(r.mac).toBe(replyMac(token, hn));
-  ws.send(JSON.stringify({ type: 'hello', mac: helloMac(useToken, hn, r.nonce), folder, windowId }));
+  ws.send(JSON.stringify({ type: 'hello', mac: helloMac(useToken, hn, r.nonce), windowId }));
   return ws;
 }
 const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', res));
+const onceHelloReplaced = () => new Promise<boolean>((res) => server.once('hello', (_c, replaced) => res(replaced)));
 
 describe('HelperServer', () => {
   it('start() returns the port and a fresh token for the server env; stop() is idempotent', async () => {
@@ -46,16 +47,33 @@ describe('HelperServer', () => {
     await expect(open()).rejects.toThrow();
   });
 
-  it('completes the handshake, emits hello, get() finds by folderKey and returns the newest', async () => {
+  it('completes the handshake, emits hello, and the newest connection wins', async () => {
     const h = onceHello();
-    await connect('c:\\Repos\\x');
+    const first = onceHelloReplaced();
+    await connect('w1');
     const c = await h;
-    expect(c).toMatchObject({ folder: 'c:\\Repos\\x', windowId: 'w1' });
-    expect(server.get('C:/Repos/X/')).toBe(c);
+    expect(c).toMatchObject({ windowId: 'w1' });
+    expect(await first).toBe(false);
+    expect(server.get()).toBe(c);
     const h2 = onceHello();
-    await connect('c:\\Repos\\x', 'w2');
+    const second = onceHelloReplaced();
+    await connect('w2');
     const c2 = await h2;
-    expect(server.get('C:\\Repos\\X')).toBe(c2);
+    expect(await second).toBe(true);
+    expect(server.get()).toBe(c2);
+  });
+
+  it('the older connection takes over again when the newest closes; none left, none returned', async () => {
+    const h1 = onceHello();
+    await connect('w1');
+    const c1 = await h1;
+    const h2 = onceHello();
+    const ws2 = await connect('w2');
+    await h2;
+    ws2.close();
+    await closed(ws2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.get()).toBe(c1);
   });
 
   it('call() sends a cmd and resolves with the result value; ids are unique', async () => {
@@ -87,7 +105,7 @@ describe('HelperServer', () => {
     ws.close();
     await expect(pending).rejects.toThrow(/closed/i);
     await expect(c.call('new')).rejects.toThrow(/closed/i);
-    expect(server.get('c:\\Repos\\x')).toBeUndefined();
+    expect(server.get()).toBeUndefined();
   });
 
   it('emits tabsChanged with the tabs; closes on a malformed tabsChanged', async () => {
@@ -111,7 +129,7 @@ describe('HelperServer', () => {
   });
 
   it.each([
-    ['hello before challenge', { type: 'hello', mac: 'x', folder: 'f', windowId: 'w' }],
+    ['hello before challenge', { type: 'hello', mac: 'x', windowId: 'w' }],
     ['unknown type', { type: 'cmd', id: 1, cmd: 'open' }],
     ['challenge without nonce', { type: 'challenge' }],
   ])('closes on %s', async (_n, msg) => {
@@ -133,8 +151,8 @@ describe('HelperServer', () => {
   });
 
   it.each([
-    ['empty folder', { folder: '', windowId: 'w' }],
-    ['non-string windowId', { folder: 'f', windowId: 7 }],
+    ['empty windowId', { windowId: '' }],
+    ['non-string windowId', { windowId: 7 }],
   ])('closes on hello with %s even with a valid mac', async (_n, fields) => {
     let hello = false;
     server.on('hello', () => { hello = true; });
@@ -146,12 +164,6 @@ describe('HelperServer', () => {
     ws.send(JSON.stringify({ type: 'hello', mac: helloMac(token, hn, r.nonce), ...fields }));
     await closed(ws);
     expect(hello).toBe(false);
-  });
-
-  it('accepts a hello without kind', async () => {
-    const h = onceHello();
-    await connect('c:\\Repos\\x');
-    expect(await h).toMatchObject({ folder: 'c:\\Repos\\x', windowId: 'w1' });
   });
 
   it('rejects a v1 hello', async () => {
@@ -178,12 +190,12 @@ describe('HelperServer', () => {
     await expect(open({ Origin: 'http://evil.example' })).rejects.toThrow();
   });
 
-  it('waitFor resolves null on timeout and resolves when a matching helper says hello', async () => {
-    expect(await server.waitFor('C:\\x', 100)).toBeNull();
-    const p = server.waitFor('C:/REPOS/x', 2000);
-    await connect('c:\\Repos\\x');
-    expect(await p).toMatchObject({ folder: 'c:\\Repos\\x' });
-    expect(await server.waitFor('c:\\repos\\X', 10)).not.toBeNull();
+  it('waitFor resolves null on timeout and resolves when the helper says hello', async () => {
+    expect(await server.waitFor(100)).toBeNull();
+    const p = server.waitFor(2000);
+    await connect();
+    expect(await p).toMatchObject({ windowId: 'w1' });
+    expect(await server.waitFor(10)).not.toBeNull();
   });
 
   it('rejects the reflection attack: a reply mac from socket B is not a valid hello for socket A', async () => {
@@ -198,7 +210,7 @@ describe('HelperServer', () => {
     const rb = nextMsg(b);
     b.send(JSON.stringify({ type: 'challenge', nonce: hubNonceA }));
     const reflected = (await rb).mac;
-    a.send(JSON.stringify({ type: 'hello', mac: reflected, folder: 'c:/x', windowId: 'w' }));
+    a.send(JSON.stringify({ type: 'hello', mac: reflected, windowId: 'w' }));
     await closed(a);
     expect(hello).toBe(false);
   });
@@ -232,13 +244,24 @@ describe('HelperServer', () => {
 
   it('waitFor removes its hello listener on timeout and on success', async () => {
     const base = server.listenerCount('hello');
-    await server.waitFor('C:/y', 20);
+    await server.waitFor(20);
     expect(server.listenerCount('hello')).toBe(base);
-    const p = server.waitFor('c:/z', 2000);
+    const p = server.waitFor(2000);
     expect(server.listenerCount('hello')).toBe(base + 1);
-    await connect('c:/z');
+    await connect();
     await p;
     expect(server.listenerCount('hello')).toBe(base);
+  });
+
+  it('emits strayPanel with the session id, closes on a malformed one', async () => {
+    const ws = await connect();
+    await onceHello();
+    const sid = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
+    const got = new Promise<unknown[]>((res) => server.once('strayPanel', (...a) => res(a)));
+    ws.send(JSON.stringify({ type: 'strayPanel', sessionId: sid }));
+    expect(await got).toEqual([sid]);
+    ws.send(JSON.stringify({ type: 'strayPanel', sessionId: 'nope' }));
+    await closed(ws);
   });
 
   it('start() twice throws', async () => {

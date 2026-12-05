@@ -9,7 +9,6 @@ export interface HelperClientOptions {
   /** From the server environment (AGENT_HUB_HELPER_PORT/TOKEN): fixed for the life of this extension host. */
   port: number;
   token: string;
-  folder: string;
   windowId: string;
   handlers: Record<Command, (args?: CmdArgs) => Promise<unknown>>;
   /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
@@ -56,7 +55,7 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
       if (!ready) {
         if (m.type !== 'challengeReply' || typeof m.nonce !== 'string' || !verifyReplyMac(token, nonce, m.mac)) return s.terminate();
         clearTimeout(handshakeTimer);
-        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), folder: o.folder, windowId: o.windowId });
+        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), windowId: o.windowId });
         ready = true;
         delay = 1000;
         setup = Promise.resolve(o.onHello?.()).catch((e) => console.error('agent-hub-helper: onHello failed:', e));

@@ -1,47 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, classifyNavigation, folderFromUrl, isAllowedSubframe, mapCdnRequest, viewUrl } from '../../src/main/viewSecurity.js';
+import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, viewUrl } from '../../src/main/viewSecurity.js';
 
 const O = 'http://127.0.0.1:8123';
 
-describe('viewUrl / folderFromUrl', () => {
-  it('builds the serve-web url and round-trips the folder', () => {
-    expect(viewUrl(O, 'T', 'C:\\Repos\\Agent Hub')).toBe('http://127.0.0.1:8123/?tkn=T&folder=%2Fc%3A%2FRepos%2FAgent%20Hub');
-    expect(folderFromUrl(viewUrl(O, 'T', 'C:\\Repos\\X'), O)).toBe('c:\\Repos\\X');
-  });
-  it('returns null without a folder, for a foreign origin or garbage', () => {
-    expect(folderFromUrl(O + '/?tkn=T', O)).toBeNull();
-    expect(folderFromUrl('https://evil.com/?folder=%2Fc%3A%2FX', O)).toBeNull();
-    expect(folderFromUrl('not a url', O)).toBeNull();
+describe('viewUrl', () => {
+  it('opens the empty window', () => {
+    expect(viewUrl(O, 'T')).toBe('http://127.0.0.1:8123/?tkn=T&ew=true');
   });
 });
 
 describe('classifyNavigation', () => {
-  it('allows same origin with the same folder (case-insensitive) or no folder', () => {
-    expect(classifyNavigation(O + '/?folder=%2Fc%3A%2FRepos%2FX', O, 'C:\\Repos\\x')).toEqual({ action: 'allow' });
-    expect(classifyNavigation(O + '/stable/out/vs/x.js', O, 'C:\\Repos\\X')).toEqual({ action: 'allow' });
-  });
-  it('switches folder on same origin with another folder', () => {
-    expect(classifyNavigation(O + '/?folder=%2Fc%3A%2FRepos%2FY', O, 'C:\\Repos\\X')).toEqual({ action: 'switchFolder', folder: 'c:\\Repos\\Y' });
+  it('allows the view url and other plain same-origin urls', () => {
+    expect(classifyNavigation('http://127.0.0.1:8123/?tkn=x&ew=true', O)).toEqual({ action: 'allow' });
+    expect(classifyNavigation(O + '/stable/out/vs/x.js', O)).toEqual({ action: 'allow' });
   });
   it('sends other http(s) to the browser, including a different port or lookalike host', () => {
     for (const u of ['https://docs.anthropic.com/x', 'http://127.0.0.1:9999/', 'http://127.0.0.1.evil.com:8123/', 'https://127.0.0.1:8123/'])
-      expect(classifyNavigation(u, O, 'C:\\X')).toEqual({ action: 'external' });
+      expect(classifyNavigation(u, O)).toEqual({ action: 'external' });
   });
-  it('denies a crafted or invalid folder param instead of passing it on', () => {
-    for (const f of ['%2F--install-extension%3Dx', '--x', 'vscode-vfs%3A%2F%2Fx', '', '%2Fnotadrive', 'c%3A%2FX'])
-      expect(classifyNavigation(O + '/?folder=' + f, O, 'C:\\X'), f).toEqual({ action: 'deny' });
-    expect(folderFromUrl(O + '/?folder=%2F--install-extension%3Dx', O)).toBeNull();
-    expect(folderFromUrl(O + '/?folder=', O)).toBeNull();
-    expect(folderFromUrl('https://evil.com/?folder=vscode-vfs%3A%2F%2Fx', O)).toBeNull();
+  it('denies same-origin urls that would open a folder, a workspace or an extension path', () => {
+    for (const q of ['tkn=x&ew=false', 'ew=1', 'ew=%2Fc%3A%2Fext', 'folder=%2Fc%3A%2FX', 'folder=', 'workspace=%2Fc%3A%2Fx.code-workspace', 'payload=%5B%5D', 'ew=true&folder=%2Fc%3A%2FX'])
+      expect(classifyNavigation(O + '/?' + q, O), q).toEqual({ action: 'deny' });
+    expect(classifyNavigation('https://evil.com/?ew=1&folder=x', O)).toEqual({ action: 'external' });
   });
-  it('denies same-origin urls that would replace the workspace or load an extension path', () => {
-    for (const q of ['workspace=%2Fc%3A%2Fx.code-workspace', 'ew=%2Fc%3A%2Fext', 'payload=%5B%5D', 'folder=%2Fc%3A%2FX&ew=1'])
-      expect(classifyNavigation(O + '/?' + q, O, 'C:\\X'), q).toEqual({ action: 'deny' });
-    expect(classifyNavigation('https://evil.com/?ew=1', O, 'C:\\X')).toEqual({ action: 'external' });
+  it('has no folder switching', () => {
+    expect(classifyNavigation(O + '/?folder=%2Fc%3A%2FRepos%2FY', O).action).not.toBe('switchFolder');
   });
   it('denies everything that is not http(s)', () => {
     for (const u of ['file:///C:/x', 'javascript:alert(1)', 'data:text/html,hi', 'about:blank', 'vscode://x', 'nonsense'])
-      expect(classifyNavigation(u, O, 'C:\\X')).toEqual({ action: 'deny' });
+      expect(classifyNavigation(u, O)).toEqual({ action: 'deny' });
+  });
+});
+
+describe('isBlockedKey', () => {
+  const key = (k: string, o: Partial<{ type: string; control: boolean; alt: boolean; shift: boolean }> = {}) =>
+    ({ type: 'keyDown', control: true, alt: false, shift: false, key: k, ...o });
+  it('blocks Ctrl+W and Ctrl+F4 on keyDown', () => {
+    expect(isBlockedKey(key('w'))).toBe(true);
+    expect(isBlockedKey(key('W'))).toBe(true);
+    expect(isBlockedKey(key('F4'))).toBe(true);
+  });
+  it('lets other keys and every keyUp through', () => {
+    expect(isBlockedKey(key('c'))).toBe(false);
+    expect(isBlockedKey(key('w', { control: false }))).toBe(false);
+    expect(isBlockedKey(key('w', { type: 'keyUp' }))).toBe(false);
+    expect(isBlockedKey(key('F4', { type: 'keyUp' }))).toBe(false);
   });
 });
 

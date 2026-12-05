@@ -2,8 +2,7 @@ import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electr
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mergeUserSettings } from './embeddedSetup.js';
-import { folderKey } from '../shared/paths.js';
-import { allowPermission, classifyNavigation, isAllowedSubframe, mapCdnRequest, viewUrl } from './viewSecurity.js';
+import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
 const PARTITION = 'persist:agent-hub-codium';
@@ -35,13 +34,12 @@ const READ_OP = `async (store, call) => { const v = await call(store.get(${JSON.
 const writeOp = (json: string) => `async (store, call) => { await call(store.put(new TextEncoder().encode(${JSON.stringify(json)}), ${JSON.stringify(KEY)})); return true; }`;
 
 export class ViewManager {
-  private views = new Map<string, { folder: string; view: WebContentsView }>();
-  private currentKey: string | null = null;
+  private view: WebContentsView | null = null;
   private seeded: Promise<void> | null = null;
-  // New views stay hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
-  private loading = new Set<string>();
+  // The view stays hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
+  private loading = false;
 
-  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number; onSwitchFolder: (folder: string) => void }) {
+  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number }) {
     const ses = session.fromPartition(PARTITION);
     // Chat iframes (https://<hash>.vscode-cdn.net) are answered from the server's own files (R6): the CDN's copy does not fit
     // VSCodium. Partition-wide, so every other https request goes on to the network. No webRequest rule may cancel vscode-cdn
@@ -62,51 +60,42 @@ export class ViewManager {
     o.window.on('resize', () => this.layout());
   }
 
-  has(folder: string): boolean { return this.views.has(folderKey(folder)); }
-  current(): string | null { return this.currentKey && this.views.get(this.currentKey)!.folder; }
-
-  show(folder: string): void {
-    const key = folderKey(folder);
-    if (!this.views.has(key)) this.create(key, folder);
-    this.currentKey = key;
-    for (const [k, { view }] of this.views) view.setVisible(k === key && !this.loading.has(k));
+  show(): void {
+    if (!this.view) this.create();
+    this.view!.setVisible(!this.loading);
     this.layout();
   }
 
-  reveal(folder: string): void {
-    const key = folderKey(folder);
-    if (this.loading.delete(key) && this.currentKey === key) this.views.get(key)?.view.setVisible(true);
+  reveal(): void {
+    if (this.loading && this.view) { this.loading = false; this.view.setVisible(true); }
   }
 
-  destroyAll(): void {
-    for (const { view } of this.views.values()) this.destroy(view);
-    this.views.clear();
-    this.loading.clear();
-    this.currentKey = null;
+  destroy(): void {
+    if (this.view) this.destroyView(this.view);
+    this.view = null;
+    this.loading = false;
   }
 
   private newView(extra: { backgroundThrottling?: boolean } = {}): WebContentsView {
     return new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, ...extra } });
   }
 
-  private destroy(view: WebContentsView): void {
+  private destroyView(view: WebContentsView): void {
     this.o.window.contentView.removeChildView(view);
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
   private layout(): void {
-    const cur = this.currentKey && this.views.get(this.currentKey);
-    if (!cur) return;
+    if (!this.view) return;
     const { width, height } = this.o.window.getContentBounds();
-    cur.view.setBounds({ x: this.o.left, y: 0, width: Math.max(0, width - this.o.left), height });
+    this.view.setBounds({ x: this.o.left, y: 0, width: Math.max(0, width - this.o.left), height });
   }
 
-  // Only the first view of a run needs it; every later view reuses the already seeded IndexedDB of the shared partition.
-  // Bounded by SEED_TIMEOUT_MS so a stalled seed can never keep the first view from loading.
+  // Once per run, before the view loads. Bounded by SEED_TIMEOUT_MS so a stalled seed can never keep the view from loading.
   private seed(): Promise<void> {
     this.seeded ??= (async () => {
       const view = this.newView({ backgroundThrottling: false }); // never attached to the window
-      this.guardView(view.webContents, null);
+      this.guardView(view.webContents, false);
       let timer: NodeJS.Timeout | undefined;
       try {
         const wc = view.webContents;
@@ -130,36 +119,36 @@ export class ViewManager {
     return this.seeded;
   }
 
-  // Navigation guards shared by the workspace views (folder set: acts on the verdict) and the seed view (null: only blocks).
-  private guardView(wc: WebContents, folder: string | null): void {
+  // Navigation guards shared by the editor view (act: opens external links) and the seed view (only blocks).
+  private guardView(wc: WebContents, act: boolean): void {
     wc.on('will-frame-navigate', (e) => {
       if (!e.isMainFrame) { if (!isAllowedSubframe(e.url, this.o.origin)) e.preventDefault(); return; }
-      const nav = classifyNavigation(e.url, this.o.origin, folder ?? '');
+      const nav = classifyNavigation(e.url, this.o.origin);
       if (nav.action === 'allow') return;
       e.preventDefault();
-      if (folder !== null) this.act(nav, e.url);
+      if (act) this.openExternal(nav, e.url);
     });
     wc.setWindowOpenHandler(({ url }) => {
-      if (folder !== null) this.act(classifyNavigation(url, this.o.origin, folder), url);
+      if (act) this.openExternal(classifyNavigation(url, this.o.origin), url);
       return { action: 'deny' };
     });
   }
 
-  private create(key: string, folder: string): void {
+  private create(): void {
     const view = this.newView();
     const wc = view.webContents;
-    this.views.set(key, { folder, view });
-    this.loading.add(key);
+    this.view = view;
+    this.loading = true;
     this.o.window.contentView.addChildView(view);
-    this.guardView(wc, folder);
+    this.guardView(wc, true);
+    wc.on('before-input-event', (e, input) => { if (isBlockedKey(input)) e.preventDefault(); });
 
     this.seed()
-      .then(() => wc.loadURL(viewUrl(this.o.origin, this.o.token, folder)))
+      .then(() => wc.loadURL(viewUrl(this.o.origin, this.o.token)))
       .catch((err) => { if (!wc.isDestroyed()) console.warn('view load failed:', redact(String(err))); });
   }
 
-  private act(nav: ReturnType<typeof classifyNavigation>, url: string): void {
-    if (nav.action === 'switchFolder') this.o.onSwitchFolder(nav.folder);
-    else if (nav.action === 'external') void shell.openExternal(url); // classify only returns external for http(s)
+  private openExternal(nav: ReturnType<typeof classifyNavigation>, url: string): void {
+    if (nav.action === 'external') void shell.openExternal(url); // classify only returns external for http(s)
   }
 }

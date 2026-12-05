@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedFolder, resolveAttach } from '../../src/main/ipcInput.js';
+import { allowedFolder, attachCandidates, resolveAttach } from '../../src/main/ipcInput.js';
 import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
@@ -29,5 +29,16 @@ describe('resolveAttach', () => {
     expect(() => resolveAttach([{ sessionId: id }], [meta(id, null)])).toThrow('Unknown session');
     expect(() => resolveAttach([null], [meta(id, 'C:\\a')])).toThrow('Unknown session');
     expect(() => resolveAttach('x', [])).toThrow('Invalid sessions');
+  });
+});
+
+describe('attachCandidates', () => {
+  it('hides chats already in the hub, chats without a cwd and sdk-cli chats', () => {
+    const m = (sessionId: string, cwd: string | null, entrypoint: string | null) => ({ ...meta(sessionId, cwd), entrypoint });
+    const metas = [m('a', 'C:/a', 'claude-vscode'), m('b', 'C:/b', 'cli'), m('c', null, 'cli'), m('d', 'C:/d', 'sdk-cli'), m('e', 'C:/e', null)];
+    expect(attachCandidates(metas, new Set(['a'])).map((x) => x.sessionId)).toEqual(['b', 'e']);
+  });
+  it('hides sdk-cli chats from Attach', () => {
+    expect(attachCandidates([{ ...meta('x', 'C:/x'), entrypoint: 'sdk-cli' }], new Set())).toEqual([]);
   });
 });

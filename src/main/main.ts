@@ -9,7 +9,7 @@ import { writeMachineSettings } from './embeddedSetup.js';
 import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
 import { Hub } from './hub.js';
-import { allowedFolder, resolveAttach } from './ipcInput.js';
+import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { claudeDir, hubDataDir } from './paths.js';
 import { descendants, listProcesses } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
@@ -87,12 +87,9 @@ function registerIpc(): void {
     browsed = r.canceled ? null : r.filePaths[0] ?? null;
     return browsed;
   });
-  const attachCandidates = async () => {
-    const mine = new Set(state.state.sessions.map((s) => s.sessionId));
-    return (await index.scanAll()).filter((m) => m.cwd && !mine.has(m.sessionId));
-  };
-  handle('hub:attachCandidates', [], attachCandidates);
-  handle('hub:attach', undefined, async (ids: unknown) => readyHub().attach(resolveAttach(ids, await attachCandidates())));
+  const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
+  handle('hub:attachCandidates', [], candidates);
+  handle('hub:attach', undefined, async (ids: unknown) => readyHub().attach(resolveAttach(ids, await candidates())));
   handle('hub:contextMenu', undefined, (id: unknown) => {
     if (!isUuid(id)) return;
     const h = readyHub();
@@ -155,7 +152,10 @@ async function start(): Promise<void> {
   if (quitting) return;
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
-  const serverEnv = { ...dropServerVars(env), AGENT_HUB_HELPER_PORT: String(helper.port), AGENT_HUB_HELPER_TOKEN: helper.token };
+  // AGENT_HUB_NO_FOLDER: the empty folder the patched extension gives chats the hub did not place; the bridge refuses to run without it.
+  const noFolder = path.join(dataDir, 'no-folder');
+  fs.mkdirSync(noFolder, { recursive: true });
+  const serverEnv = { ...dropServerVars(env), AGENT_HUB_HELPER_PORT: String(helper.port), AGENT_HUB_HELPER_TOKEN: helper.token, AGENT_HUB_NO_FOLDER: noFolder };
   const sw = new ServeWeb({ serverDir, env: serverEnv, port, tokenFile, dataDir: serverDataDir, extensionsDir, logFile });
   serveWeb = sw;
   const onProgress = (line: string) => status(line);
@@ -169,12 +169,7 @@ async function start(): Promise<void> {
   await writeMachineSettings(serverDataDir);
   if (quitting) return;
 
-  const vm = new ViewManager({
-    window: window!, origin, serverDir, token, left: LEFT_WIDTH,
-    // The folder is a validated drive path but may contain '..'.
-    // No hub flow follows a switch to reveal the view, so show it as it loads.
-    onSwitchFolder: (folder) => { const f = path.win32.normalize(folder); vm.show(f); vm.reveal(f); },
-  });
+  const vm = new ViewManager({ window: window!, origin, serverDir, token, left: LEFT_WIDTH });
   views = vm;
 
   // listProcesses spawns PowerShell: share one result for a couple of seconds.
@@ -196,6 +191,9 @@ async function start(): Promise<void> {
   });
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
   h.on('changed', () => { if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:changed'); });
+  // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
+  helperServer.on('hello', (_c, replaced: boolean) => { if (replaced) h.reopenShowing().catch((e) => status(errText(e))); });
+  helperServer.on('strayPanel', () => h.strayPanel());
   hub = h;
   unwatch = index.watch(refresh);
   await refresh();
@@ -231,7 +229,7 @@ function init(): void {
       // Let an in-flight startup notice `quitting` (bounded: the server start can take a while), then clean up what it started.
       await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
       unwatch?.();
-      try { views?.destroyAll(); } catch (err) { console.error('destroyAll failed:', errText(err)); }
+      try { views?.destroy(); } catch (err) { console.error('view destroy failed:', errText(err)); }
       // Never block quit on cleanup: taskkill can report a descendant exiting mid-kill even though the tree is dead.
       try { await serveWeb?.stop(); } catch (err) { console.error('editor server stop failed:', errText(err)); }
       try { await helperServer.stop(); } catch (err) { console.error('helper server stop failed:', errText(err)); }

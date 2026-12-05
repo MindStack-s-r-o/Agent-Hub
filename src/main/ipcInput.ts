@@ -12,6 +12,11 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
   return f;
 }
 
+/** Session files the user can attach: not already in the hub, with a known folder, and not an SDK-driven run. */
+export function attachCandidates(metas: SessionMeta[], mine: Set<string>): SessionMeta[] {
+  return metas.filter((m) => m.cwd && !mine.has(m.sessionId) && m.entrypoint !== 'sdk-cli');
+}
+
 /** Ids from the renderer mapped to the cwd found in the session files; the renderer's own cwd is never trusted. */
 export function resolveAttach(ids: unknown, candidates: SessionMeta[]): { sessionId: string; cwd: string }[] {
   if (!Array.isArray(ids)) throw new Error('Invalid sessions');

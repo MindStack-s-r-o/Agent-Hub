@@ -4,7 +4,7 @@ import { writeFileAtomic } from './atomicWrite.js';
 
 export const MACHINE_SETTINGS = {
   'workbench.activityBar.location': 'hidden', 'workbench.statusBar.visible': false, 'workbench.layoutControl.enabled': false,
-  'workbench.editor.showTabs': 'single', 'breadcrumbs.enabled': false, 'window.commandCenter': false,
+  'workbench.editor.showTabs': 'none', 'breadcrumbs.enabled': false, 'window.commandCenter': false,
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
 };

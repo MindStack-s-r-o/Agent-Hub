@@ -6,7 +6,7 @@ export type Command = 'open' | 'new' | 'closeAllClaude' | 'listTabs';
 export interface CmdArgs { sessionId?: string; folder?: string }
 export type HelperToHub =
   | { type: 'challenge'; nonce: string }
-  | { type: 'hello'; mac: string; folder: string; windowId: string }
+  | { type: 'hello'; mac: string; windowId: string }
   | { type: 'result'; id: number; ok: boolean; value?: unknown; error?: string }
   | { type: 'tabsChanged'; tabs: TabInfo[] }
   | { type: 'strayPanel'; sessionId?: string };

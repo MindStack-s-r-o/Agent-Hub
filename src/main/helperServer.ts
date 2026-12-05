@@ -1,7 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { folderKey } from '../shared/paths.js';
 import type { TabInfo } from '../shared/types.js';
 import {
   HELLO_TIMEOUT_MS, MAX_PAYLOAD, isUuid, replyMac, verifyHelloMac,
@@ -9,8 +8,6 @@ import {
 } from '../shared/protocol.js';
 
 export interface HelperConn {
-  folder: string;
-  folderKey: string;
   windowId: string;
   call(cmd: Command, args?: CmdArgs, timeoutMs?: number): Promise<unknown>;
   close(): void;
@@ -58,22 +55,18 @@ export class HelperServer extends EventEmitter {
     }
   }
 
-  get(folder: string): HelperConn | undefined {
-    const key = folderKey(folder);
-    return this.conns.findLast((c) => c.folderKey === key);
+  /** The newest connection: one editor window serves every chat. */
+  get(): HelperConn | undefined {
+    return this.conns.at(-1);
   }
 
-  waitFor(folder: string, timeoutMs: number): Promise<HelperConn | null> {
-    const existing = this.get(folder);
+  waitFor(timeoutMs: number): Promise<HelperConn | null> {
+    const existing = this.get();
     if (existing) return Promise.resolve(existing);
-    const key = folderKey(folder);
     return new Promise((resolve) => {
-      const onHello = (c: HelperConn) => {
-        if (c.folderKey === key) done(c);
-      };
       const timer = setTimeout(() => done(null), timeoutMs);
-      const done = (c: HelperConn | null) => { clearTimeout(timer); this.off('hello', onHello); resolve(c); };
-      this.on('hello', onHello);
+      const done = (c: HelperConn | null) => { clearTimeout(timer); this.off('hello', done); resolve(c); };
+      this.on('hello', done);
     });
   }
 
@@ -109,11 +102,10 @@ export class HelperServer extends EventEmitter {
           hubNonce = randomBytes(16).toString('hex');
           return send({ type: 'challengeReply', mac: replyMac(token, m.nonce), nonce: hubNonce });
         }
-        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.folder) && nonEmpty(m.windowId)) {
+        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.windowId)) {
           clearTimeout(helloTimer);
-          const { folder, windowId } = m;
           const self: HelperConn = {
-            folder, folderKey: folderKey(folder), windowId,
+            windowId: m.windowId,
             call: (cmd, args, timeoutMs = 15000) => new Promise((resolve, reject) => {
               if (ws.readyState !== ws.OPEN) return reject(new Error('helper socket closed'));
               const id = nextId++;
@@ -124,8 +116,9 @@ export class HelperServer extends EventEmitter {
             close: () => ws.close(),
           };
           conn = self;
+          const replaced = this.conns.length > 0; // a restarted extension host (or a second window) says hello again
           this.conns.push(self);
-          return void this.emit('hello', self);
+          return void this.emit('hello', self, replaced);
         }
         return kill();
       }
@@ -141,7 +134,7 @@ export class HelperServer extends EventEmitter {
         return void this.emit('tabsChanged', conn, m.tabs.map((t) => ({ label: t.label, active: t.active, column: t.column ?? undefined })));
       }
       if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId))) {
-        return void this.emit('strayPanel', conn, m.sessionId);
+        return void this.emit('strayPanel', m.sessionId);
       }
       kill();
     });

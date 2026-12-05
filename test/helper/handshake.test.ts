@@ -6,7 +6,6 @@ import { replyMac } from '../../src/shared/protocol.js';
 import { createHelperClient } from '../../helper/src/client.js';
 
 const UUID = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
-const FOLDER = 'c:\\Repos\\x';
 
 let server: HelperServer, port: number, token: string;
 const stoppers: Array<() => void> = [];
@@ -27,7 +26,7 @@ const handlers = () => ({
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
 });
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
-  const c = createHelperClient({ port, token, folder: FOLDER, windowId: 'w1', handlers: h, ...extra });
+  const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, ...extra });
   stoppers.push(() => c.stop());
   return { c, h };
 }
@@ -39,7 +38,6 @@ describe('createHelperClient', () => {
     const onHello = vi.fn();
     const { c, h } = client(undefined, { onHello });
     const conn = await hello;
-    expect(conn.folder).toBe(FOLDER);
     expect(conn.windowId).toBe('w1');
 
     await expect(conn.call('open', { sessionId: UUID })).resolves.toBe('opened');
@@ -82,7 +80,7 @@ describe('createHelperClient', () => {
     await hubSawClose;
     expect(challenged).toEqual(['challenge']);
     expect(hello).not.toHaveBeenCalled();
-    expect(server.get(FOLDER)).toBeUndefined();
+    expect(server.get()).toBeUndefined();
     for (const fn of Object.values(h)) expect(fn).not.toHaveBeenCalled();
   });
 
@@ -161,11 +159,11 @@ describe('createHelperClient', () => {
     ({ port, token } = await server.start());
     const hello = onceHello();
     const { c } = client();
-    const conn = await hello;
-    const got = new Promise<unknown[]>((res) => server.once('strayPanel', (cc, id) => res([cc === conn, id])));
+    await hello;
+    const got = new Promise<unknown[]>((res) => server.once('strayPanel', (id) => res([id])));
     c.strayPanel(UUID);
-    await expect(got).resolves.toEqual([true, UUID]);
-    const got2 = new Promise<unknown[]>((res) => server.once('strayPanel', (_c, id) => res([id])));
+    await expect(got).resolves.toEqual([UUID]);
+    const got2 = new Promise<unknown[]>((res) => server.once('strayPanel', (id) => res([id])));
     c.strayPanel('not-a-uuid');
     await expect(got2).resolves.toEqual([undefined]);
   });
