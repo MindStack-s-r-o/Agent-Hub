@@ -21,6 +21,19 @@ extension are not required.
 "Claude" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic
 or Microsoft.
 
+## Install
+
+Download `MindStack-Agent-Hub-Setup-<version>.exe` from the
+[Releases page](https://github.com/MindStack-s-r-o/Agent-Hub/releases) and run it. It installs for your user only,
+into `%LOCALAPPDATA%\Programs\agent-hub`, without admin rights, and adds Start menu and desktop shortcuts.
+The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then
+**Run anyway**. Uninstall it from Windows Settings → Apps.
+
+Updates work like VS Code's: the hub checks for a new version at start and every 4 hours and downloads it by
+itself. A dot on **Help** means one is ready; **Help → Restart to Update** installs it and starts the new
+version (the usual warning about working chats comes first). If you don't, it installs the next time you quit.
+**Help → Check for Updates…** checks right away, and Help shows the version you run.
+
 ## How it works
 
 The hub runs the bundled, version-locked VSCodium web server (with the Claude extension) on `127.0.0.1`
@@ -39,7 +52,7 @@ is already open in VS Code.
 - Internet access for `npm run vendor` (first run, and after a pin changes): it downloads the pinned VSCodium
   server and Claude extension into `vendor/`. At run time the hub needs none for the editor itself.
 
-## Install and run
+## Build and run from source
 
 ```
 npm install
@@ -50,6 +63,10 @@ npm start
 the patched Claude extension and the helper extension; a no-op when `vendor/stamp.json` is current), rebuilds
 the app with `scripts/build.mjs`, then launches Electron. The first `npm start` therefore downloads the
 pinned server and extension (`npm run vendor` by hand does the same). `npm test` runs the tests.
+`npm start` keeps its data in `%APPDATA%\Agent Hub Dev`, so it can run next to an installed hub.
+
+`npm run dist` builds the installer into `release\` (`MindStack Agent Hub Setup <version>.exe`, `latest.yml` and a
+`.blockmap`, which the updater reads) and checks that every `vendor\` file made it into the package.
 
 If you ran an earlier version, remove its bridge from your normal VS Code once:
 `code --uninstall-extension mindstack.agent-hub-helper`.
@@ -70,6 +87,16 @@ then the checks marked "on bump" in `docs/verification-2026-12.md`. If a patch i
 fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
 text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
 helper build, the patch code and the patched extension on disk.
+
+### Releasing
+
+1. Bump `version` in `package.json` in a pull request and merge it.
+2. Tag the merge commit on `main` and push the tag: `git tag v0.2.0` then `git push origin v0.2.0`.
+3. The Release workflow (`.github/workflows/release.yml`) checks that the tag matches `package.json`, builds and
+   smoke-tests the packaged app, and uploads the installer, `latest.yml` and the `.blockmap` to a **draft**
+   release.
+4. Check the draft on GitHub (all three files are there) and publish it. Installed hubs see only published
+   releases.
 
 ## First run
 
@@ -135,6 +162,7 @@ extension's.
 - `no-folder\`: an empty folder the hub owns. A chat the hub did not place gets this instead of your home
   folder (and the hub says so).
 - `serve.log`: log of the editor server (`tkn=` redacted).
+- `update.log`: the updater's checks and downloads (installed app only).
 - `token`: the server's connection token (new each start). `electron\` is Electron's own profile.
 
 The hub only reads `~\.claude` (chat files and the running-chat registry). It never writes there. The
@@ -188,3 +216,8 @@ There is no update check: the extension version is pinned in `vendor.json`.
 Manual check list: `docs/verification-2026-12.md`. Decisions: `docs/decisions.md`. Design:
 `docs/superpowers/specs/2026-12-04-agent-hub-design.md` and, for the single window and the VSCodium bundle,
 `docs/superpowers/specs/2026-12-05-single-window-design.md`.
+
+## Licence
+
+Agent Hub's own code is under the [MIT licence](LICENSE). The installer also contains VSCodium (MIT) and the
+Claude Code extension, which keep their own licences; the extension is Anthropic's, under Anthropic's terms.

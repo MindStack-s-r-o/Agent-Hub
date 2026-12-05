@@ -67,5 +67,6 @@
       "owner": "MindStack-s-r-o",
       "repo": "Agent-Hub"
     }
-  }
+  },
+  "license": "MIT"
 }
