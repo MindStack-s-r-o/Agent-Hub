@@ -96,8 +96,10 @@ helper build, the patch code and the patched extension on disk.
    higher than every `v*` tag, it builds and smoke-tests the packaged app, uploads the installer, `latest.yml` and
    the `.blockmap` to a **draft** release, and tags the tested commit `v<version>`. Without a higher version
    nothing is released. If a run fails, no tag is made: fix it in a new pull request, or re-run the job.
-3. Check the draft on GitHub (all three files are there, add release notes) and publish it. Installed hubs see
-   only published releases.
+3. Check the draft on GitHub and publish it. It has the installer, `latest.yml` and the `.blockmap`, and a
+   description the workflow wrote: a short install note and GitHub's list of pull requests merged since the last
+   release (so pull request titles are the changelog). Edit it as you like; a re-run never overwrites it. Installed
+   hubs see only published releases.
 
 ## First run
 

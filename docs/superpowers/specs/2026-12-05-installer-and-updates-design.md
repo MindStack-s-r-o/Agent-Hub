@@ -99,7 +99,10 @@ them.
      env var, defaulting to the source tree as now). This checks the shipped files, not the source tree.
   4. `electron-builder --win --prepackaged release/win-unpacked --publish always` with
      `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` and `contents: write`: the tested app is what ships.
-  5. Tag the commit `v<version>` and push the tag, last: a failed run leaves no tag, so the next push or a re-run
+  5. Release notes (developer's choice, 2026-12-05): into an empty draft description only, a fixed install header
+     plus GitHub's generated notes (`releases/generate-notes`: PRs merged since the previous `v*` tag). The person
+     publishing edits them. No CHANGELOG file.
+  6. Tag the commit `v<version>` and push the tag, last: a failed run leaves no tag, so the next push or a re-run
      (or the next successful Tests run on `main`) retries; the tag pins the draft to the tested commit (publishing a draft without one tags whatever `main` is
      then). A tag pushed with `GITHUB_TOKEN` starts no workflow.
 - It uploads the installer, `latest.yml` and the `.blockmap` (differential downloads) to a **draft** release

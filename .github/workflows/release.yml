@@ -23,6 +23,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       release: ${{ steps.version.outputs.release }}
+      previous: ${{ steps.version.outputs.previous }}
     steps:
       # The commit Tests passed on, not whatever main is now.
       - uses: actions/checkout@v7
@@ -35,6 +36,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           # Release tags are made only by this workflow, after a successful build (pushed last).
           latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
           if [ -z "$latest" ] || { [ "$tag" != "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; }; then
             echo "release=true" >> "$GITHUB_OUTPUT"; echo "Releasing $tag (latest: ${latest:-none})"
           else
@@ -77,6 +79,33 @@ jobs:
         run: npx electron-builder --win --prepackaged release/win-unpacked --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # GitHub's generated notes (PRs merged since the previous release) under a short install header. Only into an empty
+      # description, so a re-run never overwrites what a person already wrote. Drafts are found by listing: the
+      # releases/tags endpoint returns published releases only.
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          # shortcut: the newest 100 releases only; the draft is always among them.
+          $draft = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json | Where-Object tag_name -eq $env:TAG | Select-Object -First 1
+          if (-not $draft) { throw "No release for $env:TAG" }
+          if ($draft.body) { "The release already has a description; leaving it."; exit 0 }
+          $params = @('-f', "tag_name=$env:TAG", '-f', "target_commitish=$env:SHA")
+          if ($env:PREVIOUS) { $params += @('-f', "previous_tag_name=$env:PREVIOUS") }
+          $generated = gh api -X POST "repos/$repo/releases/generate-notes" @params --jq .body
+          if ($LASTEXITCODE) { throw 'Generating the release notes failed' }
+          $exe = "MindStack-Agent-Hub-Setup-$($env:TAG.Substring(1)).exe"
+          @(
+            '## Install',
+            "Download **$exe** below and run it. No admin rights needed.",
+            "Windows SmartScreen warns because the installer isn't signed: **More info → Run anyway**.",
+            'Already installed? The hub updates itself: **Help → Restart to Update**.',
+            '',
+            ($generated -join "`n")
+          ) -join "`n" | Set-Content -Encoding utf8NoBOM notes.md
+          gh api -X PATCH "repos/$repo/releases/$($draft.id)" -F body=@notes.md --jq .html_url
       # Last, so a failed run leaves no tag and the next successful Tests run on main (or a re-run) tries again. Pins the
       # draft to the tested commit: without the tag, publishing would create it on whatever main is then.
       - name: Tag the released commit
