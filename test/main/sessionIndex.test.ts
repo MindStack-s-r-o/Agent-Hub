@@ -8,7 +8,7 @@ const FIX = path.resolve('test/fixtures');
 const ID = '11111111-1111-4111-8111-111111111111';
 
 it('indexes the fixture dir', async () => {
-  const idx = new SessionIndex(FIX);
+  const idx = new SessionIndex(FIX, () => true); // the fixture's pid 4242 need not exist on this machine
   const all = await idx.scanAll();
   expect(all).toHaveLength(1);
   expect(await idx.recentWorkspaces()).toEqual([{ cwd: 'c:\\Repos\\demo', lastActivity: all[0].lastActivity }]);

@@ -169,7 +169,7 @@ async function start(): Promise<void> {
   await writeMachineSettings(serverDataDir);
   if (quitting) return;
 
-  const vm = new ViewManager({ window: window!, origin, serverDir, token, left: LEFT_WIDTH });
+  const vm = new ViewManager({ window: window!, origin, serverDir, token, left: LEFT_WIDTH, beforeLoad: () => helperServer.arm() });
   views = vm;
 
   // listProcesses spawns PowerShell: share one result for a couple of seconds.

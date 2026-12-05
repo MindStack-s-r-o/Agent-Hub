@@ -8,7 +8,7 @@ import { readRegistry } from './registry.js';
 /** Read-only index over `<claudeDir>\projects` and `<claudeDir>\sessions`. */
 export class SessionIndex {
   private files = new Map<string, string>(); // sessionId -> file
-  constructor(private claudeDir: string) {}
+  constructor(private claudeDir: string, private isAlive?: (pid: number) => boolean) {}
 
   private async projectFiles(): Promise<string[]> {
     const root = path.join(this.claudeDir, 'projects');
@@ -52,7 +52,7 @@ export class SessionIndex {
   }
 
   running(): Promise<RunningSession[]> {
-    return readRegistry(path.join(this.claudeDir, 'sessions'));
+    return readRegistry(path.join(this.claudeDir, 'sessions'), this.isAlive);
   }
 
   watch(onChange: () => void): () => void {

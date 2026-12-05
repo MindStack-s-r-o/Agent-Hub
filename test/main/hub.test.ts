@@ -250,13 +250,45 @@ describe('attach, archive, detach, list, busy', () => {
   });
 });
 
-it('chats of one folder do not interleave', async () => {
-  state.addSession({ sessionId: S2, cwd: 'c:/repos/demo/', origin: 'attached' });
+it('opening and starting chats run in click order across folders', async () => {
+  state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached' });
+  let n = 0;
   embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
-    await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]);
+    await new Promise((r) => setTimeout(r, n++ === 0 ? 30 : 1)); embedded!.calls.push([c, a]);
   });
-  await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
-  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['open', { sessionId: S2, folder: 'c:/repos/demo/' }]]);
+  await Promise.all([hub.selectSession(S), hub.selectSession(S2), hub.newSession('E:/Third')]);
+  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['open', { sessionId: S2, folder: 'D:/Other' }], ['new', { folder: 'E:/Third' }]]);
+});
+
+describe('what reopenShowing re-opens', () => {
+  it('is not set by an open that was refused or failed', async () => {
+    registry = [run(99, S, CWD)];
+    await hub.selectSession(S); // refused: the chat is open in VS Code
+    registry = [];
+    embedded = undefined;
+    await expect(hub.selectSession(S)).rejects.toThrow();
+    embedded = conn();
+    await hub.reopenShowing();
+    expect(embedded.calls).toEqual([]);
+  });
+
+  it('follows a new chat once the registry gives it an id; nothing while it is only pending', async () => {
+    await hub.newSession(CWD);
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([['new', { folder: CWD }]]);
+    registry = [run(10, S2, CWD)];
+    await hub.refresh();
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([['new', { folder: CWD }], ['open', { sessionId: S2, folder: CWD }]]);
+  });
+
+  it('a new chat replaces the previously selected one as the showing chat', async () => {
+    await hub.selectSession(S);
+    await hub.newSession(CWD);
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([]);
+  });
 });
 
 describe('refresh capture limits', () => {

@@ -39,7 +39,7 @@ export class ViewManager {
   // The view stays hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
   private loading = false;
 
-  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number }) {
+  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number; beforeLoad: () => void }) {
     const ses = session.fromPartition(PARTITION);
     // Chat iframes (https://<hash>.vscode-cdn.net) are answered from the server's own files (R6): the CDN's copy does not fit
     // VSCodium. Partition-wide, so every other https request goes on to the network. No webRequest rule may cancel vscode-cdn
@@ -144,7 +144,10 @@ export class ViewManager {
     wc.on('before-input-event', (e, input) => { if (isBlockedKey(input)) e.preventDefault(); });
 
     this.seed()
-      .then(() => wc.loadURL(viewUrl(this.o.origin, this.o.token)))
+      .then(() => {
+        this.o.beforeLoad(); // the seed view is gone: from now on the editor's bridge may connect
+        return wc.loadURL(viewUrl(this.o.origin, this.o.token));
+      })
       .catch((err) => { if (!wc.isDestroyed()) console.warn('view load failed:', redact(String(err))); });
   }
 

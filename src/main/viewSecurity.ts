@@ -17,13 +17,16 @@ export function classifyNavigation(url: string, origin: string): NavAction {
   if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return { action: 'deny' };
   if (u.origin !== origin) return { action: 'external' };
   if (FORBIDDEN_PARAMS.some((p) => u.searchParams.has(p))) return { action: 'deny' };
-  if (u.searchParams.has('ew') && u.searchParams.get('ew') !== 'true') return { action: 'deny' };
+  // The workbench's own page must be the empty window; other same-origin paths (assets) may omit `ew`.
+  const ew = u.searchParams.get('ew');
+  if (ew === null ? u.pathname === '/' : ew !== 'true') return { action: 'deny' };
   return { action: 'allow' };
 }
 
 /** Ctrl+W / Ctrl+F4 would close the editor holding the chat; the hub list is the only way to switch chats. */
-export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; key: string }): boolean {
-  return input.type === 'keyDown' && input.control && (input.key.toLowerCase() === 'w' || input.key === 'F4');
+// `code` is the physical key, so other keyboard layouts are covered; AltGr is Ctrl+Alt on Windows (Czech AltGr+W types '|'), so `alt` lets it through.
+export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; code: string }): boolean {
+  return input.type === 'keyDown' && input.control && !input.alt && (input.code === 'KeyW' || input.code === 'F4');
 }
 
 /** `https://<single-label>.vscode-cdn.net`, default port, no credentials. */

@@ -9,6 +9,7 @@ const clients: WebSocket[] = [];
 
 beforeEach(async () => {
   server = new HelperServer();
+  server.arm();
   ({ port, token } = await server.start());
 });
 afterEach(async () => {
@@ -25,7 +26,7 @@ const nextMsg = (ws: WebSocket) => new Promise<any>((res) => ws.once('message', 
 const closed = (ws: WebSocket) => new Promise<void>((res) => { if (ws.readyState === WebSocket.CLOSED) res(); else ws.once('close', () => res()); });
 
 /** Full helper-side handshake; returns the connected client. */
-async function connect(folder = 'c:\\Repos\\x', windowId = 'w1', useToken = token) {
+async function connect(windowId = 'w1', useToken = token) {
   const ws = await open();
   const hn = randomBytes(16).toString('hex');
   const reply = nextMsg(ws);
@@ -63,17 +64,59 @@ describe('HelperServer', () => {
     expect(server.get()).toBe(c2);
   });
 
-  it('the older connection takes over again when the newest closes; none left, none returned', async () => {
+  it('refuses a hello before arm(), then accepts the first one after it as not replaced', async () => {
+    await server.stop();
+    server = new HelperServer();
+    ({ port, token } = await server.start());
+    let hello = false;
+    server.on('hello', () => { hello = true; });
+    await closed(await connect('seed'));
+    expect(hello).toBe(false);
+    expect(server.get()).toBeUndefined();
+    server.arm();
+    const replaced = onceHelloReplaced();
+    await connect('real');
+    expect(await replaced).toBe(false);
+    expect(server.get()).toMatchObject({ windowId: 'real' });
+  });
+
+  it('a hello after the previous socket already closed is still a replacement', async () => {
     const h1 = onceHello();
-    await connect('w1');
-    const c1 = await h1;
+    const ws1 = await connect('w1');
+    await h1;
+    ws1.close();
+    await closed(ws1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.get()).toBeUndefined();
+    const replaced = onceHelloReplaced();
+    await connect('w2');
+    expect(await replaced).toBe(true);
+  });
+
+  it('an older connection never takes over when the newest closes', async () => {
+    const h1 = onceHello();
+    const ws1 = await connect('w1');
+    await h1;
     const h2 = onceHello();
     const ws2 = await connect('w2');
     await h2;
     ws2.close();
     await closed(ws2);
     await new Promise((r) => setTimeout(r, 50));
-    expect(server.get()).toBe(c1);
+    expect(server.get()).toBeUndefined();
+    expect(ws1.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('calls in flight on a replaced connection reject, and so do later ones', async () => {
+    const h1 = onceHello();
+    await connect('w1');
+    const c1 = await h1;
+    const inflight = c1.call('listTabs', undefined, 5000);
+    const h2 = onceHello();
+    await connect('w2');
+    await h2;
+    await expect(inflight).rejects.toThrow(/replaced/);
+    await expect(c1.call('listTabs')).rejects.toThrow(/replaced/);
   });
 
   it('call() sends a cmd and resolves with the result value; ids are unique', async () => {
@@ -123,7 +166,7 @@ describe('HelperServer', () => {
   it('closes on wrong token, with no hello event', async () => {
     let hello = false;
     server.on('hello', () => { hello = true; });
-    const ws = await connect('c:\\x', 'w', 'wrong-token');
+    const ws = await connect('w', 'wrong-token');
     await closed(ws);
     expect(hello).toBe(false);
   });

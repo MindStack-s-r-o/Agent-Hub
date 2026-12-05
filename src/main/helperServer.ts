@@ -21,7 +21,10 @@ const validTabs = (t: unknown): t is TabInfo[] =>
 
 export class HelperServer extends EventEmitter {
   private wss?: WebSocketServer;
-  private conns: HelperConn[] = []; // in hello order; newest last
+  private current?: HelperConn; // the newest connection: older ones are never used again
+  private abandonCurrent?: () => void;
+  private armed = false;
+  private accepted = false; // a hello was accepted earlier in this run
 
   constructor() {
     super();
@@ -55,9 +58,15 @@ export class HelperServer extends EventEmitter {
     }
   }
 
-  /** The newest connection: one editor window serves every chat. */
+  /**
+   * Hellos are refused until the real editor view starts loading: the hidden seed view's extension host
+   * (or a lingering one) must never become the connection the hub drives.
+   */
+  arm(): void { this.armed = true; }
+
+  /** The newest connection: one editor window serves every chat. When it closes there is none (an older one never takes over). */
   get(): HelperConn | undefined {
-    return this.conns.at(-1);
+    return this.current;
   }
 
   waitFor(timeoutMs: number): Promise<HelperConn | null> {
@@ -76,6 +85,12 @@ export class HelperServer extends EventEmitter {
     let helperNonce: string | undefined;
     let hubNonce: string | undefined;
     let conn: HelperConn | undefined;
+    let superseded = false;
+    const abandon = () => {
+      superseded = true;
+      for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper connection replaced')); }
+      pending.clear();
+    };
     const send = (m: HubToHelper) => ws.send(JSON.stringify(m));
     const kill = () => ws.terminate();
     const helloTimer = setTimeout(kill, HELLO_TIMEOUT_MS);
@@ -83,7 +98,7 @@ export class HelperServer extends EventEmitter {
     ws.on('error', kill);
     ws.on('close', () => {
       clearTimeout(helloTimer);
-      this.conns = this.conns.filter((c) => c !== conn);
+      if (conn && this.current === conn) { this.current = undefined; this.abandonCurrent = undefined; }
       for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper socket closed')); }
       pending.clear();
     });
@@ -102,12 +117,13 @@ export class HelperServer extends EventEmitter {
           hubNonce = randomBytes(16).toString('hex');
           return send({ type: 'challengeReply', mac: replyMac(token, m.nonce), nonce: hubNonce });
         }
-        if (m.type === 'hello' && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.windowId)) {
+        if (m.type === 'hello' && this.armed && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.windowId)) {
           clearTimeout(helloTimer);
           const self: HelperConn = {
             windowId: m.windowId,
             call: (cmd, args, timeoutMs = 15000) => new Promise((resolve, reject) => {
               if (ws.readyState !== ws.OPEN) return reject(new Error('helper socket closed'));
+              if (superseded) return reject(new Error('helper connection replaced'));
               const id = nextId++;
               const timer = setTimeout(() => { pending.delete(id); reject(new Error(`helper call ${cmd} timeout`)); }, timeoutMs);
               pending.set(id, { resolve, reject, timer });
@@ -116,8 +132,11 @@ export class HelperServer extends EventEmitter {
             close: () => ws.close(),
           };
           conn = self;
-          const replaced = this.conns.length > 0; // a restarted extension host (or a second window) says hello again
-          this.conns.push(self);
+          const replaced = this.accepted; // later hellos: the extension host restarted (the old socket may be long closed)
+          this.accepted = true;
+          this.abandonCurrent?.(); // calls still waiting on the older connection fail instead of hanging
+          this.current = self;
+          this.abandonCurrent = abandon;
           return void this.emit('hello', self, replaced);
         }
         return kill();

@@ -24,6 +24,8 @@ const PENDING_TTL_MS = 10 * 60_000;
 // The registry normally binds a new chat; the jsonl scan is only a late fallback, rate limited.
 const SCAN_GRACE_MS = 30_000;
 const SCAN_EVERY_MS = 30_000;
+// Opening a chat and starting one both drive the one editor window: they queue in click order.
+const EMBEDDED = 'embedded';
 
 export class Hub extends EventEmitter {
   private pending: PendingChat[] = [];
@@ -33,7 +35,8 @@ export class Hub extends EventEmitter {
   private refreshAgain = false;
   private lastScan = -Infinity;
   private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
-  private showing: string | undefined; // the chat last selected: what the single editor window should be showing
+  // What the single editor window shows: the chat last opened successfully (a new chat is pending until the registry gives it an id).
+  private showing: { sessionId?: string; pendingId?: string } = {};
 
   constructor(private d: HubDeps) { super(); }
 
@@ -59,19 +62,19 @@ export class Hub extends EventEmitter {
 
   async selectSession(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
-    this.showing = sessionId;
-    return this.serial(this.folderLock(s.cwd), async () => {
+    return this.serial(EMBEDDED, async () => {
       const hubPids = await this.d.hubPids();
       const there = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
       if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('This chat is open in VS Code. Close it there, then select it again.'); return; }
       if (there.length) this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
       await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
+      this.showing = { sessionId };
     });
   }
 
   newSession(folder: string): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
-    return this.serial(this.folderLock(folder), async () => {
+    return this.serial(EMBEDDED, async () => {
       const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
       this.pending.push(p);
       this.emit('changed');
@@ -82,13 +85,15 @@ export class Hub extends EventEmitter {
         this.emit('changed');
         throw e;
       }
+      this.showing = { pendingId: p.pendingId };
       return p.pendingId;
     });
   }
 
   /** The editor window restarted its helper: put the chat the user was looking at back. */
   async reopenShowing(): Promise<void> {
-    if (this.showing && this.d.state.state.sessions.some((s) => s.sessionId === this.showing)) await this.selectSession(this.showing);
+    const id = this.showing.sessionId;
+    if (id && this.d.state.state.sessions.some((s) => s.sessionId === id)) await this.selectSession(id);
   }
 
   /** A chat panel opened without the hub asking for it (it has no project folder). */
@@ -153,7 +158,7 @@ export class Hub extends EventEmitter {
     for (const m of matches) {
       this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created' });
       known.add(m.sessionId);
-      if (m.pendingId) bound.add(m.pendingId);
+      if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
     }
     const unbound = this.pending.filter((p) => !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
     if (unbound.length && now - this.lastScan >= SCAN_EVERY_MS) {
@@ -168,11 +173,16 @@ export class Hub extends EventEmitter {
         this.d.state.addSession({ sessionId: id, cwd, origin: 'created' });
         known.add(id);
         bound.add(p.pendingId);
+        this.promote(p.pendingId, id);
       }
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
     this.warnDualOpen(running, hubPids);
     await this.commit();
+  }
+
+  private promote(pendingId: string, sessionId: string): void {
+    if (this.showing.pendingId === pendingId) this.showing = { sessionId };
   }
 
   private warnDualOpen(running: RunningSession[], hubPids: Set<number>): void {
@@ -220,7 +230,7 @@ export class Hub extends EventEmitter {
     this.emit('changed');
   }
 
-  // Flows sharing a key never overlap: one folder's double click. The helper queues what reaches the one window.
+  // Flows sharing a key never overlap: the one editor window (EMBEDDED, last click wins) or one folder's archive/detach.
   private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const run = (this.chains.get(key) ?? Promise.resolve()).then(fn);
     const tail = run.catch(() => undefined);

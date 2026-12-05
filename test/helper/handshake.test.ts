@@ -12,6 +12,7 @@ const stoppers: Array<() => void> = [];
 
 beforeEach(() => {
   server = new HelperServer();
+  server.arm();
 });
 afterEach(async () => {
   for (const s of stoppers.splice(0)) s();
@@ -40,12 +41,12 @@ describe('createHelperClient', () => {
     const conn = await hello;
     expect(conn.windowId).toBe('w1');
 
-    await expect(conn.call('open', { sessionId: UUID })).resolves.toBe('opened');
-    expect(h.open).toHaveBeenCalledWith({ sessionId: UUID });
+    await expect(conn.call('open', { sessionId: UUID })).rejects.toThrow(/folder is required/);
+    expect(h.open).not.toHaveBeenCalled();
     await expect(conn.call('open', { sessionId: 'bad' })).rejects.toThrow();
     await expect(conn.call('open', { sessionId: UUID, folder: '-x' })).rejects.toThrow(/Folder/);
     await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBe('opened');
-    expect(h.open).toHaveBeenCalledTimes(2);
+    expect(h.open).toHaveBeenCalledTimes(1);
     await expect(conn.call('listTabs')).resolves.toEqual([{ label: 'Claude', active: true, column: 1 }]);
     await expect(conn.call('nope' as never)).rejects.toThrow(/unknown/i);
     await expect(conn.call('new')).rejects.toThrow(/folder/i);
@@ -92,7 +93,7 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h, { onHello: () => new Promise<void>((res) => setTimeout(() => { events.push('setup done'); res(); }, 300)) });
     const conn = await hello;
-    await conn.call('open', { sessionId: UUID });
+    await conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
     expect(events).toEqual(['setup done', 'open']);
   });
 
@@ -115,8 +116,8 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     const conn = await hello;
-    const p1 = conn.call('open', { sessionId: UUID });
-    const p2 = conn.call('open', { sessionId: UUID });
+    const p1 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
+    const p2 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
     await vi.waitFor(() => expect(events).toEqual(['start1']));
     await new Promise((r) => setTimeout(r, 150));
     expect(events).toEqual(['start1']);
@@ -135,8 +136,8 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     const conn = await hello;
-    await expect(conn.call('open', { sessionId: UUID }, 100)).rejects.toThrow(/timeout/);
-    const p2 = conn.call('open', { sessionId: UUID });
+    await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() }, 100)).rejects.toThrow(/timeout/);
+    const p2 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
     await new Promise((r) => setTimeout(r, 150));
     expect(events).toEqual(['start1']);
     release1();

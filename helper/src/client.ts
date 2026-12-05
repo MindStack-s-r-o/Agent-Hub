@@ -86,10 +86,11 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
     try {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
       if (m.cmd === 'open' && !isUuid(m.args?.sessionId)) return { ok: false, error: 'open: sessionId must be a UUID' };
-      const folder = m.args?.folder;
-      if (m.cmd === 'new' && folder === undefined) return { ok: false, error: 'new: folder is required' };
-      if (folder !== undefined && (m.cmd === 'open' || m.cmd === 'new')
-        && !isDriveDir(folder)) return { ok: false, error: `Folder not found: ${String(folder)}` };
+      if (m.cmd === 'open' || m.cmd === 'new') {
+        const folder = m.args?.folder;
+        if (folder === undefined) return { ok: false, error: `${m.cmd}: folder is required` };
+        if (!isDriveDir(folder)) return { ok: false, error: `Folder not found: ${String(folder)}` };
+      }
       return { ok: true, value: await o.handlers[m.cmd](m.args) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

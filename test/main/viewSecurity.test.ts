@@ -14,6 +14,10 @@ describe('classifyNavigation', () => {
     expect(classifyNavigation('http://127.0.0.1:8123/?tkn=x&ew=true', O)).toEqual({ action: 'allow' });
     expect(classifyNavigation(O + '/stable/out/vs/x.js', O)).toEqual({ action: 'allow' });
   });
+  it('denies the workbench page without ew=true; assets may omit it', () => {
+    for (const u of [O + '/', O + '/?tkn=x', O + '/?folder=']) expect(classifyNavigation(u, O), u).toEqual({ action: 'deny' });
+    expect(classifyNavigation(O + '/stable-abc/static/x.js', O)).toEqual({ action: 'allow' });
+  });
   it('sends other http(s) to the browser, including a different port or lookalike host', () => {
     for (const u of ['https://docs.anthropic.com/x', 'http://127.0.0.1:9999/', 'http://127.0.0.1.evil.com:8123/', 'https://127.0.0.1:8123/'])
       expect(classifyNavigation(u, O)).toEqual({ action: 'external' });
@@ -33,17 +37,18 @@ describe('classifyNavigation', () => {
 });
 
 describe('isBlockedKey', () => {
-  const key = (k: string, o: Partial<{ type: string; control: boolean; alt: boolean; shift: boolean }> = {}) =>
-    ({ type: 'keyDown', control: true, alt: false, shift: false, key: k, ...o });
-  it('blocks Ctrl+W and Ctrl+F4 on keyDown', () => {
-    expect(isBlockedKey(key('w'))).toBe(true);
-    expect(isBlockedKey(key('W'))).toBe(true);
+  const key = (code: string, o: Partial<{ type: string; control: boolean; alt: boolean; shift: boolean }> = {}) =>
+    ({ type: 'keyDown', control: true, alt: false, shift: false, code, ...o });
+  it('blocks Ctrl+W and Ctrl+F4 on keyDown, by physical key (any layout, Shift or not)', () => {
+    expect(isBlockedKey(key('KeyW'))).toBe(true);
+    expect(isBlockedKey(key('KeyW', { shift: true }))).toBe(true);
     expect(isBlockedKey(key('F4'))).toBe(true);
   });
-  it('lets other keys and every keyUp through', () => {
-    expect(isBlockedKey(key('c'))).toBe(false);
-    expect(isBlockedKey(key('w', { control: false }))).toBe(false);
-    expect(isBlockedKey(key('w', { type: 'keyUp' }))).toBe(false);
+  it('lets other keys, AltGr (Ctrl+Alt) and every keyUp through', () => {
+    expect(isBlockedKey(key('KeyC'))).toBe(false);
+    expect(isBlockedKey(key('KeyW', { control: false }))).toBe(false);
+    expect(isBlockedKey(key('KeyW', { alt: true }))).toBe(false);
+    expect(isBlockedKey(key('KeyW', { type: 'keyUp' }))).toBe(false);
     expect(isBlockedKey(key('F4', { type: 'keyUp' }))).toBe(false);
   });
 });
