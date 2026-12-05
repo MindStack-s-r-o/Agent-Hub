@@ -18,3 +18,15 @@ export function matches(query: string, ...fields: (string | null | undefined)[])
   const hay = fields.join('\n').toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
+
+/** Highlight movement in a menu: `ok[i]` is true for rows that can be selected. Wraps; returns `cur` if nothing is selectable. */
+export function nextSelectable(ok: boolean[], cur: number, move: 'next' | 'prev' | 'first' | 'last'): number {
+  const n = ok.length;
+  const from = move === 'first' ? -1 : move === 'last' ? n : cur;
+  const d = move === 'prev' || move === 'last' ? -1 : 1;
+  for (let k = 1; k <= n; k++) {
+    const i = (((from + d * k) % n) + n) % n;
+    if (ok[i]) return i;
+  }
+  return cur;
+}

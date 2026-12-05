@@ -60,9 +60,10 @@ button:disabled { opacity: .5; cursor: default; }
 .grpl { border-top: 1px solid var(--vscode-menu-separatorBackground); margin-top: 4px; padding-top: 4px; }
 
 /* ---------- message ---------- */
-/* Bottom-right of the view. Alone, the view is just this box and main places it; with a menu or picker the view is
+/* Bottom-right of the view. Always 440 px wide (main clamps the view to the window), so the box measures the same whatever
+   size the view has. Alone, the view is just this box and main places it; with a menu or picker the view is
    the whole window, so keep a margin from the corner. */
-#msg { position: fixed; right: 0; bottom: 0; width: 440px; max-width: 100vw; padding: 10px 12px;
+#msg { position: fixed; right: 0; bottom: 0; width: 440px; padding: 10px 12px;
   background: var(--vscode-notifications-background); color: var(--vscode-notifications-foreground); border: 1px solid var(--vscode-notifications-border);
   border-radius: 6px; box-shadow: 0 4px 14px var(--vscode-widget-shadow); }
 body.full #msg { right: 16px; bottom: 16px; max-width: calc(100vw - 32px); }

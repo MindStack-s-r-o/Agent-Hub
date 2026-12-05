@@ -1,5 +1,5 @@
 import { relTime } from '../shared/listModel.js';
-import { clampToWindow, matches, type OverlayContent } from '../shared/overlay.js';
+import { clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView, SessionMeta } from '../shared/types.js';
 import type { OverlayApi } from '../preload/overlay.js';
 
@@ -73,15 +73,12 @@ function showMenu(c: Extract<OverlayContent, { kind: 'menu' }>): void {
   menu.style.left = `${at.x}px`;
   menu.style.top = `${at.y}px`;
   menu.focus();
-  const step = (d: 1 | -1) => {
-    let i = cur;
-    for (let n = 0; n < rows.length; n++) { i = (i + d + rows.length) % rows.length; if (rows[i]) return mark(i); }
-  };
+  const go = (m: Parameters<typeof nextSelectable>[2]) => mark(nextSelectable(rows.map(Boolean), cur, m));
   onKey = (e) => {
-    if (e.key === 'ArrowDown') step(1);
-    else if (e.key === 'ArrowUp') step(-1);
-    else if (e.key === 'Home') { cur = -1; step(1); }
-    else if (e.key === 'End') { cur = 0; step(-1); }
+    if (e.key === 'ArrowDown') go('next');
+    else if (e.key === 'ArrowUp') go('prev');
+    else if (e.key === 'Home') go('first');
+    else if (e.key === 'End') go('last');
     else if (e.key === 'Enter' && cur >= 0) overlay.pick(c.menuId, cur);
     else return;
     e.preventDefault();
@@ -181,7 +178,9 @@ function showPickerAttach(): void {
   let metas: SessionMeta[] = [];
   const toggle = (id: string) => {
     if (!chosen.delete(id)) chosen.add(id);
-    boxes.get(id)!.checked = chosen.has(id);
+    const cb = boxes.get(id)!;
+    cb.checked = chosen.has(id);
+    cb.closest('.it')!.setAttribute('aria-selected', String(cb.checked));
     count.textContent = `${chosen.size} selected`;
     go.disabled = chosen.size === 0;
   };
