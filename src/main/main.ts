@@ -98,6 +98,7 @@ function registerIpc(): void {
     const act = (fn: () => Promise<unknown>) => () => { fn().catch((err) => status(errText(err))); };
     Menu.buildFromTemplate([
       { label: s.archived ? 'Unarchive' : 'Archive', click: act(() => h.setArchived(id, !s.archived)) },
+      { label: 'Close', click: act(() => h.close(id)) }, // stops a running chat; it stays in the list
       { label: 'Detach', click: act(() => h.detach(id)) },
       ...(vsCode ? [{ label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) }] : []),
       { type: 'separator' },

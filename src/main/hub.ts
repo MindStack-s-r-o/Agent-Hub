@@ -120,7 +120,25 @@ export class Hub extends EventEmitter {
     });
   }
 
+  /**
+   * Stops a chat that runs in the hub editor by closing its panel (the chat stays in the list and can be opened again).
+   * 'none': it was not running here; 'cancelled': it was busy and the user said no.
+   */
+  async close(sessionId: string): Promise<'closed' | 'none' | 'cancelled'> {
+    const s = this.session(sessionId);
+    return this.serial(EMBEDDED, async () => {
+      const hubPids = await this.d.hubPids();
+      const mine = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
+      if (!mine.length) return 'none';
+      if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm('This chat is still working. Closing it stops it.', ['Close', 'Cancel']) !== 0) return 'cancelled';
+      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
+      if (this.showing.sessionId === sessionId) this.showing = {};
+      return 'closed';
+    });
+  }
+
   async detach(sessionId: string): Promise<void> {
+    if (await this.close(sessionId) === 'cancelled') return; // a chat running here would otherwise stay alive, out of sight
     return this.serial(this.folderLock(this.session(sessionId).cwd), async () => {
       this.session(sessionId);
       this.detached.add(sessionId);
@@ -198,9 +216,9 @@ export class Hub extends EventEmitter {
   }
 
   async busySessions(): Promise<string[]> {
-    const mine = new Set(this.d.state.state.sessions.map((s) => s.sessionId));
+    // Every busy chat in the hub editor, listed or not: a detached or not yet adopted chat dies on Quit just the same.
     const hubPids = await this.d.hubPids();
-    const busy = (r: RunningSession) => r.status === 'busy' && hubPids.has(r.pid) && mine.has(r.sessionId);
+    const busy = (r: RunningSession) => r.status === 'busy' && hubPids.has(r.pid);
     return [...new Set((await this.d.index.running()).filter(busy).map((r) => r.sessionId))];
   }
 

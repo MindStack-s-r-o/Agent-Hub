@@ -248,6 +248,89 @@ describe('attach, archive, detach, list, busy', () => {
     expect((await hub.list())[0].busy).toBe(true);
     expect(await hub.busySessions()).toEqual([S]);
   });
+
+  it('counts a busy hub chat that is no longer listed (detached), so Quit still asks', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    state.remove(S);
+    expect(await hub.busySessions()).toEqual([S]);
+  });
+});
+
+describe('close', () => {
+  it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
+    registry = [run(10, S, CWD)];
+    expect(await hub.close(S)).toBe('closed');
+    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['closeActive', undefined]]);
+    expect(d.revealed).toBe(1);
+  });
+
+  it('does nothing for a chat that does not run in the hub', async () => {
+    expect(await hub.close(S)).toBe('none');
+    registry = [run(99, S, CWD)];
+    expect(await hub.close(S)).toBe('none');
+    expect(embedded!.calls).toEqual([]);
+    await expect(hub.close(S2)).rejects.toThrow('Unknown session');
+  });
+
+  it('asks before closing a busy chat, and Cancel leaves it open', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    expect(await hub.close(S)).toBe('cancelled');
+    expect(confirm).toHaveBeenCalledWith('This chat is still working. Closing it stops it.', ['Close', 'Cancel']);
+    expect(embedded!.calls).toEqual([]);
+    confirm.mockResolvedValueOnce(0);
+    expect(await hub.close(S)).toBe('closed');
+    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+  });
+
+  it('does not ask for an idle chat', async () => {
+    registry = [run(10, S, CWD)];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    await hub.close(S);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('forgets the showing chat so a reload does not reopen it, but keeps another one', async () => {
+    registry = [run(10, S, CWD), run(10, S2, CWD)];
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    await hub.selectSession(S);
+    await hub.close(S);
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([]);
+    await hub.selectSession(S2);
+    await hub.close(S);
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([['open', { sessionId: S2, folder: CWD }]]);
+  });
+
+  it('queues behind other editor commands', async () => {
+    registry = [run(10, S, CWD)];
+    embedded!.call.mockImplementation(async (c: string, a?: unknown) => { await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]); });
+    await Promise.all([hub.newSession('E:/Third'), hub.close(S)]);
+    expect(embedded!.calls.map((c) => c[0])).toEqual(['new', 'open', 'closeActive']);
+  });
+
+  it('detach closes a chat running in the hub first; Cancel aborts the detach', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    d.ui.confirm = async () => 1;
+    await hub.detach(S);
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect(embedded!.calls).toEqual([]);
+    d.ui.confirm = async () => 0;
+    await hub.detach(S);
+    expect(state.state.sessions).toEqual([]);
+    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+  });
+
+  it('detach of a chat that is not running only detaches', async () => {
+    await hub.detach(S);
+    expect(state.state.sessions).toEqual([]);
+    expect(embedded!.calls).toEqual([]);
+  });
 });
 
 it('opening and starting chats run in click order across folders', async () => {

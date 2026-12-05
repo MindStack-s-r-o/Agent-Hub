@@ -2,7 +2,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { TabInfo } from './types.js';
 
-export type Command = 'open' | 'new' | 'closeAllClaude' | 'listTabs';
+export type Command = 'open' | 'new' | 'closeAllClaude' | 'closeActive' | 'listTabs';
 export interface CmdArgs { sessionId?: string; folder?: string }
 export type HelperToHub =
   | { type: 'challenge'; nonce: string }

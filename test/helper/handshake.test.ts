@@ -24,6 +24,7 @@ const handlers = () => ({
   open: vi.fn(async () => 'opened'),
   new: vi.fn(async () => 'new'),
   closeAllClaude: vi.fn(async () => 0),
+  closeActive: vi.fn(async () => 1),
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
 });
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
@@ -48,6 +49,8 @@ describe('createHelperClient', () => {
     await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBe('opened');
     expect(h.open).toHaveBeenCalledTimes(1);
     await expect(conn.call('listTabs')).resolves.toEqual([{ label: 'Claude', active: true, column: 1 }]);
+    await expect(conn.call('closeActive')).resolves.toBe(1);
+    expect(h.closeActive).toHaveBeenCalledTimes(1);
     await expect(conn.call('nope' as never)).rejects.toThrow(/unknown/i);
     await expect(conn.call('new')).rejects.toThrow(/folder/i);
     h.new.mockRejectedValueOnce(new Error('boom'));

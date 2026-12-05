@@ -43,6 +43,13 @@ export function activate(context: vscode.ExtensionContext): void {
     return tabs.length;
   };
 
+  // The hub opens a chat to reveal it, then closes it: the active Claude tab is that chat.
+  const closeActive = async () => {
+    const tabs = claudeTabs().filter((t) => t.isActive);
+    await vscode.window.tabGroups.close(tabs);
+    return tabs.length;
+  };
+
   // Hook the patched Claude extension calls (via globalThis) for each panel it creates, to learn the chat's folder.
   const hook = createFolderHook({
     noFolder,
@@ -68,6 +75,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await hook.openNew(args.folder, () => openClaude(undefined));
       },
       closeAllClaude,
+      closeActive,
       listTabs: async () => tabInfos(),
     },
     onHello: () => {
