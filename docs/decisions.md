@@ -2,8 +2,9 @@
 
 Decisions made while designing and building Agent Hub (December 2026), with the reason and the cost of
 each. "User" decisions were made by the owner; "build" decisions were made during implementation and can
-be revisited. Evidence comes from throwaway spikes (VS Code 1.149.0, Claude extension 2.1.336) and code
-reviews.
+be revisited. Evidence comes from throwaway spikes (VS Code 1.149.0, Claude extension 2.1.336; for the
+embedded editor rework VSCodium 1.143.17232, extension 2.1.337) and code reviews. D6, D8 and D9 were
+replaced by D21, D22 and D25 on 2026-12-05 and D17 was rewritten; the old text stays where it was, marked.
 
 ## Product
 
@@ -29,11 +30,12 @@ in to. No org badges, filters or warnings (the original handoff suggested a badg
 
 ### D5. Chats keep running when you switch — build
 Like tabs in VS Code. The list shows a busy dot from Claude's live registry. Cost: memory (≈250 MB per
-running chat plus ≈280 MB per open workspace view).
+running chat; the editor is one window since D21, it was ≈280 MB per open workspace as well).
 
 ## Architecture
 
 ### D6. Electron + your own VS Code as `code serve-web` (approach A) — user, after spikes
+**Replaced by D21 (2026-12-05): one window, VSCodium bundle; your VS Code is no longer needed.**
 The hub embeds your installed VS Code's web UI in an Electron view per workspace.
 **Spike evidence:** the extension installs and runs in serve-web, uses the CLI login, chats work and are
 saved normally; opening a chat by ID works.
@@ -41,7 +43,7 @@ saved normally; opening a chat by ID works.
 moving and minimising are fragile; kept as fallback); a VS Code fork; the hub as a VS Code extension; the
 Claude Desktop app (filters by org, no VS Code option); third-party GUIs.
 **Consequence:** you must have VS Code installed; the hub's embedded VS Code has its own settings and
-extensions, separate from your normal one. A move to VSCodium is planned (D20).
+extensions, separate from your normal one. (The VSCodium move planned here is D20, done as D21.)
 
 ### D7. Patch the hub's copy of the Claude extension — user
 In serve-web the extension sees a "remote" window (`vscode.env.remoteName = 127.0.0.1:<port>`) and turns
@@ -50,9 +52,10 @@ symptom as the Agents window). The microphone itself works from the server's Nod
 regex replacements restore both (measured: streaming 0 → 119 → 199 → 250 lines vs everything at once).
 **Rules:** only the hub's copy is patched, never your normal VS Code; the original is kept as
 `extension.js.orig`. **Rejected:** Win+H only (Windows' own dictation, different engine); switching to
-approach B.
+approach B. Since D22 the patches are applied at build time, not at run time.
 
 ### D8. Keep the last patchable extension version — user
+**Replaced by D22 (2026-12-05): a pinned build; a patch that doesn't fit fails the build.**
 On start the hub installs the newest version into a temporary folder and test-patches it; it switches only
 if the patch fits, otherwise it keeps the current version and shows "available but can't be patched yet".
 VS Code's own extension auto-update is turned off in the embedded copy so it can't replace the patched one.
@@ -60,6 +63,7 @@ Exception: on the very first install there is no older version to keep, so an un
 installed anyway and the panel warns that dictation and streaming are off in the hub.
 
 ### D9. "Open in VS Code" through our helper extension in both VS Codes — user
+**Replaced by D25 (2026-12-05): "Open in VS Code" only opens the folder; no extension of ours in your VS Code.**
 The hub closes the chat in the embedded window, runs `code <folder>`, waits for that window's helper and
 asks it to open the chat. **Spike evidence:** the `vscode://anthropic.claude-code/open?session=…` link
 goes to the last-focused VS Code window and Windows blocks focus stealing, so it's unreliable — kept only
@@ -72,7 +76,7 @@ tail of each session file; the live registry `~\.claude\sessions\<pid>.json`).
 
 ### D11. Identify new chats via Claude's live registry — build
 `claude-vscode.editor.open` returns no session ID. The hub binds a new chat by matching registry entries
-whose process is inside the hub's own serve-web process tree and whose folder matches. This also keeps
+whose process is inside the hub's own editor-server process tree and whose folder matches. This also keeps
 chats started in your normal VS Code out of the hub's list. A session-file scan is a throttled fallback.
 
 ### D12. Fixed serve-web port — build
@@ -81,9 +85,10 @@ per-origin, so a new port each start would reset both. The port is picked once a
 
 ## Security
 
-### D13. serve-web on loopback with a token — build
-serve-web gives code execution as you to anyone who reaches it: 127.0.0.1 only, a fresh 32-byte token
-each start, never logged. (Workspace trust was kept on here; reversed by D19.)
+### D13. The editor server on loopback with a token — build
+The editor server (serve-web, now the vendored VSCodium server, D21) gives code execution as you to
+anyone who reaches it: 127.0.0.1 only, a fresh 32-byte token each start, passed as a token file, never
+logged (`tkn=` is redacted). (Workspace trust was kept on here; reversed by D19.)
 
 ### D14. Child processes: no shell, clean environment — build
 Every process is spawned without a shell (folder names with `&`, `%`, `^` can't inject commands) and with
@@ -96,6 +101,8 @@ WebSocket on 127.0.0.1; upgrades carrying an `Origin` header are rejected (block
 browser); both sides prove they hold the token with HMACs over fresh nonces, **domain-separated** so the
 hub's reply can't be reflected back as a hello (a reflection attack found in review and fixed); the helper
 uses the `ws` library, which sends no Origin header. Session IDs are validated as UUIDs on both sides.
+Since D27 the domain strings are `agent-hub/v2/…`, so a bridge left in your normal VS Code by an earlier
+run fails the handshake.
 
 ### D16. View navigation and permissions — build
 Views load only the server origin; chat iframes only from `https://<label>.vscode-cdn.net`, and the hub
@@ -110,16 +117,22 @@ embedded user settings never overwrites settings it can't parse (JSONC with comm
 
 ## Never open in two places
 
-### D17. Handover rules — build (rulings R7, R8)
-Two Claude processes appending to one session file is the failure to avoid.
-- Selecting a chat that is open in VS Code (`openIn = vscode`, or the registry shows it in a non-hub
-  process started by the extension) asks to move it; the hub closes it there first and stops if it can't.
+### D17. Handover rules — build (rulings R7, R8); the VS Code part replaced 2026-12-05
+Two Claude processes appending to one session file is the failure to avoid. The hub can no longer close a
+chat in your VS Code (D25), so it refuses instead:
+- Selecting a chat the live registry shows in your VS Code (`entrypoint: claude-vscode`, process outside
+  the hub's server tree) does **not** open it: "This chat is open in VS Code. Close it there, then select
+  it again."
 - A chat running in a terminal gets a warning instead (it can't be closed remotely).
-- A stale "open in VS Code" flag (nothing running, no VS Code window connected) is ignored, otherwise the
-  chat would be unselectable after VS Code closes.
-- Closing a specific chat is "open it (focuses its tab), then close the active tab", and a close that
-  didn't happen is an error.
-- All flows that drive the same window are serialized.
+- Registry entries whose process is gone are ignored, otherwise a stale entry would make the chat
+  unselectable for good.
+- The opposite order (open in the hub first, then in VS Code) is only noticed afterwards: one notification,
+  "This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting
+  edits.", repeated only after the chat has stopped being open in both.
+- Accepted risk: "Open in VS Code" closes nothing, so resuming the same chat there while the hub still
+  shows it gives two writers; the hub only warns.
+- Opening a chat and starting a new one both drive the one editor window, so they queue in click order;
+  archive and detach queue per folder.
 
 ## After hands-on testing
 
@@ -129,7 +142,8 @@ Mode, which disables extensions without untrusted-workspace support (Claude has 
 the status bar that shows it. The only symptom was "command 'claude-vscode.editor.open' not found".
 VS Code has no setting to pre-trust folders, and an extension can't grant trust, so the choice was a
 trust click per folder or trust off. Trust is off (`security.workspace.trust.enabled: false`, user
-setting, re-applied each start). Accepted cost: a folder's `.vscode` settings/tasks can run programs when
+setting written through the seed view, D27, re-applied each start; the VSCodium server is started with no
+trust flag). Accepted cost: a folder's `.vscode` settings/tasks can run programs when
 the hub opens it. Why that's acceptable: the hub only opens folders you picked (your recent Claude
 workspaces or Browse), Claude runs commands as you in them anyway, and Claude's own trust prompt stays.
 `task.allowAutomaticTasks: "off"` closes the most direct path (a repo's `runOn: folderOpen` tasks).
@@ -152,16 +166,86 @@ connection logic separate from the VS Code API for testing; R5 serve-web is stop
 kill (a graceful kill can't stop the windowless process); R6 domain-separated handshake MACs; R7/R8
 handover rules above. Full log: `.superpowers/sdd/2026-12-04-agent-hub/progress.md` (local, not committed).
 
-## Planned
+## Embedded editor rework (2026-12-05)
 
-### D20. Move the embedded editor to VSCodium — user (planned, not started)
-We aim to replace your installed VS Code (D6) with VSCodium's web server build (`reh-web`), pinned to a
-version and prepared during the Agent Hub build, so the hub no longer needs VS Code installed to show
-chats. "Open in VS Code" then only opens the folder in your normal VS Code. Design:
-`docs/superpowers/specs/2026-12-05-single-window-design.md`, Part B.
+Design: `docs/superpowers/specs/2026-12-05-single-window-design.md`; VSCodium spike:
+`docs/superpowers/specs/2026-12-05-vscodium-spike.md`. Checks: `docs/verification-2026-12.md`.
+
+### D20. Move the embedded editor to VSCodium — user (done; built as D21–D27)
+Replaces your installed VS Code (D6) with VSCodium's web server build (`reh-web`), pinned and prepared
+during the build, so the hub no longer needs VS Code installed to show chats.
+
+### D21. One embedded window for all chats, from a bundled VSCodium — user (replaces D6)
+The hub creates one `WebContentsView` loaded as an empty window (`<origin>/?tkn=<token>&ew=true`) and every
+chat runs in it, each in its own folder (D23): one extension host instead of one per folder (≈280 MB and
+2–13 s saved per extra folder; switching chats boots nothing). The editor is the VSCodium 1.143.17232
+`reh-web` server (own `node.exe`) plus the Claude extension 2.1.337, both from the pins in `vendor.json`
+(D22); nothing is downloaded, installed or patched at run time, and VS Code need not be installed.
+The window has no tab bar (`workbench.editor.showTabs: none`), and the view drops Ctrl+W, Ctrl+Shift+W
+and Ctrl+F4 by key code (also from inside a chat frame; AltGr passes) so a keystroke can't close a chat
+behind the hub's back. The main frame may load only the empty-window URL (`ew=true`); any same-origin
+navigation with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn
+it into a folder window. Chat frames: D16. Browser storage is a new partition (`persist:agent-hub-codium`),
+so VSCodium never reads state VS Code 1.149 wrote.
+**Rejected:** keeping one window per folder (memory, start time); keeping Microsoft's server downloaded at
+run time (not deterministic, needs VS Code).
+
+### D22. A version-locked bundle built at install time — user (replaces D8)
+`vendor.json` pins the server archive and the Claude extension (URL + sha256). `npm run vendor` downloads
+both from GitHub / Open VSX, checks the hashes, extracts them, applies the patches (D7 dictation and
+streaming, folder hook, in-editor chat opening off, programmatic transcripts) from `scripts/patches.mjs`,
+strips `extensionsGallery` from the server's `product.json`, builds the helper extension and writes
+`vendor/stamp.json`. `npm start` runs it first; it does nothing when the stamp matches the pins, the helper
+build, the patch code and the patched `extension.js` on disk. A patch that doesn't fit **fails the build**,
+so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
+is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (older stamps removed): Claude's `claude.exe`
+sits inside the extension folder and would lock a folder replaced in place. Extension auto-update is off
+(seed settings), and Python is never needed.
+**Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
+`verification-2026-12.md`. A bump usually means re-fitting `patches.mjs` (the folder patch uses minified
+names; the other patches anchor on text).
+
+### D23. Each chat runs in its own folder in the one window — user, after spikes
+The patched `setupPanel` asks the bridge (`globalThis.__agentHubCwd`, set by the helper extension) for the
+chat's folder: the folder the hub opens it for, else the `cwd` in its transcript. With no answer the chat
+gets the hub-owned empty `%APPDATA%\Agent Hub\no-folder` and the hub shows "Start new chats from the
+hub's New session; this one has no project folder." It never falls back to the home folder (the
+extension's own fallback). Chats written by the SDK (`sdk-ts`, `sdk-py`, `sdk-cli`) resume too: the
+extension would otherwise list only interactive transcripts and open them empty.
+
+### D24. No way to open or start a chat inside the editor — user
+The hub opens chats; a chat opened from inside the window would lack a folder (D23) or be unknown to the
+hub. Switched off in the pinned extension at build time: "New session" and "Session history" buttons
+(CSS), both "Fork" items, the slash commands New session, Resume session and Open Claude in Terminal, the
+sidebar, secondary sidebar and Sessions views, the editor-title buttons, the keybindings that open or start a chat (Alt+K,
+new conversation, reopen), the walkthroughs, and the palette entries; the handlers for `new_conversation_tab`
+and `open_in_editor` do nothing. "Rewind code to here" and `/clear` stay. A panel that still appears
+without the hub asking is reported (`strayPanel`).
+
+### D25. "Open in VS Code" only opens the folder; VS Code is optional — user (replaces D9)
+The menu item runs `code <folder>` (no shell, clean environment) and does nothing else: no extension of
+ours in your VS Code, nothing closed in the hub, no chat opened there. VS Code is looked up per user, system
+wide and as `code.cmd` on PATH; when absent the item is hidden and the hub starts normally. Handover rules:
+D17. An older bridge left in your VS Code is removed once by hand:
+`code --uninstall-extension mindstack.agent-hub-helper`; the hub doesn't touch your VS Code.
+
+### D26. Editor server process — build
+Loopback and token as D13. The server and, through it, the extension host get the hub's registry-built
+environment minus `VSCODE_*`, `CLAUDE*`, `ELECTRON_*` and `NODE_*` (spike 3a saw them leak in); the bridge's
+connection details (port, token) and the no-folder path travel in that environment, not in a file. It runs
+with `--reconnection-grace-time 300` (default 3 h) so a closed window leaves no zombie host. It is always
+force-stopped with `taskkill /T /F` (a plain stop is refused by the windowless `node.exe`), so Claude's
+`~\.claude\ide\*.lock` files accumulate; D10 holds, the hub leaves them. They are harmless and can be
+deleted by hand while the hub is closed.
+
+### D27. One bridge connection, newest wins; seed view shut out — build
+Settings are seeded through a hidden view that loads the workbench once and writes the user settings into
+IndexedDB; its websockets are cancelled so it never gets an extension host, and the bridge channel is
+armed only when the real view loads. One bridge connection at a time, the newest wins; a replacing hello
+means the editor reloaded (Ctrl+R) and the hub re-opens the chat that was showing. Handshake: D15 (v2).
 
 ## Open items
 
-To verify by hand in the running app: chat iframes load under the view rules; streaming and dictation;
-copy/paste; diffs with the single-tab layout; Attach of an other-org chat and sending in it; Open in VS
-Code and back with the helper in your normal VS Code; quitting while a chat is busy.
+Not yet run in the real app after the rework: every check in `verification-2026-12.md` is pending (one
+smoke run after the rename to "MindStack Agent Hub"). Not yet decided: whether the hub should clean up the
+stale `~\.claude\ide\*.lock` files (D26).

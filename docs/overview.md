@@ -8,12 +8,13 @@ all your local workspaces and both of your Claude accounts, into one window:
 - **Left panel:** your chats grouped by workspace, plus an Archived group. New session, Attach existing
   chat, Archive/Unarchive, Detach, Open in VS Code.
 - **Right pane:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
-  hub runs your own installed VS Code as a local web server (`code serve-web`, loopback only, with a
-  token) and shows it inside the window, reduced to a chat-only look.
+  hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside
+  the app, reduced to a chat-only look. Every chat runs in that one window, each in its own folder.
 
 The hub has no chat logic of its own. What you read and type is Anthropic's extension, working on the same
 session files (`~\.claude\projects\…\<id>.jsonl`) as VS Code and the CLI, so a chat is the same chat
-everywhere.
+everywhere. Your normal VS Code is optional: it is used only for "Open in VS Code", which opens the
+chat's folder there.
 
 ## Why it exists
 
@@ -26,8 +27,8 @@ VS Code's Agents window is a separate chat UI on top of Claude Code, and it fall
 
 Agent Hub keeps the one-window overview the Agents window gives you but shows the real extension, so it
 can't drift. Success means: everything the extension does in normal VS Code (streaming, thinking,
-commands, settings, dictation, diffs) works in the hub; several chats run at once; and a chat moves
-between the hub and normal VS Code without ever being open in two places.
+commands, settings, dictation, diffs) works in the hub; several chats run at once; and the hub never
+opens a chat that is already open in your normal VS Code.
 
 ## How it fits together
 
@@ -37,30 +38,39 @@ Agent Hub (Electron)
 ├─ main process
 │  ├─ state.json                   which chats the hub owns, archive flags, port
 │  ├─ session index (read-only)    ~\.claude\projects (titles, folders) + ~\.claude\sessions (running/busy)
-│  ├─ serve-web                    your VS Code as a web server on 127.0.0.1:<fixed port>, own data dir
-│  ├─ helper channel               authenticated WebSocket on 127.0.0.1
-│  └─ views                        one Electron WebContentsView per workspace, kept alive
-├─ embedded VS Code (serve-web)
-│  ├─ Claude Code extension        Anthropic's, from the Marketplace; hub copy patched (dictation, streaming)
-│  └─ Agent Hub helper extension   ours; opens/creates/closes chats on the hub's request
-└─ your normal VS Code
-   └─ Agent Hub helper extension   installed with your consent, used for "Open in VS Code"
+│  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir
+│  ├─ helper channel               authenticated WebSocket on 127.0.0.1, one connection (newest wins)
+│  └─ view                         one Electron WebContentsView: the empty editor window, kept alive
+└─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
+   ├─ server/                      VSCodium 1.143.17232 reh-web with its own node.exe
+   └─ extensions/
+      ├─ Claude Code extension     Anthropic's 2.1.337 from Open VSX, patched at build time
+      │                            (dictation, streaming, folder per chat, no in-editor chat opening)
+      └─ Agent Hub helper          ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 
+Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open in VS Code".
+
 Shared between the hub and your normal VS Code: everything in `~\.claude` (chats, login, Claude
-settings). Separate: VS Code settings, extensions and open tabs.
+settings). Separate: VS Code settings, extensions and open tabs. A chat that is open in VS Code is not
+opened in the hub (and the other way round the hub warns): see decisions.md D17.
 
 ## What it deliberately is not
 
 - Not a public product yet (no installer, no Marketplace publishing) — personal tool first.
 - Not account-aware: chats run under whatever the Claude CLI is signed in to (`/login` switches).
 - Not a history browser: the list holds only chats started in the hub or attached by you.
-- Never writes to `~\.claude`, never patches or reconfigures your normal VS Code.
+- Never writes to `~\.claude`, never patches or reconfigures your normal VS Code (no extension of ours is
+  installed there).
 
 ## Where to read more
 
 - [decisions.md](decisions.md) — every design decision and why, including what we tried and rejected.
 - [Design spec](superpowers/specs/2026-12-04-agent-hub-design.md) — the full design, spike evidence,
-  flows and security rules.
+  flows and security rules (its serve-web and per-folder-window parts are replaced by the next one).
+- [Single-window design](superpowers/specs/2026-12-05-single-window-design.md) and
+  [VSCodium spike](superpowers/specs/2026-12-05-vscodium-spike.md) — one window, the VSCodium bundle,
+  the folder patch.
+- [verification-2026-12.md](verification-2026-12.md) — the manual checks.
 - [Implementation plan](superpowers/plans/2026-12-04-agent-hub.md) — the 12 build tasks.
 - `README.md` — requirements, running it, data locations, the extension patch.

@@ -1,14 +1,15 @@
 # Agent Hub
 
 A personal desktop window (Electron, Windows) that lists your Claude Code chats from all local
-workspaces and shows each one in the real Claude Code VS Code extension. The hub runs your installed VS
-Code as `serve-web` on `127.0.0.1` and embeds it. It has no chat logic of its own: what you read and type
-is the extension, on the same session files, so a chat is the same chat in the hub, in normal VS Code
-and in the CLI.
+workspaces and shows each one in the real Claude Code VS Code extension. The hub runs a bundled, version-locked
+VSCodium web server (with the Claude extension) on `127.0.0.1` and embeds one editor window in which all
+chats run, each in its own folder. It has no chat logic of its own: what you read and type is the
+extension, on the same session files, so a chat is the same chat in the hub, in normal VS Code and in the
+CLI. Your normal VS Code is optional and untouched.
 
 Why: VS Code's Agents window is a separate chat UI that shows thinking unreliably and lacks some of the
-extension's commands and settings. Several chats can run at once; a chat lives in the hub or in normal VS
-Code, never both.
+extension's commands and settings. Several chats can run at once; the hub won't open a chat that is open
+in normal VS Code.
 
 This is a personal tool, not a product. "Claude" and "VS Code" are used only to describe what it works
 with.
@@ -16,9 +17,10 @@ with.
 ## Requirements
 
 - Windows 11.
-- VS Code installed for the current user (`%LOCALAPPDATA%\Programs\Microsoft VS Code`), with `code` on PATH.
+- VS Code is optional: only "Open in VS Code" uses it (found in the per-user or system install, or as
+  `code.cmd` on PATH). Without it the hub works and that menu item is hidden.
 - Claude Code CLI, logged in. Every chat runs under whatever account the CLI is signed in to.
-- Node 24.
+- Node 24. Nothing else: Python is not needed to build or run it.
 - Internet access for `npm run vendor` (first run, and after a pin changes): it downloads the pinned VSCodium
   server and Claude extension into `vendor/`. At run time the hub needs none for the editor itself.
 
@@ -31,7 +33,20 @@ npm start
 
 `npm start` runs `scripts/start.mjs`: it builds `vendor/` (`scripts/vendor.mjs`: the pinned VSCodium web server,
 the patched Claude extension and the helper extension; a no-op when `vendor/stamp.json` is current), rebuilds
-the app with `scripts/build.mjs`, then launches Electron. `npm test` runs the tests.
+the app with `scripts/build.mjs`, then launches Electron. The first `npm start` therefore downloads the
+pinned server and extension (`npm run vendor` by hand does the same). `npm test` runs the tests.
+
+If you ran an earlier version, remove its bridge from your normal VS Code once:
+`code --uninstall-extension mindstack.agent-hub-helper`.
+
+### Bumping a pin
+
+The editor is pinned in `vendor.json` (VSCodium server and Claude extension, each with URL and sha256).
+To update one: edit `vendor.json`, run `npm run vendor`, then `npm test`, then the checks marked "on bump"
+in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
+fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
+text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
+helper build, the patch code and the patched extension on disk.
 
 ## First run
 
@@ -44,17 +59,18 @@ the app with `scripts/build.mjs`, then launches Electron. `npm test` runs the te
 ## Using it
 
 - **New session**: pick a recent workspace (taken from your existing chats) or Browse, and a new chat
-  opens in the right pane.
+  opens in the right pane, in that folder. All chats share one editor window; the chat panel has no way
+  to start or open another chat itself (New session, Session history, Fork and similar are removed).
 - **Attach**: pick existing chats from `~\.claude\projects` (multi-select). The list only holds chats you
   started here or attached; it is not filled with history.
 - **Select** a chat to show it. Chats you switch away from keep running; a dot marks busy ones.
 - Right-click a chat: **Archive / Unarchive** and **Detach** only change the hub's list (the chat itself
   is untouched; archiving does not stop a running chat). **Copy session ID**.
-- **Open in VS Code**: moves the chat to a window of your normal VS Code and closes it in the hub. The
-  first time, the hub offers to install its helper extension (`mindstack.agent-hub-helper`) into your
-  normal VS Code, and asks for consent before doing so. Selecting the chat in the hub moves it back.
-  If a chat is already running in normal VS Code or a terminal, the hub tells you instead of opening a
-  second copy.
+- **Open in VS Code** (only shown when VS Code is found): runs `code <folder>` for the chat's folder and
+  nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
+  processes write one session file: close it in one of them. The hub warns once when a chat is open in
+  both. Selecting a chat that is already open in VS Code (or running in a terminal) tells you instead of
+  opening a second copy.
 - Quitting while a chat is working asks for confirmation. On quit the hub stops the editor server's process
   tree.
 
@@ -65,44 +81,57 @@ the app with `scripts/build.mjs`, then launches Electron. `npm test` runs the te
 - `state.json`: the hub's chat list, archive flags, the server port, preferences.
 - `server\`: the embedded editor's data and settings, and `extensions-<stamp>\` (a copy of `vendor\extensions`;
   folders of older stamps are removed on start).
+- `no-folder\`: an empty folder the hub owns. A chat the hub did not place gets this instead of your home
+  folder (and the hub says so).
 - `serve.log`: log of the editor server (`tkn=` redacted).
 - `token`: the server's connection token (new each start). `electron\` is Electron's own profile.
 
-The hub only reads `~\.claude` (chat files and the running-chat registry). It never writes there.
+The hub only reads `~\.claude` (chat files and the running-chat registry). It never writes there. The
+editor server is always force-stopped on quit, so Claude's `~\.claude\ide\*.lock` files from past runs
+accumulate; they are harmless and can be deleted by hand while the hub is closed.
 
 ## The Claude extension patch
 
-The extension turns two features off when it detects a remote VS Code (which the embedded one is). The two
-checks are changed once, at vendor time (`scripts/patches.mjs`, run by `npm run vendor`), in the copy under
-`vendor\extensions`; the original is kept as `extension.js.orig`. Your normal VS Code is never patched.
+The extension in `vendor\extensions` is changed once, at vendor time (`scripts/patches.mjs`, run by
+`npm run vendor`); the original `extension.js` is kept as `extension.js.orig`. Your normal VS Code is never
+patched. A patch that doesn't fit fails the build.
 
-1. Dictation: removes the `env.remoteName` test from `isSpeechToTextEnabled()`, so the mic button and
-   Ctrl+D work.
+1. Dictation: removes the `env.remoteName` test from `isSpeechToTextEnabled()` (the editor counts as
+   remote), so the mic button and Ctrl+D work.
 2. Streaming: sets `includePartialMessages` to always on, so replies stream instead of arriving at the end.
+3. Folder per chat: the panel asks the helper extension (`globalThis.__agentHubCwd`) for the chat's
+   folder, else the hub-owned `no-folder`; never your home folder.
+4. No chat opening from inside the editor: the `new_conversation_tab` and `open_in_editor` handlers do
+   nothing, and `package.json` and the chat UI script lose the commands, keybindings, views, buttons and
+   slash commands that open or start a chat (decisions.md D24).
+5. SDK-written chats (`sdk-ts`, `sdk-py`, `sdk-cli`) are listed, so they resume.
 
 There is no update check: the extension version is pinned in `vendor.json`.
 
 ## Security notes
 
-- `serve-web` and the helper channel listen on `127.0.0.1` only. `serve-web` always uses a connection
-  token file; there is no tokenless mode.
+- The editor server and the helper channel listen on `127.0.0.1` only. The server is started with a
+  connection token file; there is no tokenless mode.
 - Tokens are 32 random bytes, regenerated on every start, compared in constant time, and `tkn=` is
   redacted from logs and the status line. The helper channel rejects connections that carry a browser
   `Origin` header and requires mutual authentication.
 - Child processes get an environment rebuilt from the registry, not the hub's own, and are started
-  without a shell.
+  without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*`,
+  `CLAUDE*`, `ELECTRON_*` and `NODE_*` variable.
 - Workspace trust is off in the embedded VS Code (D19): the hub only opens folders you picked, and Claude
   keeps its own trust prompt. Don't point the hub at a repo you don't trust.
 - The hub's data files are in your user profile; it does not tighten their permissions beyond that.
 
 ## Known limitations
 
-- Personal tool: no installer, no other-machine setup, no review of the VS Code Server licence for
-  redistribution.
-- The Claude extension's commands, session files and registry are undocumented and may change. An
-  extension update can break the patch or the hub's chat detection; the hub then shows a notice rather
-  than failing silently.
-- Memory: about 280 MB per workspace view plus about 250 MB per running chat.
+- Personal tool: no installer, no other-machine setup, no review of the VSCodium server and Open VSX
+  extension licences for redistribution.
+- The Claude extension's commands, session files and registry are undocumented and may change. Because the
+  extension is pinned, an update shows up as a failing `npm run vendor` when you bump (a patch no longer
+  fits) or as broken chat detection; it never changes under you at run time.
+- Memory: one editor window (all folders) plus about 250 MB per running chat.
 - Windows only.
 
-Manual check list: `docs/verification-2026-12.md`. Design: `docs/superpowers/specs/2026-12-04-agent-hub-design.md`.
+Manual check list: `docs/verification-2026-12.md`. Decisions: `docs/decisions.md`. Design:
+`docs/superpowers/specs/2026-12-04-agent-hub-design.md` and, for the single window and the VSCodium bundle,
+`docs/superpowers/specs/2026-12-05-single-window-design.md`.

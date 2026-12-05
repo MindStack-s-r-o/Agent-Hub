@@ -128,13 +128,14 @@ The live registry still tells us (entry with `entrypoint: 'claude-vscode'` whose
 hub's server tree). Selecting such a chat in the hub shows "This chat is open in VS Code. Close it there,
 then select it again." and does **not** open it (decided by the owner, 2026-12-05; the hub can no longer close it for you; two writers on
 one session file is the failure D17 exists to prevent). Terminal chats keep today's warning.
-- The opposite order (chat open in the hub first, then opened in VS Code too) is only noticed afterwards: on
+The registry has no liveness check today (`registry.ts`), and without "Move here" a stale entry would
+make a chat unselectable for good: entries whose process is no longer running are ignored.
+
+The opposite order (chat open in the hub first, then opened in VS Code too) is only noticed afterwards: on
   every refresh, a chat in the hub's state that the registry shows in the hub's server tree and in a
   `claude-vscode` process outside it gets one notification, "This chat is open in both Agent Hub and VS
   Code. Close it in one of them to avoid conflicting edits." It warns again only after the chat has
   stopped being open in both. (Owner, 2026-12-05.)
-The registry has no liveness check today (`registry.ts`), and without "Move here" a stale entry would
-make a chat unselectable for good: entries whose process is no longer running are ignored.
 
 ### C4. Old bridges in your normal VS Code
 
