@@ -33,7 +33,8 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
       if (tree.some((t) => t.pid === p.pid && t.name === p.name)) try { execFileSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { stdio: 'ignore' }); } catch { /* gone */ }
     }
     await sleep(1000);
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    // The killed hub's other Electron children can hold files here a little longer (EPERM/EBUSY): retry rather than fail.
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
   });
 
   it('kills the editor server and its chats when the hub is force-killed', async () => {
