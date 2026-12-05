@@ -76,7 +76,8 @@ describe('isBlockedKey', () => {
     ['Ctrl+Tab', k('Tab', 'Tab', C)], ['Ctrl+PageDown', k('PageDown', 'PageDown', C)],
     ['Ctrl+Shift+X', k('KeyX', 'X', CS)], ['Ctrl+Shift+C', k('KeyC', 'C', CS)], ['Ctrl+Shift+D', k('KeyD', 'D', CS)],
     ['QWERTZ Debug Console (code KeyZ, key Y)', k('KeyZ', 'Y', CS)],
-    ['Ctrl+Alt+ArrowLeft', k('ArrowLeft', 'ArrowLeft', CA)], ['Alt+Y', k('KeyY', 'y', { alt: true })], ['Alt+F', k('KeyF', 'f', { alt: true })],
+    ['Ctrl+Alt+ArrowLeft', k('ArrowLeft', 'ArrowLeft', CA)], ['Ctrl+Alt+B (US layout, base char)', k('KeyB', 'b', CA)],
+    ['Ctrl+Shift+Alt+L', k('KeyL', 'L', { control: true, shift: true, alt: true })], ['Alt+Y', k('KeyY', 'y', { alt: true })], ['Alt+F', k('KeyF', 'f', { alt: true })],
     ['Meta+A', k('KeyA', 'a', { meta: true })],
   ];
   it.each(pass)('lets through %s', (_n, i) => expect(isBlockedKey(i)).toBe(false));

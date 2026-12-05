@@ -143,8 +143,9 @@ keyDown is **allowed** when:
 
 - neither Ctrl nor Alt is held and the key is not F1–F12 (all typing, Enter, Esc, Tab, arrows, Home/End, PageUp/Down,
   Backspace, Delete, each also with Shift; dead keys arrive here too);
-- Ctrl and Alt are both held **and** `input.key` is a single character or `'Dead'` (AltGr on Windows: Czech `@`, `{`,
-  `€` and AltGr dead keys). Ctrl+Alt+arrows (move the chat into another editor group) and other Ctrl+Alt chords drop;
+- Ctrl and Alt are both held **and** `input.key` is a single character that is not an ASCII letter, or `'Dead'` (AltGr on Windows: Czech `@`, `{`,
+  `€` and AltGr dead keys; a letter is excluded because a layout with no AltGr mapping reports the base letter, e.g.
+  Ctrl+Alt+B toggles the side bar). Ctrl+Alt+arrows (move the chat into another editor group) and other Ctrl+Alt chords drop;
 - Alt alone with Enter (newline in the chat input, from Claude's webview);
 - Ctrl without Shift, Alt not held, key one of: A, C, V, X, Z, Y, D (dictation), F (find in the chat), Backspace,
   Delete, the four arrows, Home, End, Enter;
