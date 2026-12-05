@@ -6,7 +6,7 @@ const DICTATION = /isSpeechToTextEnabled\(\)\{if\((\w+)\.env\.remoteName\|\|this
 const DICTATION_DONE = 'isSpeechToTextEnabled(){if(this.isConfined())return!1;';
 const STREAMING = /includePartialMessages:!(\w+)\.env\.remoteName/;
 const STREAMING_DONE = 'includePartialMessages:!0';
-// Folder hook: the hub (helper extension, Task 8) picks each chat's folder through globalThis.__agentHubCwd.
+// Folder hook (D23): the hub (helper extension) picks each chat's folder through globalThis.__agentHubCwd.
 const SETUP_PANEL = /setupPanel\((\w+),(\w+),[^)]*\)\{/g; // the definition; call sites are followed by ";" or ","
 const WORKSPACE_FOLDERS = /(\w+)=(\w+)\(\)\.map\(\((\w+)\)=>\3\.uri\.fsPath\)/;
 const FOLDER_DONE = 'globalThis.__agentHubCwd?.(';

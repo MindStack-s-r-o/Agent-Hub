@@ -1,0 +1,29 @@
+name: Tests
+
+# Every pull request, and every push to main. A successful run on main starts the Release workflow.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh # vitest fails under Git Bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The pinned VSCodium server and Claude extension (~270 MB); vendor.mjs reuses a download whose hash matches.
+      - uses: actions/cache@v6
+        with:
+          path: vendor/downloads
+          key: vendor-${{ hashFiles('vendor.json') }}
+      - run: npm ci
+      - run: npm run vendor
+      - run: npm run build
+      - run: npm test

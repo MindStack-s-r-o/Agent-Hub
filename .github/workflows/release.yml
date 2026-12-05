@@ -1,0 +1,114 @@
+name: Release
+
+# After a successful Tests run on main: if package.json's version is higher than every release tag, build the
+# installer, smoke-test the packaged app, upload it to a draft release and tag the tested commit v<version>.
+# A person checks the draft and publishes it; installed apps only see published releases.
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      # The commit Tests passed on, not whatever main is now.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - id: version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Release tags are made only by this workflow, after a successful build (pushed last).
+          latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
+          if [ -z "$latest" ] || { [ "$tag" != "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; }; then
+            echo "release=true" >> "$GITHUB_OUTPUT"; echo "Releasing $tag (latest: ${latest:-none})"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"; echo "No release: $tag is not higher than $latest"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: vendor/downloads
+          key: vendor-${{ hashFiles('vendor.json') }}
+      - run: npm ci
+      - run: npm run vendor
+      - run: npm run build
+      - name: Package (unpacked)
+        run: npx electron-builder --win --dir --publish never
+      - run: node scripts/checkPackage.mjs
+      - name: Smoke test the packaged app
+        run: |
+          $env:HUB_EXE = "$PWD\release\win-unpacked\MindStack Agent Hub.exe"
+          npx vitest run test/e2e/smoke.test.ts
+      - name: Build the installer from the tested app and upload a draft release
+        run: npx electron-builder --win --prepackaged release/win-unpacked --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # GitHub's generated notes (PRs merged since the previous release) under a short install header. Only into an empty
+      # description, so a re-run never overwrites what a person already wrote. Drafts are found by listing: the
+      # releases/tags endpoint returns published releases only.
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          # shortcut: the newest 100 releases only; the draft is always among them.
+          $draft = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json | Where-Object tag_name -eq $env:TAG | Select-Object -First 1
+          if (-not $draft) { throw "No release for $env:TAG" }
+          if ($draft.body) { "The release already has a description; leaving it."; exit 0 }
+          $params = @('-f', "tag_name=$env:TAG", '-f', "target_commitish=$env:SHA")
+          if ($env:PREVIOUS) { $params += @('-f', "previous_tag_name=$env:PREVIOUS") }
+          $generated = gh api -X POST "repos/$repo/releases/generate-notes" @params --jq .body
+          if ($LASTEXITCODE) { throw 'Generating the release notes failed' }
+          $exe = "MindStack-Agent-Hub-Setup-$($env:TAG.Substring(1)).exe"
+          @(
+            '## Install',
+            "Download **$exe** below and run it. No admin rights needed.",
+            "Windows SmartScreen warns because the installer isn't signed: **More info → Run anyway**.",
+            'Already installed? The hub updates itself: **Help → Restart to Update**.',
+            '',
+            ($generated -join "`n")
+          ) -join "`n" | Set-Content -Encoding utf8NoBOM notes.md
+          gh api -X PATCH "repos/$repo/releases/$($draft.id)" -F body=@notes.md --jq .html_url
+      # Last, so a failed run leaves no tag and the next successful Tests run on main (or a re-run) tries again. Pins the
+      # draft to the tested commit: without the tag, publishing would create it on whatever main is then.
+      - name: Tag the released commit
+        run: |
+          git tag $env:TAG $env:SHA
+          git push origin $env:TAG

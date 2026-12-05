@@ -1,6 +1,8 @@
 {
   "name": "agent-hub",
   "version": "0.1.0",
+  "description": "Control Claude Code across all your workspaces from one window.",
+  "author": "MindStack s.r.o.",
   "private": true,
   "type": "module",
   "main": "dist/main.js",
@@ -9,21 +11,63 @@
     "test": "vitest run",
     "start": "node scripts/start.mjs",
     "build:helper": "node helper/build.mjs",
-    "vendor": "node scripts/vendor.mjs"
-  },
-  "dependencies": {
-    "electron": "^45.6.1",
-    "electron-store": "^12.0.0",
-    "ws": "^8.23.1"
+    "vendor": "node scripts/vendor.mjs",
+    "dist": "node scripts/vendor.mjs && node scripts/build.mjs && electron-builder --win --publish never && node scripts/checkPackage.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/vscode": "1.94.0",
     "@types/ws": "^8.18.2",
     "@vscode/vsce": "^4.1.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-store": "^12.0.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
-  }
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@vscode/vsce-sign@2.1.1": true,
+    "electron@45.6.1": true,
+    "electron-winstaller": false
+  },
+  "build": {
+    "appId": "cz.mindstack.agenthub",
+    "productName": "MindStack Agent Hub",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "package.json",
+      "dist/**",
+      "assets/icon.ico"
+    ],
+    "afterPack": "scripts/afterPack.cjs",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "MindStack-s-r-o",
+      "repo": "Agent-Hub"
+    }
+  },
+  "license": "MIT"
 }

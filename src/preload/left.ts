@@ -11,7 +11,7 @@ export interface MenuRequest {
   /** With a File / View / Help menu: where the three names are, so the overlay can switch menus when the pointer moves over another name. */
   bar?: Record<'file' | 'view' | 'help', Box>;
 }
-export type UiEvent = 'collapseAll' | 'expandAll' | Filter | 'openMenu:file' | 'openMenu:view' | 'openMenu:help';
+export type UiEvent = 'collapseAll' | 'expandAll' | Filter | 'openMenu:file' | 'openMenu:view' | 'openMenu:help' | 'updateReady';
 
 // The only surface the chrome page gets; main validates every argument again.
 const api = {

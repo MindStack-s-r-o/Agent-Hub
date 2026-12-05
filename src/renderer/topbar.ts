@@ -42,7 +42,11 @@ export function createTopBar(hub: HubApi) {
 
   return {
     alt,
-    onUi(a: UiEvent): void { if (a.startsWith('openMenu:')) open(a.slice(9) as Name); },
+    onUi(a: UiEvent): void {
+      if (a.startsWith('openMenu:')) open(a.slice(9) as Name);
+      // shortcut: sent once when the download finishes; a reloaded panel loses the dot (the Help menu item stays right).
+      if (a === 'updateReady') { const h = buttons.get('help')!; h.classList.add('update'); h.setAttribute('aria-label', 'Help, update ready'); }
+    },
     render(snap: HubSnapshot): void {
       const s = snap.showing;
       const item = snap.items.find((i) => (s.sessionId && i.sessionId === s.sessionId) || (s.pendingId && i.pendingId === s.pendingId));
