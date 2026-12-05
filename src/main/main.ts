@@ -212,7 +212,9 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       // The Delete key can stop a live chat, so it asks first; the menu item only asks when the chat is working (Hub.detach).
       if (t.confirm === true) {
         const title = (await index.meta(s.sessionId, s.cwd))?.title ?? 'Untitled chat';
-        if (await confirm(`Detach '${title}' from the hub? The chat stays on disk.`, ['Detach', 'Cancel']) !== 0) return;
+        const working = (await h.list()).some((i) => i.sessionId === s.sessionId && i.state === 'working');
+        const text = `Detach '${title}' from the hub? The chat stays on disk.${working ? ' It is still working; detaching stops it.' : ''}`;
+        if (await confirm(text, ['Detach', 'Cancel']) !== 0) return;
       }
       await h.detach(s.sessionId, t.confirm === true); // the Detach question above was the one to ask
       return;

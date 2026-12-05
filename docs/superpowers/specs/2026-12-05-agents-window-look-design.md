@@ -357,7 +357,7 @@ If a pinned theme lacks one, the build takes VS Code's default, as it does for t
 - **Key repeats.** Ctrl+N from the editor view ignores `isAutoRepeat`.
 - **Restore on start (session-states spec).** A session the user clicks during start wins. The restore still reopens
   its chats but does not end on `lastShown` once the user has clicked one.
-- **The Delete key asks first** ("Detach '<title>' from the hub? The chat stays on disk."), because it can stop a live
+- **The Delete key asks first** ("Detach '<title>' from the hub? The chat stays on disk.", plus " It is still working; detaching stops it." when the chat is working), because it can stop a live
   chat. The Detach menu item asks only when the chat is working, as Stop does.
 
 ## Spike first (before the plan's main work)

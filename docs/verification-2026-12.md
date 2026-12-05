@@ -165,7 +165,8 @@ Setup for the whole run:
 19. Right-click a chat that is open and choose Stop: its panel goes away and the chat's `claude.exe` ends (Task Manager, or the
     process tree under the hub's server node); the chat stays in the list and selecting it opens it again with its history.
     Stop on a working chat asks "This chat is still working. Stopping it ends what it is doing." first; Cancel leaves it running. Detach on an
-    open chat closes it first (same question when busy). Quitting with a working chat still asks, also for one you detached.
+    open chat closes it first (from the menu: the same question when busy; with the Delete key: one confirm that adds "It is
+    still working; detaching stops it." when busy). Quitting with a working chat still asks, also for one you detached.
     The command palette is off (D30), so there is no other way to close a panel.
 
     Re-run 2026-12-05 (Task 7, automated run, Playwright, committed HEAD 12fe2bc, scratch data): only the "no other way" sentence could be checked
