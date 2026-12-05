@@ -388,8 +388,10 @@ function createWindow(): void {
   win.contentView.addChildView(view);
 
   // Transparent and on top of everything; hidden until a menu, picker or message needs it.
+  // No background throttling: while hidden the page would get no frames and timers only once a second, so every menu
+  // waited up to 1 s for the page's 'drawn' (overlay.ts reportDrawn) before it showed.
   const ov = new WebContentsView({
-    webPreferences: { preload: path.join(appDir, 'dist', 'preload-overlay.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(appDir, 'dist', 'preload-overlay.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   ov.setBackgroundColor('#00000000');
   ov.setVisible(false);
