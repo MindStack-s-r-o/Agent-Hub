@@ -937,3 +937,8 @@ describe('listItem', () => {
     expect(listItem(s, null, 'stopped')).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
   });
 });
+it('a wait for the editor helper that fails (server exited) ends the open and clears opening', async () => {
+  d.helpers.waitFor = () => Promise.reject(new Error('The editor server stopped (exit 1).'));
+  await expect(hub.selectSession(S)).rejects.toThrow('The editor server stopped');
+  expect(hub.view()).toEqual({ showing: {}, opening: null });
+});

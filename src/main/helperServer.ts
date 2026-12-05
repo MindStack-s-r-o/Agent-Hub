@@ -25,6 +25,8 @@ export class HelperServer extends EventEmitter {
   private abandonCurrent?: () => void;
   private armed = false;
   private accepted = false; // a hello was accepted earlier in this run
+  private waiters = new Set<(e: Error) => void>();
+  private stoppedWith?: Error; // the editor server is gone: nobody can connect any more
 
   constructor() {
     super();
@@ -69,14 +71,25 @@ export class HelperServer extends EventEmitter {
     return this.current;
   }
 
+  /** Resolves with the helper (null on timeout); rejects with `failWaiters`' error once the editor server is gone. */
   waitFor(timeoutMs: number): Promise<HelperConn | null> {
     const existing = this.get();
     if (existing) return Promise.resolve(existing);
-    return new Promise((resolve) => {
+    if (this.stoppedWith) return Promise.reject(this.stoppedWith);
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => done(null), timeoutMs);
-      const done = (c: HelperConn | null) => { clearTimeout(timer); this.off('hello', done); resolve(c); };
+      const cleanup = () => { clearTimeout(timer); this.off('hello', done); this.waiters.delete(fail); };
+      const done = (c: HelperConn | null) => { cleanup(); resolve(c); };
+      const fail = (e: Error) => { cleanup(); reject(e); };
       this.on('hello', done);
+      this.waiters.add(fail);
     });
+  }
+
+  /** The editor server exited: ends every waitFor now (and later ones) with `e` instead of letting them time out. */
+  failWaiters(e: Error): void {
+    this.stoppedWith = e;
+    for (const w of [...this.waiters]) w(e);
   }
 
   private accept(ws: WebSocket, token: string): void {

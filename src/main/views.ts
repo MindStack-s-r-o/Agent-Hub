@@ -163,6 +163,8 @@ export class ViewManager {
     this.loading = true;
     this.o.window.contentView.addChildView(view);
     this.guardView(wc, true);
+    // Zoom is applied per page: before the first navigation entry it does nothing, so apply it again once each load finishes (also after a reload).
+    wc.on('did-finish-load', () => { const l = this.o.zoomLevel(); if (wc.getZoomLevel() !== l) wc.setZoomLevel(l); });
     wc.on('before-input-event', (e, input) => { this.o.onKey(e, input); if (isBlockedKey(input)) e.preventDefault(); });
 
     this.seed()

@@ -443,11 +443,17 @@ async function start(): Promise<void> {
   serveWeb = sw;
   const onProgress = (line: string) => setProgress(line);
   sw.on('progress', onProgress);
-  setProgress('Starting the editor server...');
+  setProgress('Starting the editor server…');
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
-  sw.on('exit', (code) => { if (!quitting) messages.show('error', `The editor server stopped (exit ${code}). Restart MindStack Agent Hub.`); });
+  sw.on('exit', (code) => {
+    if (quitting) return;
+    // The clicks still waiting for the editor fail with this same text, so the user sees the one message.
+    const text = `The editor server stopped (exit ${code}). Restart MindStack Agent Hub.`;
+    helperServer.failWaiters(new Error(text));
+    messages.show('error', text);
+  });
 
   await writeMachineSettings(serverDataDir);
   if (quitting) return;

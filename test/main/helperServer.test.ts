@@ -311,6 +311,16 @@ describe('HelperServer', () => {
     expect(await t).toEqual([{ label: 'a', active: false, column: undefined }]);
   });
 
+  it('failWaiters rejects the waiting calls and later ones, and leaves no listener behind', async () => {
+    const base = server.listenerCount('hello');
+    const p = server.waitFor(60_000);
+    const err = new Error('server stopped');
+    server.failWaiters(err);
+    await expect(p).rejects.toBe(err);
+    expect(server.listenerCount('hello')).toBe(base);
+    await expect(server.waitFor(60_000)).rejects.toBe(err);
+  });
+
   it('waitFor removes its hello listener on timeout and on success', async () => {
     const base = server.listenerCount('hello');
     await server.waitFor(20);
