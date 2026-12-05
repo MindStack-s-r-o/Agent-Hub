@@ -41,9 +41,17 @@ If you ran an earlier version, remove its bridge from your normal VS Code once:
 
 ### Bumping a pin
 
-The editor is pinned in `vendor.json` (VSCodium server and Claude extension, each with URL and sha256).
-To update one: edit `vendor.json`, run `npm run vendor`, then `npm test`, then the checks marked "on bump"
-in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
+The editor is pinned in `vendor.json`:
+
+- `server`: `url` (the VSCodium `reh-web` win32-x64 `.tar.gz` release asset) and `sha256` of that file.
+- `claude`: `version`, `dir` (the folder the extension gets in `vendor/extensions/`, named
+  `anthropic.claude-code-<version>-win32-x64`; it must follow the new version), `url` (Open VSX `.vsix`)
+  and `sha256` of that file.
+
+Get a hash from the release's `.sha256` file (the server), or download the file and run
+`Get-FileHash -Algorithm SHA256 <file>`; the vendor build refuses a download whose hash differs.
+To update one: change every field above that depends on the version, run `npm run vendor`, then `npm test`,
+then the checks marked "on bump" in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
 fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
 text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
 helper build, the patch code and the patched extension on disk.
@@ -66,7 +74,7 @@ helper build, the patch code and the patched extension on disk.
 - **Select** a chat to show it. Chats you switch away from keep running; a dot marks busy ones.
 - Right-click a chat: **Archive / Unarchive** and **Detach** only change the hub's list (the chat itself
   is untouched; archiving does not stop a running chat). **Copy session ID**.
-- **Open in VS Code** (only shown when VS Code is found): runs `code <folder>` for the chat's folder and
+- **Open in VS Code** (only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
   nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
   processes write one session file: close it in one of them. The hub warns once when a chat is open in
   both. Selecting a chat that is already open in VS Code (or running in a terminal) tells you instead of

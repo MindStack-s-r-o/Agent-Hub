@@ -163,8 +163,10 @@ seeding, and unchecked folder names from URLs and the renderer.
 
 Build rulings recorded during implementation: R1 helper uses `ws` (no Origin header); R2 helper
 connection logic separate from the VS Code API for testing; R5 serve-web is stopped with a forced tree
-kill (a graceful kill can't stop the windowless process); R6 domain-separated handshake MACs; R7/R8
-handover rules above. Full log: `.superpowers/sdd/2026-12-04-agent-hub/progress.md` (local, not committed).
+kill (a graceful kill can't stop the windowless process; superseded by D26, which keeps the forced kill
+for the VSCodium server); R6 domain-separated handshake MACs; R7/R8 handover rules (superseded by the
+rewritten D17: there is no handover into VS Code any more). Full log:
+`.superpowers/sdd/2026-12-04-agent-hub/progress.md` (local, not committed).
 
 ## Embedded editor rework (2026-12-05)
 

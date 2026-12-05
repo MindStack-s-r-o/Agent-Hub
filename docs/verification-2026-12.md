@@ -11,14 +11,22 @@ Setup for the whole run:
   `~\.claude\projects`, attached into the scratch hub; the hub only reads `~\.claude`.
 - Have chats from at least two different folders, one of them written by the SDK (`entrypoint` `sdk-ts` in
   its transcript).
-- Exactly one bridge connection per start: after the first chat has opened, the editor's extension host holds
-  one established loopback connection to the hub's helper port, and still one after a reload (check 11).
-  The hub logs no line for bridge connections; look with `Get-NetTCPConnection -State Established`.
+- Exactly one bridge connection per start. The hub logs nothing about it, so count in PowerShell, after the
+  first chat has opened (the seed view is closed by then):
+  1. `$p = (Get-Process electron | Sort-Object StartTime | Select-Object -First 1).Id` is the hub's main
+     process (or take its PID from Task Manager; Electron starts several `electron.exe`, the main one is the
+     parent of the others).
+  2. `Get-NetTCPConnection -State Listen -OwningProcess $p` lists the hub's listening ports: the helper
+     channel is the one that is not the editor server's port (that one is owned by `node.exe`, not by
+     Electron); take it as `$h`.
+  3. `Get-NetTCPConnection -State Established -LocalPort $h` must return exactly one row (the filter on the
+     local port drops the extension host's own end of the same connection). It is still one row after a
+     reload (check 11).
 
 ## Chats in the one editor window
 
 1. Two chats from two different folders, selected one after the other (a chat from the other folder in
-   between): in each, ask Claude to run `pwd`. It shows that chat's own folder, and the history loads.
+   between): in each, ask Claude to run `pwd`. It shows that chat's own folder (a `/c/...` spelling of the drive path counts), and the history loads.
    **On bump.**
 
    Result: pending — notes:
@@ -67,7 +75,8 @@ Setup for the whole run:
 
 10. In the chat panel: the New session and Session history buttons are not there; the message actions
     menu has no Fork items; typing `/` lists no New session, Resume session or Open Claude in Terminal.
-    Ctrl+N, Ctrl+Shift+T and Ctrl+Shift+Esc do nothing. Ctrl+W, Ctrl+Shift+W and Ctrl+F4 do nothing, also
+    Ctrl+N and Ctrl+Shift+T do nothing, and Ctrl+Shift+Esc opens no Claude panel or editor action
+    (Windows Task Manager is the OS; ignore it). Ctrl+W, Ctrl+Shift+W and Ctrl+F4 do nothing, also
     with focus inside the chat. AltGr combinations still type characters. The command palette (F1) lists
     none of the Claude commands that open or start a chat (open in new tab, new conversation, reopen
     closed, open in sidebar, open in terminal, Sessions view, walkthrough). The sidebar, secondary sidebar
@@ -84,8 +93,9 @@ Setup for the whole run:
     Result: pending — notes:
 
 12. Quit with chats from several folders running: the busy-chat warning appears; after quitting, no
-    `claude.exe` and no `node.exe` under `vendor\server` remain (Task Manager, or
-    `Get-Process claude,node`). Stale `~\.claude\ide\*.lock` files may remain (decisions.md D26); that is
+    `claude.exe` and no `node.exe` from `vendor\server` remain (`Get-Process claude -ErrorAction
+    SilentlyContinue` and `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object
+    ExecutablePath -like '*vendor\server*'` both print nothing). Stale `~\.claude\ide\*.lock` files may remain (decisions.md D26); that is
     not a failure.
 
     Result: pending — notes:
