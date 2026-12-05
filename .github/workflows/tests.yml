@@ -1,5 +1,6 @@
-name: CI
+name: Tests
 
+# Every pull request, and every push to main. A successful run on main starts the Release workflow.
 on:
   pull_request:
   push:

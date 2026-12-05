@@ -9,7 +9,7 @@ without doing anything, so a pin bump (a new Claude extension) reaches everyone.
 
 - A Windows installer anyone can run without admin rights.
 - The installed app updates itself from GitHub Releases.
-- Every pull request runs the build and the tests on Windows (CI).
+- Every pull request and push to `main` runs the build and the tests on Windows; a release needs them green.
 - A version tag builds the installer, tests the packaged app and puts it in a release (CD).
 
 Non-goals: code signing, a portable exe, MSIX/Store, macOS/Linux, Windows notifications, update settings (VS Code's
@@ -78,9 +78,10 @@ them.
 - `autoUpdater.logger` writes to `update.log` in the data dir (`console` goes nowhere in a packaged GUI app), so a
   colleague stuck on an old version can be diagnosed.
 
-### CI (`.github/workflows/ci.yml`)
+### Tests (`.github/workflows/tests.yml`)
 
-- On pull requests and pushes to `main`. `windows-latest`, Node 24, shell `pwsh` (vitest fails under Git Bash).
+- On pull requests and pushes to `main` (Actions minutes are free for this public repo on standard runners).
+  `windows-latest`, Node 24, shell `pwsh` (vitest fails under Git Bash).
 - `npm ci`, `npm run vendor` (with `vendor/downloads` cached, keyed on `hashFiles('vendor.json')`), `npm run build`,
   `npm test`.
 - `test/e2e/crash.test.ts` is skipped when `CI` is set: it needs a recent workspace from `~/.claude/projects` and a
@@ -88,9 +89,10 @@ them.
 
 ### CD (`.github/workflows/release.yml`)
 
-- On a push to `main` that changes `package.json` (developer's choice, 2026-12-05: a merged version bump releases;
-  no manual tag). A first job reads the version and stops if tag `v<version>` exists (no bump) or the version is not
-  `x.y.z[-pre]`. Otherwise, same setup as CI, then:
+- Starts when a Tests run on `main` (a push, not a pull request) finishes successfully (`workflow_run`), so the full test
+  suite gates every release; works on the commit Tests passed on (`workflow_run.head_sha`). Developer's choice,
+  2026-12-05: a merged version bump releases, no manual tag. A first job (ubuntu) reads the version and releases only
+  if it is `x.y.z` and higher than every `v*` tag (`sort -V`); otherwise it stops. Then, same setup as Tests:
   1. (No tag check: the workflow makes the tag.)
   2. `electron-builder --win --dir` (unpacked app in `release/win-unpacked`).
   3. Run `smoke.test.ts` against `release/win-unpacked/MindStack Agent Hub.exe` (the test takes the executable from an
@@ -98,7 +100,7 @@ them.
   4. `electron-builder --win --prepackaged release/win-unpacked --publish always` with
      `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` and `contents: write`: the tested app is what ships.
   5. Tag the commit `v<version>` and push the tag, last: a failed run leaves no tag, so the next push or a re-run
-     retries; the tag pins the draft to the tested commit (publishing a draft without one tags whatever `main` is
+     (or the next successful Tests run on `main`) retries; the tag pins the draft to the tested commit (publishing a draft without one tags whatever `main` is
      then). A tag pushed with `GITHUB_TOKEN` starts no workflow.
 - It uploads the installer, `latest.yml` and the `.blockmap` (differential downloads) to a **draft** release
   (electron-builder's default). A person publishes the draft; installed apps see only published releases. This is the
@@ -138,7 +140,7 @@ own code only: the README says the bundled VSCodium (MIT) and Claude Code extens
   it restarts into the new version (Help shows its version). Repeat with a plain quit instead: the update installs, the
   next start is the new version. `update.log` shows the checks. Time the install, and start the app during it once.
 - `Check for Updates…` on the latest version shows the message box.
-- CI green on the PR; CD on a test tag produces a draft with the three files.
+- Tests green on the PR; after the merge, Release produces a draft with the three files and the tag.
 
 ## Left to the builder
 

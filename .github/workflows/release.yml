@@ -1,12 +1,13 @@
 name: Release
 
-# A merged version bump releases: a push to main whose package.json version has no tag yet builds the installer,
-# smoke-tests the packaged app, uploads it to a draft release and tags the commit v<version>.
+# After a successful Tests run on main: if package.json's version is higher than every release tag, build the
+# installer, smoke-test the packaged app, upload it to a draft release and tag the tested commit v<version>.
 # A person checks the draft and publishes it; installed apps only see published releases.
 on:
-  push:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
     branches: [main]
-    paths: [package.json]
 
 permissions:
   contents: write
@@ -17,32 +18,43 @@ concurrency:
 
 jobs:
   check:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
-      released: ${{ steps.version.outputs.released }}
+      release: ${{ steps.version.outputs.release }}
     steps:
+      # The commit Tests passed on, not whatever main is now.
       - uses: actions/checkout@v7
-      # A tag exists once a release was built (it is pushed last), so package.json changes without a bump are skipped.
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - id: version
         run: |
           tag="v$(node -p "require('./package.json').version")"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a release version: $tag"; exit 1; }
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $tag"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then echo "released=true"; else echo "released=false"; fi >> "$GITHUB_OUTPUT"
-          echo "$tag"
+          # Release tags are made only by this workflow, after a successful build (pushed last).
+          latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+          if [ -z "$latest" ] || { [ "$tag" != "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; }; then
+            echo "release=true" >> "$GITHUB_OUTPUT"; echo "Releasing $tag (latest: ${latest:-none})"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"; echo "No release: $tag is not higher than $latest"
+          fi
 
   release:
     needs: check
-    if: needs.check.outputs.released == 'false'
+    if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
     env:
       TAG: ${{ needs.check.outputs.tag }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -65,9 +77,9 @@ jobs:
         run: npx electron-builder --win --prepackaged release/win-unpacked --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Last, so a failed run leaves no tag and the next push (or a re-run) tries again. Pins the draft to this commit:
-      # without the tag, publishing would create it on whatever main is then. A tag pushed with GITHUB_TOKEN starts no workflow.
+      # Last, so a failed run leaves no tag and the next successful Tests run on main (or a re-run) tries again. Pins the
+      # draft to the tested commit: without the tag, publishing would create it on whatever main is then.
       - name: Tag the released commit
         run: |
-          git tag $env:TAG $env:GITHUB_SHA
+          git tag $env:TAG $env:SHA
           git push origin $env:TAG
