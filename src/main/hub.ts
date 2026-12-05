@@ -44,6 +44,8 @@ export class Hub extends EventEmitter {
   // sessionId -> registry status of chats running in the hub editor, as of the last capture (the only writer).
   private live = new Map<string, string>();
   private stopping = new Set<string>(); // chats the hub itself is stopping: their end of work is no news to the user
+  private restoring = new Set<string>(); // chats restore() has yet to reopen: captures keep their saved open/working
+  private frozen = false; // quitting: the editor tree is being killed, so captures must not save what they see
 
   constructor(private d: HubDeps) { super(); }
 
@@ -84,6 +86,49 @@ export class Hub extends EventEmitter {
     if (!id || !this.d.state.state.sessions.some((s) => s.sessionId === id && s.attention)) return;
     this.d.state.update(id, { attention: false });
     await this.commit();
+  }
+
+  /**
+   * Reopens the chats that were open when the hub last stopped (quit or crash), the last shown one last so it ends up on
+   * screen. Call before the first refresh: the snapshot is taken synchronously, before that capture can overwrite it.
+   * Chats that were working were cut off: they get the attention flag. Never goes through selectSession, which would
+   * clear that flag and unarchive.
+   */
+  restore(): Promise<void> {
+    const open = this.d.state.state.sessions.filter((s) => s.open);
+    for (const s of open) if (s.working) s.attention = true;
+    const last = this.d.state.state.lastShown;
+    const order = [...open.filter((s) => s.sessionId !== last), ...open.filter((s) => s.sessionId === last)].map((s) => s.sessionId);
+    for (const id of order) this.restoring.add(id);
+    return (async () => { for (const id of order) await this.reopen(id); })();
+  }
+
+  private reopen(sessionId: string): Promise<void> {
+    return this.serial(EMBEDDED, async () => {
+      const s = this.d.state.state.sessions.find((x) => x.sessionId === sessionId);
+      try {
+        if (!s) return; // detached meanwhile
+        const running = (await this.d.index.running()).filter((r) => r.sessionId === sessionId);
+        const hubPids = running.length ? await this.d.hubPids(running) : new Set<number>();
+        // Open in VS Code by now: opening it here too would make two editors write one chat.
+        if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
+        await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
+        this.setShowing(sessionId);
+      } catch (e) {
+        if (s) s.open = false;
+        this.d.ui.notify(e instanceof Error ? e.message : String(e));
+      } finally {
+        this.restoring.delete(sessionId);
+        await this.commit();
+      }
+    });
+  }
+
+  /** Quit: chats still working are cut off (attention flag); from now on captures save nothing. */
+  async freeze(busyIds: string[]): Promise<void> {
+    for (const id of busyIds) this.d.state.update(id, { attention: true });
+    this.frozen = true;
+    await this.d.state.save();
   }
 
   private setShowing(sessionId: string): void {
@@ -205,6 +250,7 @@ export class Hub extends EventEmitter {
   }
 
   private async capture(): Promise<void> {
+    if (this.frozen) return;
     const now = this.d.now();
     this.pending = this.pending.filter((p) => now - p.requestedAt < PENDING_TTL_MS);
     const running = await this.d.index.running();
@@ -246,6 +292,7 @@ export class Hub extends EventEmitter {
       const id = s.sessionId, was = this.live.get(id), now = next.get(id);
       const viewed = this.showing.sessionId === id && this.d.focused();
       if (was === 'busy' && now !== 'busy' && !viewed && !this.stopping.has(id)) s.attention = true;
+      if (this.restoring.has(id)) continue;
       s.open = now !== undefined;
       s.working = now === 'busy';
     }

@@ -396,6 +396,54 @@ describe('attention', () => {
   });
 });
 
+describe('quit and restore', () => {
+  const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id)!;
+  const openedIds = () => embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
+
+  it('restores open chats, lastShown last, flags the ones that were working, and keeps archived ones archived', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.update(S2, { open: true });
+    state.update(S, { open: true, working: true, archived: true });
+    state.state.lastShown = S2;
+    state.state.sessions.reverse(); // S2 first in state: lastShown must still open last
+    const p = hub.restore();
+    registry = []; await hub.refresh(); // the first capture sees nothing live yet
+    expect(sess(S2).open).toBe(true);
+    await p;
+    expect(openedIds()).toEqual([S, S2]);
+    expect(sess(S)).toMatchObject({ attention: true, archived: true });
+    expect(sess(S2).attention).toBeFalsy();
+  });
+
+  it('restores nothing when no chat was open', async () => {
+    await hub.restore();
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('skips a chat that is now open in VS Code', async () => {
+    state.update(S, { open: true });
+    registry = [run(99, S, CWD, 'idle', 'claude-vscode')];
+    await hub.restore();
+    expect(embedded!.calls).toEqual([]);
+    expect(sess(S).open).toBe(false);
+  });
+
+  it('a chat that fails to reopen loses open and the error is shown', async () => {
+    state.update(S, { open: true });
+    embedded!.call.mockRejectedValueOnce(new Error('boom'));
+    await hub.restore();
+    expect(sess(S).open).toBe(false);
+    expect(d.notes).toContain('boom');
+  });
+
+  it('freeze flags the busy chats and stops captures from writing', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    await hub.freeze([S]);
+    registry = []; await hub.refresh();
+    expect(sess(S)).toMatchObject({ open: true, working: true, attention: true });
+  });
+});
+
 describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];

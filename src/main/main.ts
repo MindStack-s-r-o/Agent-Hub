@@ -156,6 +156,7 @@ function createWindow(): void {
   win.on('resize', layout);
   // Closing goes through before-quit so the busy-chat warning always applies.
   win.on('close', (e) => { if (!shutdownDone) { e.preventDefault(); app.quit(); } });
+  win.on('focus', () => { hub?.onWindowFocus().catch((err) => console.error('focus update failed:', errText(err))); });
   window = win;
   left = view;
   void wc.loadFile(path.join(appDir, 'dist', 'renderer', 'left.html'));
@@ -227,6 +228,8 @@ async function start(): Promise<void> {
   helperServer.on('strayPanel', () => h.strayPanel());
   hub = h;
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh
+  // Before any refresh: restore() snapshots which chats were open before a capture can overwrite that.
+  h.restore().catch((e) => status(errText(e)));
   unwatch = index.watch(refresh);
   vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   await refresh();
@@ -246,8 +249,10 @@ function init(): void {
     showWindow(false);
     shutdown = (async () => {
       let ask = '';
+      let busy: string[] = [];
       try {
-        const n = hub ? (await hub.busySessions()).length : 0;
+        busy = hub ? await hub.busySessions() : [];
+        const n = busy.length;
         if (n) ask = `${n === 1 ? '1 chat is' : `${n} chats are`} still working. Quit anyway?`;
       } catch (err) {
         console.error('busySessions failed:', errText(err));
@@ -259,6 +264,8 @@ function init(): void {
         showWindow(false);
       }
       quitting = true;
+      // Before the editor tree dies: keep which chats were open for the next start, and flag the ones cut off mid-work.
+      try { await hub?.freeze(busy); } catch (err) { console.error('saving the chat states failed:', errText(err)); }
       // Let an in-flight startup notice `quitting` (bounded: the server start can take a while), then clean up what it started.
       await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
       unwatch?.();
