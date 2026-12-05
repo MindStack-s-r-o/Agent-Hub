@@ -2,3 +2,5 @@ node_modules
 dist
 helper/dist
 vendor/
+.superpowers
+.temp
