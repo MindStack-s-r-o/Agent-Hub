@@ -388,6 +388,16 @@ describe('attention', () => {
     expect(s0().attention).toBeFalsy();
   });
 
+  it('a chat reopened after a reload is flagged again when it later finishes unseen', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    await hub.reloadEditor(); // its refresh still sees the old process: S stays in the stopping set
+    await hub.refresh();
+    await hub.selectSession(S); // e.g. reopenShowing after the reload: a new process, never seen absent
+    focusedFlag = false;
+    await workThenIdle();
+    expect(s0().attention).toBe(true);
+  });
+
   it('persists open and working from each capture', async () => {
     registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
     expect(s0()).toMatchObject({ open: true, working: true });
@@ -434,6 +444,42 @@ describe('quit and restore', () => {
     await hub.restore();
     expect(sess(S).open).toBe(false);
     expect(d.notes).toContain('boom');
+  });
+
+  it('freeze also stops a capture already in flight from saving', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    d.index.running = async () => { await gate; return []; }; // the editor tree dies while this capture waits
+    const inFlight = hub.refresh();
+    await hub.freeze([S]);
+    release(); await inFlight;
+    const onDisk = (await StateStore.load(path.join(dir, 'state.json'))).state.sessions[0]!;
+    expect(onDisk).toMatchObject({ open: true, attention: true });
+  });
+
+  it('a user click during restore wins: the editor ends on the clicked chat', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.update(S, { open: true });
+    state.update(S2, { open: true });
+    state.state.lastShown = S2;
+    const p = hub.restore(); // reopens S, then S2
+    const click = hub.selectSession(S); // queued behind reopen(S), before reopen(S2)
+    await Promise.all([p, click]);
+    expect(openedIds().at(-1)).toBe(S);
+    expect(state.state.lastShown).toBe(S);
+  });
+
+  it('a new chat started during restore is not covered: the remaining chats stay stopped', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.update(S, { open: true });
+    state.update(S2, { open: true });
+    const p = hub.restore(); // reopens S, then S2
+    const created = hub.newSession(CWD); // queued behind reopen(S), before reopen(S2)
+    await Promise.all([p, created]);
+    expect(openedIds()).toEqual([S]);
+    expect(embedded!.calls.at(-1)![0]).toBe('new');
+    expect(sess(S2).open).toBe(false);
   });
 
   it('freeze flags the busy chats and stops captures from writing', async () => {

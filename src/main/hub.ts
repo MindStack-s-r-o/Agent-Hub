@@ -46,6 +46,7 @@ export class Hub extends EventEmitter {
   private stopping = new Set<string>(); // chats the hub itself is stopping: their end of work is no news to the user
   private restoring = new Set<string>(); // chats restore() has yet to reopen: captures keep their saved open/working
   private frozen = false; // quitting: the editor tree is being killed, so captures must not save what they see
+  private userPicked = false; // the user selected or started a chat: restore must not take the screen from it
 
   constructor(private d: HubDeps) { super(); }
 
@@ -100,7 +101,12 @@ export class Hub extends EventEmitter {
     const last = this.d.state.state.lastShown;
     const order = [...open.filter((s) => s.sessionId !== last), ...open.filter((s) => s.sessionId === last)].map((s) => s.sessionId);
     for (const id of order) this.restoring.add(id);
-    return (async () => { for (const id of order) await this.reopen(id); })();
+    return (async () => {
+      for (const id of order) await this.reopen(id);
+      // The user picked a chat meanwhile: the reopens after it covered it, so put it back on screen.
+      const picked = this.userPicked && this.d.state.state.sessions.find((s) => s.sessionId === this.showing.sessionId);
+      if (picked) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { sessionId: picked.sessionId, folder: picked.cwd })));
+    })();
   }
 
   private reopen(sessionId: string): Promise<void> {
@@ -108,12 +114,16 @@ export class Hub extends EventEmitter {
       const s = this.d.state.state.sessions.find((x) => x.sessionId === sessionId);
       try {
         if (!s) return; // detached meanwhile
+        if (this.userPicked && this.showing.sessionId === sessionId) return; // the user opened it already
+        // A new chat is on screen and has no id to switch back to yet: leave the rest stopped rather than cover it.
+        if (this.showing.pendingId) { s.open = false; return; }
         const running = (await this.d.index.running()).filter((r) => r.sessionId === sessionId);
         const hubPids = running.length ? await this.d.hubPids(running) : new Set<number>();
         // Open in VS Code by now: opening it here too would make two editors write one chat.
         if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
+        this.stopping.delete(sessionId);
         await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
-        this.setShowing(sessionId);
+        if (!this.userPicked) this.setShowing(sessionId); // a chat the user picked stays the one that counts as shown
       } catch (e) {
         if (s) s.open = false;
         this.d.ui.notify(e instanceof Error ? e.message : String(e));
@@ -138,6 +148,7 @@ export class Hub extends EventEmitter {
 
   async selectSession(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
+    this.userPicked = true;
     return this.serial(EMBEDDED, async () => {
       const running = await this.d.index.running();
       // Not running anywhere (the usual case): skip the process listing.
@@ -147,6 +158,7 @@ export class Hub extends EventEmitter {
       if (there.length) this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
       // An archived chat never opens as archived: opening it unarchives it.
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
+      this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
       await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
       this.setShowing(sessionId);
       this.d.state.update(sessionId, { attention: false });
@@ -156,6 +168,7 @@ export class Hub extends EventEmitter {
 
   newSession(folder: string): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
+    this.userPicked = true;
     return this.serial(EMBEDDED, async () => {
       const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
       this.pending.push(p);
@@ -215,7 +228,12 @@ export class Hub extends EventEmitter {
       if (!mine.length) return 'none';
       if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm('This chat is still working. Stopping it ends what it is doing.', ['Stop', 'Cancel']) !== 0) return 'cancelled';
       this.stopping.add(sessionId);
-      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
+      try {
+        await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
+      } catch (e) {
+        this.stopping.delete(sessionId); // still running: its end of work stays news
+        throw e;
+      }
       if (this.showing.sessionId === sessionId) this.showing = {};
       this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
       return 'closed';
@@ -363,7 +381,8 @@ export class Hub extends EventEmitter {
   private folderLock(folder: string): string { return 'f:' + folderKey(folder); }
 
   private async commit(): Promise<void> {
-    await this.d.state.save();
+    // Quitting: freeze() saved the last state worth keeping; a write still in flight would record the dying editor.
+    if (!this.frozen) await this.d.state.save();
     this.emit('changed');
   }
 
