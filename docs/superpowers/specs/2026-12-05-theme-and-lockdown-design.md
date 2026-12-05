@@ -274,6 +274,26 @@ sentence "The palette (F1) stays usable by design…" marked superseded. Verific
 `docs/verification-2026-12.md`: palette keys do nothing; Windows light/dark switch flips editor, panel and window
 live; the chat checks of the anti-goals.
 
+### 7. Amendment (owner, 2026-12-05): Dark+ and Light+ instead of the 2026 pair
+
+The owner chose the classic pair: **Dark+** (`dark_plus.json`, setting value `Dark+`) and **Light+**
+(`light_plus.json`, setting value `Light+`). These ids are in the bundle's theme list
+(`{id:"Dark+",…path:"./themes/dark_plus.json"}`). This replaces "Dark 2026 / Light 2026" everywhere in this design:
+the machine settings (section 1), the build's theme files (section 2), the docs.
+
+Unlike the 2026 themes, Dark+ and Light+ leave most workbench colors to VS Code's built-in defaults (its color
+registry). Resolved from the JSON chain, Dark+ lacks 16 of the 18 panel tokens and Light+ lacks 15. So section 2's
+fallback map now carries VS Code's registry defaults for those tokens, read once from the bundle's `workbench.js`
+(`le("<token>", {dark:…, light:…})`) and written into `scripts/theme.mjs` with a comment naming the source. Derived
+defaults are computed the way the registry does: `kv(c, f)` = lighten (HSL `l + l*f`), `Zu(c, f)` = darken, `ki(c, f)`
+= transparency (alpha `f`). A token whose default is another token takes that token's value (for example
+`sideBar.foreground` → `foreground`, `quickInput.background` → `editorWidget.background`). A `null` default (no
+color: `sideBar.border`, `widget.border`, `button.border` via `contrastBorder`) becomes `transparent`. The build still
+fails on a token with neither a theme value nor a fallback.
+
+Cost: these fallbacks no longer refresh themselves with a bundle update. That's accepted: Dark+/Light+ and the
+registry defaults behind them are long-stable. The owner accepted this on 2026-12-05.
+
 ## Constraints
 
 - `left.html` CSP: `style-src 'self'` (theme.css is a file).

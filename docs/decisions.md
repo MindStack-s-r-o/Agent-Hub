@@ -185,7 +185,8 @@ chat runs in it, each in its own folder (D23): one extension host instead of one
 (D22); nothing is downloaded, installed or patched at run time, and VS Code need not be installed.
 The window has no tab bar (`workbench.editor.showTabs: none`), and the view drops Ctrl+W, Ctrl+Shift+W
 and Ctrl+F4 by key code (also from inside a chat frame; AltGr passes), and the seeded user keybindings unbind
-the Ctrl+K close chords (W, U, Ctrl+W, Ctrl+Shift+W), so a keystroke can't close a chat behind the hub's back.
+the Ctrl+K close chords (W, U, Ctrl+W, Ctrl+Shift+W), so a keystroke can't close a chat behind the hub's back
+(superseded by D30: the key allow list drops Ctrl+K, Ctrl+W and Ctrl+F4, and the keybindings seed was removed).
 The hub itself closes a chat on request: "Close" in the context menu opens the chat and closes the active Claude
 tab (`closeActive`), which ends its `claude.exe`; Detach does the same first, and Quit counts every busy chat in
 the hub editor, listed or not. ~~The palette (F1) stays usable by design: "View: Close Editor" still closes a panel
@@ -281,9 +282,11 @@ Supersedes "created on first use" in the 2026-12-04 design.
 
 ### D30. One look, no editor controls — owner
 The embedded VSCodium is only the surface the chat lives on, so it gets one look and no controls. **Look:** the editor is
-pinned to Dark 2026 and Light 2026 (machine settings). The left panel does not pick its own colors: `scripts/build.mjs`
+pinned to Dark+ and Light+ (machine settings). The left panel does not pick its own colors: `scripts/build.mjs`
 copies the tokens it uses from those two theme files into `theme.css` and fails the build if one is missing, so a bundle
-update can't drop a color silently. A System / Light / Dark button in the panel header sets Electron's
+update can't drop a color silently. Dark+ and Light+ leave most of those colors to VS Code's color registry, so
+`scripts/theme.mjs` carries the registry defaults (read once from the bundle) as fallbacks; they do not refresh on a bundle update.
+A System / Light / Dark button in the panel header sets Electron's
 `nativeTheme.themeSource`; that drives `prefers-color-scheme` in both views, so the editor, the panel and the window
 background follow live, and the choice is saved in `state.json`. **Lockdown:** three layers (hidden chrome, a key allow
 list in place of the old block list, and VS Code's own `commands.filters` setting that refuses listed command ids from

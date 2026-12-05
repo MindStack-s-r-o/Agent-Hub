@@ -31,8 +31,8 @@ describe('themeCss', () => {
   });
 
   it('throws on a missing token and names it', () => {
-    const { focusBorder: _, ...dark } = full();
-    expect(() => themeCss(dark, full())).toThrow(/dark.*focusBorder/);
+    const { 'editor.background': _, ...dark } = full();
+    expect(() => themeCss(dark, full())).toThrow(/dark.*editor.background/);
   });
 
   it('uses a fallback for a missing token', () => {
@@ -41,8 +41,10 @@ describe('themeCss', () => {
   });
 });
 
-describe.skipIf(!existsSync(`${DIR}/2026-dark.json`))('bundled 2026 themes', () => {
-  it('resolve to every token the panel uses', () => {
-    expect(() => themeCss(resolveTheme(`${DIR}/2026-dark.json`), resolveTheme(`${DIR}/2026-light.json`))).not.toThrow();
+describe.skipIf(!existsSync(`${DIR}/dark_plus.json`))('bundled Dark+ and Light+ themes', () => {
+  it('resolve to every token the panel uses, registry defaults filling the gaps', () => {
+    const css = themeCss(resolveTheme(`${DIR}/dark_plus.json`), resolveTheme(`${DIR}/light_plus.json`));
+    expect(css).toContain('--vscode-sideBar-background: #252526');
+    expect(css).toContain('--vscode-button-background: #007ACC');
   });
 });

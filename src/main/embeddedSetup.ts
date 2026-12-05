@@ -7,8 +7,8 @@ export const MACHINE_SETTINGS = {
   'workbench.editor.showTabs': 'none', 'workbench.editor.editorActionsLocation': 'hidden', 'breadcrumbs.enabled': false, 'window.commandCenter': false,
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
-  'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark 2026',
-  'workbench.preferredLightColorTheme': 'Light 2026', 'workbench.colorTheme': 'Dark 2026',
+  'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
+  'workbench.preferredLightColorTheme': 'Light+', 'workbench.colorTheme': 'Dark+',
 };
 
 const W = 'workbench.action.', T = W + 'terminal.', X = 'workbench.extensions.action.';

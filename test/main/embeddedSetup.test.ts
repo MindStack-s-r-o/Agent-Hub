@@ -53,10 +53,10 @@ describe('mergeUserSettings', () => {
 });
 
 describe('theme, menu bar and command filter', () => {
-  it('pins the 2026 theme pair and follows the color scheme', () => {
+  it('pins the Dark+ / Light+ pair and follows the color scheme', () => {
     expect(MACHINE_SETTINGS).toMatchObject({
-      'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark 2026',
-      'workbench.preferredLightColorTheme': 'Light 2026', 'workbench.colorTheme': 'Dark 2026',
+      'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
+      'workbench.preferredLightColorTheme': 'Light+', 'workbench.colorTheme': 'Dark+',
     });
   });
 

@@ -88,8 +88,8 @@ Setup for the whole run:
 
     Step added after the final review (M1), not yet run: Ctrl+K, then W (Close All Editors in Group), and Ctrl+K, then U (Close
     Unmodified Editors), with focus in the chat and with a chat busy: the chat stays open and nothing is interrupted
-    (the hub seeds `keybindings.json` that unbinds them; Ctrl+K Ctrl+W and Ctrl+K Ctrl+Shift+W too). If you have your own
-    keybindings in the hub editor, they are kept. Result: not yet run.
+    (superseded by D30: the key allow list drops Ctrl+K, so the chord never reaches the editor; the keybindings seed that unbound
+    these chords was removed). Result: not yet run.
 
 ## Reload, quit, start
 

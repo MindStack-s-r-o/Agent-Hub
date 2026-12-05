@@ -29,9 +29,9 @@ scope (window default) work here; application-scoped ones go to the user seed (s
 | Layout control and command center | `workbench.layoutControl.enabled: false`, `window.commandCenter: false` | `embeddedSetup.ts` | The command center is a search box that opens Quick Open | No title-bar search. Remove the keys | D30 |
 | Tabs, editor title actions, breadcrumbs | `workbench.editor.showTabs: none`, `workbench.editor.editorActionsLocation: hidden`, `breadcrumbs.enabled: false` | `embeddedSetup.ts` | A tab or a title button could close, split or move a chat | A chat can only be closed from the hub's menu. Remove the keys | D21 |
 | Secondary side bar | `workbench.secondarySideBar.defaultVisibility: hidden` | `embeddedSetup.ts` | A second place a chat could open | Remove the key | D24 |
-| Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | D21 |
+| Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | 2026-12-04-agent-hub-design.md |
 | Claude's location and onboarding | `claudeCode.preferredLocation: panel`, `claudeCode.hideOnboarding: true` | `embeddedSetup.ts` | Chats open as editor panels the hub controls, with no first-run screens | Remove the keys | D21 |
-| One theme pair | `window.autoDetectColorScheme: true`, `workbench.preferredDarkColorTheme` and `workbench.preferredLightColorTheme` set to Dark 2026 / Light 2026, `workbench.colorTheme: Dark 2026` | `embeddedSetup.ts` | The left panel copies those two themes at build time, so the whole app looks like one UI | No other theme. Change the names here and the theme files read by `scripts/build.mjs` together | D30 |
+| One theme pair | `window.autoDetectColorScheme: true`, `workbench.preferredDarkColorTheme` and `workbench.preferredLightColorTheme` set to Dark+ / Light+, `workbench.colorTheme: Dark+` | `embeddedSetup.ts` | The left panel copies those two themes at build time, so the whole app looks like one UI | No other theme. Change the names here and the theme files read by `scripts/build.mjs` together | D30 |
 
 ## 2. User-settings seed (`USER_SETTINGS_SEED`)
 
@@ -82,7 +82,7 @@ key-up and character events pass. The list also covers keys typed inside the cha
 | Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
 |---|---|---|---|---|---|
 | Typing, Enter, Esc, Tab, arrows, Home/End, PageUp/PageDown, Backspace, Delete (also with Shift) | allowed | `src/main/viewSecurity.ts` | The chat needs them | n/a | D30 |
-| AltGr characters (Czech `@`, `{`, `€`, dead keys) | allowed: Ctrl+Alt with a single non-ASCII-letter character, or `Dead` | `viewSecurity.ts` | A Ctrl+Alt+letter would be a VS Code chord (Ctrl+Alt+B toggles the side bar), and a layout with no AltGr mapping reports the base letter | Ctrl+Alt+arrows and other Ctrl+Alt chords drop | D21, D30 |
+| AltGr characters (Czech `@`, `{`, `€`, dead keys) | allowed: Ctrl+Alt with a single character that is not an ASCII letter (non-ASCII characters, ASCII digits and punctuation pass too), or `Dead` | `viewSecurity.ts` | A Ctrl+Alt+letter would be a VS Code chord (Ctrl+Alt+B toggles the side bar), and a layout with no AltGr mapping reports the base letter | Ctrl+Alt+arrows and other Ctrl+Alt chords drop | D21, D30 |
 | Alt+Enter | allowed | `viewSecurity.ts` | Newline in the chat input | Every other Alt chord drops (Alt+Y, menu mnemonics) | D30 |
 | Chat shortcuts: Ctrl+A/C/V/X/Z/Y/D/F, Ctrl+arrows, Home, End, Backspace, Delete, Enter; Ctrl+Shift+Z and Ctrl+Shift with the same movement keys | allowed | `viewSecurity.ts` | Select all, copy, paste, cut, undo, redo, dictation (Ctrl+D), find in the chat | Ctrl+Shift+X (Extensions), C (terminal), D (Run and Debug), Y (Debug Console) drop | D30 |
 | F1-F12 | dropped | `viewSecurity.ts` | F1 is the palette | Nothing the chat uses | D30 |

@@ -36,11 +36,11 @@ await build({
 });
 
 const THEMES = 'vendor/server/extensions/theme-defaults/themes';
-if (!['2026-dark', '2026-light'].every((n) => existsSync(`${THEMES}/${n}.json`))) {
+if (!['dark_plus', 'light_plus'].every((n) => existsSync(`${THEMES}/${n}.json`))) {
   throw new Error('vendor/ is missing the theme files. Run "npm run vendor" first.');
 }
-const dark = resolveTheme(`${THEMES}/2026-dark.json`);
-const light = resolveTheme(`${THEMES}/2026-light.json`);
+const dark = resolveTheme(`${THEMES}/dark_plus.json`);
+const light = resolveTheme(`${THEMES}/light_plus.json`);
 
 mkdirSync('dist/renderer', { recursive: true });
 writeFileSync('dist/renderer/theme.css', themeCss(dark, light));

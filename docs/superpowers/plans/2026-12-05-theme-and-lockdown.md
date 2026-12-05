@@ -19,7 +19,7 @@ scripts.
 
 ## Global Constraints
 
-- Theme names exactly `Dark 2026` and `Light 2026`; theme files `vendor/server/extensions/theme-defaults/themes/2026-dark.json` and `2026-light.json`.
+- Theme names exactly `Dark+` and `Light+` (amended from Dark 2026 / Light 2026, spec section 7); theme files `vendor/server/extensions/theme-defaults/themes/dark_plus.json` and `light_plus.json`.
 - CSS variable names: `--vscode-` + token with `.` replaced by `-` (e.g. `sideBar.background` → `--vscode-sideBar-background`).
 - `left.html` CSP stays `default-src 'none'; script-src 'self'; style-src 'self'`: theme colors come from a file, never inline.
 - Application-scoped settings (`commands.filters`, `window.menuBarVisibility`) go in `USER_SETTINGS_SEED`, never `MACHINE_SETTINGS`.
@@ -253,6 +253,28 @@ scripts.
 - [ ] **Step 6: Run** `npm test` — Expected: PASS.
 
 - [ ] **Step 7: Commit** with a message saying the lockdown inventory exists and a test keeps it in step with the code.
+
+### Task 8: Switch the pair to Dark+ / Light+ (spec section 7), and doc fixes from the Task 6 review
+
+Runs after Task 6, before Task 5.
+
+**Files:**
+- Modify: `scripts/theme.mjs` (`FALLBACKS`), `scripts/build.mjs` (theme file names), `src/main/embeddedSetup.ts` (`MACHINE_SETTINGS` theme names), `test/scripts/theme.test.ts`, `test/main/embeddedSetup.test.ts`, `docs/lockdown.md`, `docs/decisions.md`, `docs/verification-2026-12.md`
+
+**Interfaces:**
+- Unchanged signatures (`resolveTheme`, `themeCss`, `windowBackgrounds`, `FALLBACKS` shape `{ dark, light }`). Build reads `dark_plus.json` and `light_plus.json`.
+
+- [ ] **Step 1: Update the failing tests.** `embeddedSetup.test.ts`: the theme test expects `'workbench.preferredDarkColorTheme': 'Dark+'`, `'workbench.preferredLightColorTheme': 'Light+'`, `'workbench.colorTheme': 'Dark+'`. `theme.test.ts`: the bundled-themes test resolves `dark_plus.json` / `light_plus.json` (skip if absent) and asserts `themeCss` does not throw, plus `--vscode-sideBar-background: #252526` (dark) and `--vscode-button-background: #007ACC` (light) appear.
+
+- [ ] **Step 2: Run** `npx vitest run test/scripts/theme.test.ts test/main/embeddedSetup.test.ts` — Expected: FAIL.
+
+- [ ] **Step 3: Fill `FALLBACKS`** for every `THEME_TOKENS` entry Dark+ / Light+ lack (resolve both chains to list them), using the registry defaults from `vendor/server/out/vs/code/browser/workbench/workbench.js` per spec section 7. Values already read from the bundle: `sideBar.background` `#252526`/`#F3F3F3`; `foreground` `#CCCCCC`/`#616161` (→ `sideBar.foreground`, `button.secondaryForeground`); `descriptionForeground` dark = `foreground` at alpha .7 = `#CCCCCCB3`, light `#717171`; `list.hoverBackground` `#2A2D2E`/`#F0F0F0`; `button.background` `#0E639C`/`#007ACC`; `button.foreground` `#FFFFFF`; `charts.green` `#89D185`/`#388A34`; `focusBorder` `#007FD4`/`#0090F1`; `editorWidget.background` `#252526`/`#F3F3F3` (→ `quickInput.background`); `widget.shadow` dark `#0000005C`; `sideBar.border`, `button.border`, `widget.border` → `transparent`. Compute and confirm in the bundle: `button.secondaryBackground` (`h_` — check which token `h_` is), `button.secondaryHoverBackground` (`kv(h_,.2)` dark, light form in the bundle), `button.hoverBackground` (`kv(Uf,.2)` dark, `Zu(Uf,…)` light), `widget.shadow` light. One comment line above `FALLBACKS`: source and rule (spec 7). Change `build.mjs` to the `_plus` files and its error message stays the same. Change the four theme values in `MACHINE_SETTINGS`.
+
+- [ ] **Step 4: Run** the same tests — Expected: PASS. `npm run build` succeeds; `dist/theme.json` is `{"dark":"#1E1E1E","light":"#FFFFFF"}` (case as in the theme file).
+
+- [ ] **Step 5: Docs.** Replace Dark 2026 / Light 2026 with Dark+ / Light+ in `docs/lockdown.md`, D30 and any new verification check, and mention the registry fallbacks in D30 (one sentence). Task 6 review fixes: in D21 mark "the seeded user keybindings unbind the Ctrl+K close chords …" as superseded by D30 (the allow list drops Ctrl+K/Ctrl+W/Ctrl+F4; the seed was removed); same for verification check 10's keybindings sentence; `lockdown.md` section 1 `chat.disableAIFeatures` row cites `2026-12-04-agent-hub-design.md`, not D21; section 4 AltGr row says ASCII digits and punctuation pass too.
+
+- [ ] **Step 6: Run** `npm test` — Expected: PASS. Commit with a message saying the editor and panel now use Dark+ / Light+ with VS Code's registry defaults filling the colors those themes leave out.
 
 ### Task 7: Check in the real app
 
