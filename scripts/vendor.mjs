@@ -1,4 +1,4 @@
-// Builds vendor/: the pinned VSCodium web server and the D7-patched Claude extension, plus the helper extension.
+// Builds vendor/: the pinned VSCodium web server and the patched Claude extension (D7, folder hook, no in-editor chat opening), plus the helper extension.
 // Run from the repo root. Idempotent: a second run with unchanged inputs prints "up to date".
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { PATCH_FILES, patchExtensionJs } from './patches.mjs';
+import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from './patches.mjs';
 import { computeStamp, isStale, sha256File, verifyHash } from './vendorLib.mjs';
 
 const TAR = 'C:\\Windows\\System32\\tar.exe';
@@ -77,6 +77,19 @@ const patched = patchExtensionJs(src);
 if (!patched.ok) throw new Error(`Patch did not fit: ${patched.missing.join(', ')}`);
 await fs.writeFile(`${extJs}.orig`, src);
 await fs.writeFile(extJs, patched.out);
+
+// Chat UI: drop the fork / slash-menu entries, hide the new-session and history buttons, and fail on any miss.
+const webDir = path.join(claude, 'extension', 'webview');
+const webJs = await fs.readFile(path.join(webDir, 'index.js'), 'utf8');
+const webPatched = patchWebviewJs(webJs);
+if (!webPatched.ok) throw new Error(`Chat UI patch did not fit: ${webPatched.missing.join(', ')}`);
+const missingSelectors = checkSelectors(webJs, CHAT_SELECTORS);
+if (missingSelectors.length) throw new Error(`Chat selectors not found in webview/index.js: ${missingSelectors.join(', ')}`);
+await fs.writeFile(path.join(webDir, 'index.js'), webPatched.out);
+for (const css of ['index.css', 'newLook.css']) await fs.appendFile(path.join(webDir, css), chatCss(CHAT_SELECTORS)); // newLook.css replaces index.css when the "new look" is on
+
+const pkgFile = path.join(claude, 'extension', 'package.json');
+await fs.writeFile(pkgFile, JSON.stringify(patchPackageJson(JSON.parse(await fs.readFile(pkgFile, 'utf8'))), null, 2));
 
 await fs.rm(path.join(vendor, 'server'), { recursive: true, force: true });
 await fs.rm(path.join(vendor, 'extensions'), { recursive: true, force: true });
