@@ -2,20 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src data:">
   <title>MindStack Agent Hub</title>
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="codicon.css">
   <link rel="stylesheet" href="left.css">
 </head>
 <body>
-  <header>
-    <button id="new" type="button">New session</button>
-    <button id="attach" type="button">Attach</button>
-    <button id="theme" type="button" class="icon"></button>
+  <header id="topbar">
+    <i class="codicon codicon-comment-discussion appicon" aria-hidden="true"></i>
+    <nav id="menubar" role="menubar" aria-label="Menu"></nav>
+    <div id="where" hidden>
+      <i class="codicon codicon-folder" aria-hidden="true"></i><span id="folder"></span>
+      <button id="vscode" type="button" class="ab" title="Open Folder in VS Code" aria-label="Open Folder in VS Code" hidden><i class="codicon codicon-vscode" aria-hidden="true"></i></button>
+    </div>
   </header>
-  <main id="list"></main>
-  <footer id="status"></footer>
-  <dialog id="modal"></dialog>
+  <div id="panel-line" class="line" aria-hidden="true"></div>
+  <aside id="side">
+    <button id="new" type="button" class="toprow"><i class="codicon codicon-add" aria-hidden="true"></i>New Session<span class="kbd" aria-hidden="true"><b>Ctrl</b>+<b>N</b></span></button>
+    <button id="attach" type="button" class="toprow"><i class="codicon codicon-plug" aria-hidden="true"></i>Attach Existing Chats</button>
+    <div class="shead"><span class="t" id="sessions-label">Sessions</span><span class="actions">
+      <button id="filter" type="button" class="ab" title="Filter Sessions" aria-label="Filter Sessions"><i id="filter-icon" class="codicon codicon-filter" aria-hidden="true"></i><span id="filter-dot" class="dotb" hidden></span></button>
+      <button id="more" type="button" class="ab" title="More Actions…" aria-label="More Actions…"><i class="codicon codicon-ellipsis" aria-hidden="true"></i></button>
+    </span></div>
+    <div id="side-line" class="line" aria-hidden="true"></div>
+    <div id="tree" class="tree" role="tree" aria-labelledby="sessions-label"></div>
+  </aside>
+  <main id="panel">
+    <!-- mark -->
+    <div id="panel-msg" role="status"></div>
+    <div id="panel-note"></div>
+  </main>
   <script src="left.js"></script>
 </body>
 </html>
