@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { readSessionMeta } from '../../src/main/jsonl.js';
+import { readSessionMeta, readWorktree } from '../../src/main/jsonl.js';
 
 const FIX = path.resolve('test/fixtures');
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -70,6 +70,30 @@ describe('readSessionMeta', () => {
     const filler = JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) }) + '\n';
     const f = await tmpFile(`${ID}.jsonl`, filler.repeat(200) + JSON.stringify({ type: 'assistant', isApiErrorMessage: true }) + '\n');
     expect((await readSessionMeta(f))!.apiError).toBe(true);
+  });
+
+  describe('readWorktree', () => {
+    const enter = (p: string) => ({ type: 'worktree-state', worktreeSession: { originalCwd: 'C:\\R', worktreePath: p } });
+    const exit = { type: 'worktree-state', worktreeSession: null };
+    const filler = (n: number) => JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) }).concat('\n').repeat(n);
+
+    it('gives the newest worktree, or null after it exited', async () => {
+      expect(await readWorktree(await tmpFile(`${ID}.jsonl`, lines([exit, enter('C:\\R\\wt')])))).toBe('C:\\R\\wt');
+      expect(await readWorktree(await tmpFile(`${ID}.jsonl`, lines([enter('C:\\R\\wt'), exit])))).toBeNull();
+      expect(await readWorktree(await tmpFile(`${ID}.jsonl`, lines([{ type: 'user' }])))).toBeNull();
+    });
+
+    it('reads further back than the first chunk, and never mistakes an old head record for the current one', async () => {
+      const f = await tmpFile(`${ID}.jsonl`, lines([enter('C:\\R\\old')]) + filler(50) + lines([exit]) + filler(400));
+      expect(await readWorktree(f, { startBytes: 64 * 1024 })).toBeNull();
+      const g = await tmpFile(`${ID}.jsonl`, filler(50) + lines([enter('C:\\R\\wt')]) + filler(400));
+      expect(await readWorktree(g, { startBytes: 64 * 1024 })).toBe('C:\\R\\wt');
+    });
+
+    it('gives up past maxBytes', async () => {
+      const f = await tmpFile(`${ID}.jsonl`, lines([enter('C:\\R\\wt')]) + filler(400));
+      expect(await readWorktree(f, { startBytes: 64 * 1024, maxBytes: 128 * 1024 })).toBeNull();
+    });
   });
 
   it('returns null for a missing file', async () => {

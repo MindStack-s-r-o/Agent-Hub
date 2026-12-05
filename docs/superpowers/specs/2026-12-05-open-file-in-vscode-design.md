@@ -52,7 +52,9 @@ The developer picked C.
    - inside `openFile`, right after the directory check (where the resolved absolute path `o` and location `t` are
      known), `if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd);return}`. Claude's own path
      resolution (workspace roots, file-search fallback) still runs first. If the global is absent (no helper), nothing
-     opens rather than the split.
+     opens rather than the split. **Superseded for worktrees by D34 (decisions.md):** the call also passes `e` (the link
+     as the chat page sent it) and the panel's session id, and the hub resolves relative links of a chat in a worktree
+     itself. The file-name search finds nothing in the hub anyway (its window has no folder).
    The global follows the folder-hook precedent (`globalThis.__agentHubCwd`). `this.cwd` is the chat's folder: it is the
    hook's result passed to each panel in `setupPanel`; panels the hub did not place get `AGENT_HUB_NO_FOLDER`
    (`helper/src/folders.ts`), which the hub's folder check turns away. Like every patch, a pattern that stops matching

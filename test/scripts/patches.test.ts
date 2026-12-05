@@ -70,8 +70,9 @@ describe('patchExtensionJs', () => {
   it('open-file patch hands only the open_file request to the hub', () => {
     const out = patched(FIXTURE);
     expect(out).toContain('else this.openFile(s,r,{agentHub:!0});return{type:"open_file_response"}');
-    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd);return}let l;try{l=this.panelTab');
+    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]]));return}let l;try{l=this.panelTab');
     expect(out.match(/__agentHubOpenFile/g)).toHaveLength(1);
+    expect(patchExtensionJs(FIXTURE.replace('channels=new Map', 'chans=new Map'))).toEqual({ ok: false, missing: ['open-file'] });
     const call = 'else this.openFile(s,r);return{type:"open_file_response"}';
     expect(patchExtensionJs(`${FIXTURE}\n${call}`)).toEqual({ ok: false, missing: ['open-file'] });
     expect(patchExtensionJs(FIXTURE.replace('let l;try{l=this.panelTab?.viewColumn}catch{}', ''))).toEqual({ ok: false, missing: ['open-file'] });
@@ -80,19 +81,25 @@ describe('patchExtensionJs', () => {
 
   it('patched openFile calls the hub only when the open_file marker is passed', async () => {
     const def = patched(FIXTURE).split('\n').find((l) => l.startsWith('async openFile('))!;
-    const run = async (opts: unknown) => {
+    const run = async (opts: unknown, channels: unknown = new Map([['c1', { sessionId: 'S1' }]])) => {
       const handed: unknown[][] = [], shown: unknown[] = [];
       const ctx = {
         globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a) },
-        un: { resolve: (p: string) => p }, Ps: { statSync: () => ({ isDirectory: () => false }) },
+        un: { resolve: (p: string) => `C:\\r\\${p}` }, Ps: { statSync: () => ({ isDirectory: () => false }) },
         J: { Uri: { file: (p: string) => p }, window: { showTextDocument: (s: unknown) => shown.push(s) } },
       };
       const self = vm.runInNewContext(`({cwd:'C:\\\\r',panelTab:{viewColumn:1},${def}})`, ctx);
-      await self.openFile('C:\\r\\a.ts', { startLine: 5 }, opts);
+      self.channels = channels;
+      await self.openFile('a.ts', { startLine: 5 }, opts);
       return { handed, shown };
     };
-    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r']], shown: [] });
+    // The resolved path, the line, the chat's folder, the link as sent, and the panel's session.
+    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', 'S1']], shown: [] });
     expect(await run({ pinned: true })).toEqual({ handed: [], shown: ['C:\\r\\a.ts'] });
+    // No session unless the panel holds exactly one chat; no channels at all (renamed) still opens.
+    const two = new Map([['c1', { sessionId: 'S1' }], ['c2', { sessionId: 'S2' }]]);
+    for (const ch of [new Map(), two, new Map([['c1', {}]]), null])
+      expect((await run({ agentHub: true }, ch)).handed).toEqual([['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', undefined]]);
   });
 });
 

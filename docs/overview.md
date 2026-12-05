@@ -56,7 +56,8 @@ MindStack Agent Hub (Electron)
 ```
 
 Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open Folder in VS Code" and
-`code <folder> -g <file>:<line>` for a file link clicked in a chat (D31).
+`code <folder> -g <file>:<line>` for a file link clicked in a chat (D31). For a chat in a git worktree, the folder is
+that worktree (D34).
 
 Shared between the hub and your normal VS Code: everything in `~\.claude` (chats, login, Claude
 settings). Separate: VS Code settings, extensions and open tabs. A chat that is open in VS Code is not

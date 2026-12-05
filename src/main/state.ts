@@ -1,11 +1,23 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import Store, { type Options } from 'electron-store';
+import pkg from '../../package.json' with { type: 'json' };
 import type { HubSession, HubState } from '../shared/types.js';
-import { writeFileAtomic } from './atomicWrite.js';
+
+/**
+ * electron-store records the app version in state.json and runs the steps keyed above the recorded one. Adding an optional
+ * field needs no migration. Any other change: add a step keyed by the version that releases it, and bump package.json's
+ * version in the same PR (a step keyed above the running version never runs; a test checks this). A step can run again on
+ * a file it already migrated (a save that cannot re-read the file drops the recorded version), so it must leave migrated
+ * data as it is.
+ */
+export const APP_VERSION: string = pkg.version; // what app.getVersion() returns, also in tests (no Electron there)
+export const MIGRATIONS: NonNullable<Options<HubState>['migrations']> = {};
 
 const defaults = (): HubState => ({ port: null, sessions: [], prefs: {} });
 
 // Throws on anything that is not a well-formed state, so load() treats it like corrupt JSON.
-function parseState(text: string): HubState {
+function parseState(text: string): void {
   const j = JSON.parse(text);
   const obj = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
   const ok = obj(j)
@@ -13,30 +25,36 @@ function parseState(text: string): HubState {
     && (j.prefs === undefined || obj(j.prefs))
     && (j.port == null || typeof j.port === 'number');
   if (!ok) throw new Error('bad state shape');
-  return { ...defaults(), ...j };
 }
 
 export class StateStore {
-  private constructor(private file: string, private _state: HubState) {}
+  private constructor(private store: Store<HubState>, private _state: HubState) {}
 
-  static async load(file: string): Promise<StateStore> {
-    let text: string;
+  /** `opts` is for tests; the app always runs APP_VERSION and MIGRATIONS. */
+  static async load(file: string, opts = { version: APP_VERSION, migrations: MIGRATIONS }): Promise<StateStore> {
+    // Checked before electron-store opens the file: it stamps and migrates a file as it opens it, and reads a non-object as {}.
+    let text: string | null = null;
     try {
       text = await fs.readFile(file, 'utf8');
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return new StateStore(file, defaults());
-      throw e;
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
-    try {
-      return new StateStore(file, parseState(text));
-    } catch {
-      // Corrupt: keep it for inspection and start fresh.
-      for (let n = 1; ; n++) {
-        const bad = `${file}.bad-${n}`;
-        try { await fs.access(bad); } catch { await fs.rename(file, bad); break; }
+    if (text !== null) {
+      try {
+        parseState(text);
+      } catch {
+        // Corrupt: keep it for inspection and start fresh.
+        for (let n = 1; ; n++) {
+          const bad = `${file}.bad-${n}`;
+          try { await fs.access(bad); } catch { await fs.rename(file, bad); break; }
+        }
       }
-      return new StateStore(file, defaults());
     }
+    // A failed migration throws (the file is left as it was) rather than starting fresh: it is a bug of this app, not a bad file.
+    const store = new Store<HubState>({
+      cwd: path.dirname(file), name: path.basename(file, '.json'), projectVersion: opts.version, migrations: opts.migrations,
+    });
+    return new StateStore(store, { ...defaults(), ...store.store });
   }
 
   get state(): HubState { return this._state; }
@@ -62,5 +80,6 @@ export class StateStore {
 
   setPref<K extends keyof HubState['prefs']>(k: K, v: HubState['prefs'][K]): void { this._state.prefs[k] = v; }
 
-  save(): Promise<void> { return writeFileAtomic(this.file, JSON.stringify(this._state, null, 2)); }
+  // async: a failed write (sync, atomic) must reject, not throw past callers' .catch().
+  async save(): Promise<void> { this.store.store = this._state; }
 }

@@ -16,6 +16,33 @@ const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
 const last = (recs: Rec[], type: string, key: string) =>
   recs.findLast((r) => r.type === type && str(r[key]))?.[key] as string | undefined;
 
+/**
+ * The worktree the chat is in now: the path in the newest worktree-state record (null once it exited, or none found).
+ * The newest one can lie ~1 MB back during a turn, so the tail read doubles until a record turns up; never the head,
+ * whose record may be long superseded. shortcut: gives up (null) past maxBytes, raise it if chats write records further apart.
+ */
+export async function readWorktree(file: string, opts: { startBytes?: number; maxBytes?: number } = {}): Promise<string | null> {
+  const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
+  let fh;
+  try {
+    fh = await fs.open(file, 'r');
+    const { size } = await fh.stat();
+    for (let len = opts.startBytes ?? 256 * 1024; ; len *= 2) {
+      const start = Math.max(0, size - Math.min(len, maxBytes));
+      const buf = Buffer.alloc(size - start);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, start);
+      const text = buf.toString('utf8', 0, bytesRead);
+      const rec = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text).findLast((r) => r.type === 'worktree-state');
+      if (rec) return str((rec.worktreeSession as Rec | null)?.worktreePath);
+      if (start === 0 || len >= maxBytes) return null;
+    }
+  } catch {
+    return null;
+  } finally {
+    await fh?.close();
+  }
+}
+
 /** Reads only the head and tail of a session file; never the whole of a large one. */
 export async function readSessionMeta(
   file: string,

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { TabInfo } from '../shared/types.js';
 import {
-  HELLO_TIMEOUT_MS, MAX_PAYLOAD, isUuid, replyMac, verifyHelloMac,
+  HELLO_TIMEOUT_MS, MAX_PAYLOAD, MAX_RAW, isUuid, replyMac, verifyHelloMac,
   type CmdArgs, type Command, type HelperToHub, type HubToHelper,
 } from '../shared/protocol.js';
 
@@ -169,8 +169,9 @@ export class HelperServer extends EventEmitter {
       if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId))) {
         return void this.emit('strayPanel', m.sessionId);
       }
-      if (m.type === 'openFile' && nonEmpty(m.folder) && nonEmpty(m.path) && (m.line === undefined || (Number.isInteger(m.line) && m.line > 0))) {
-        return void this.emit('openFile', m.folder, m.path, m.line);
+      if (m.type === 'openFile' && nonEmpty(m.folder) && nonEmpty(m.path) && (m.line === undefined || (Number.isInteger(m.line) && m.line > 0))
+        && (m.raw === undefined || (nonEmpty(m.raw) && m.raw.length <= MAX_RAW)) && (m.sessionId === undefined || isUuid(m.sessionId))) {
+        return void this.emit('openFile', m.folder, m.path, m.line, { raw: m.raw, sessionId: m.sessionId });
       }
       kill();
     });

@@ -178,20 +178,27 @@ describe('createHelperClient', () => {
     const { c } = client();
     await hello;
     const next = () => new Promise<unknown[]>((res) => server.once('openFile', (...a) => res(a)));
+    const S = '11111111-1111-4111-8111-111111111111';
+    const none = { raw: undefined, sessionId: undefined };
     let got = next();
-    c.openFile('C:\\r', 'C:\\r\\a.ts', 7);
-    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', 7]);
-    // The hub closes the socket on a bad line, so each of these arriving at all proves the line was dropped.
+    c.openFile('C:\\r', 'C:\\r\\a.ts', 7, 'a.ts', S);
+    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', 7, { raw: 'a.ts', sessionId: S }]);
+    // The hub closes the socket on a bad value, so each of these arriving at all proves the value was dropped.
     for (const bad of [0, -1, 1.5, '3', undefined]) {
       got = next();
       c.openFile('C:\\r', 'C:\\r\\a.ts', bad);
-      await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', undefined]);
+      await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', undefined, none]);
+    }
+    for (const [raw, sessionId] of [['', 'not-a-uuid'], [3, 7], ['x'.repeat(5000), undefined]]) {
+      got = next();
+      c.openFile('C:\\r', 'C:\\r\\a.ts', 1, raw, sessionId);
+      await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\a.ts', 1, none]);
     }
     got = next();
     c.openFile(undefined, 'C:\\r\\x.ts', 1);
     c.openFile('C:\\r', '', 1);
     c.openFile('C:\\r', 'C:\\r\\b.ts', 2);
-    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\b.ts', 2]);
+    await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\b.ts', 2, none]);
   });
 
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */
