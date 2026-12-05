@@ -187,7 +187,7 @@ async function start(): Promise<void> {
   const h = new Hub({
     state, index, helpers: helperServer, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
-    ui: { notify: (msg) => status(msg), confirm },
+    ui: { notify: (msg) => status(msg), clear: (msg) => { if (notice === msg) status(''); }, confirm },
     now: Date.now, embeddedHelperTimeoutMs: 45_000,
   });
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
@@ -199,6 +199,7 @@ async function start(): Promise<void> {
   unwatch = index.watch(refresh);
   await refresh();
   status('');
+  vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
 }
 

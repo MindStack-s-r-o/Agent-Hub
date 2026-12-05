@@ -10,12 +10,13 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
-  helpers: Pick<HelperServer, 'waitFor'>;
+  helpers: Pick<HelperServer, 'waitFor' | 'get'>;
   views: { show(): void; reveal(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
   hubPids(): Promise<Set<number>>;
-  ui: { notify(msg: string): void; confirm(msg: string, buttons: string[]): Promise<number> };
+  /** clear(msg): empty the notice only if it still shows msg. */
+  ui: { notify(msg: string): void; clear(msg: string): void; confirm(msg: string, buttons: string[]): Promise<number> };
   now(): number; embeddedHelperTimeoutMs: number;
 }
 
@@ -231,7 +232,10 @@ export class Hub extends EventEmitter {
 
   private async embedded() {
     this.d.views.show();
-    const conn = await this.d.helpers.waitFor(this.d.embeddedHelperTimeoutMs);
+    // The editor boots in the background from the start; a click before it is up waits here, so say why nothing happens yet.
+    const starting = this.d.helpers.get() ? null : 'Starting the editor...';
+    if (starting) this.d.ui.notify(starting);
+    const conn = await this.d.helpers.waitFor(this.d.embeddedHelperTimeoutMs).finally(() => { if (starting) this.d.ui.clear(starting); });
     if (!conn) throw new Error('The editor helper did not connect');
     return conn;
   }

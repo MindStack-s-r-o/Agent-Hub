@@ -27,7 +27,8 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; shown: number; revealed: number };
+let d: HubDeps & { opened: string[]; notes: string[]; notice: string; shown: number; revealed: number };
+let connected: boolean;
 let hub: Hub;
 let nowMs: number;
 
@@ -36,18 +37,21 @@ beforeEach(async () => {
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
-  nowMs = 1000; registry = [];
+  nowMs = 1000; registry = []; connected = true;
   const opened: string[] = [], notes: string[] = [];
   d = {
     state,
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
-    helpers: { waitFor: async () => (embedded ?? null) as unknown as HelperConn | null },
+    helpers: {
+      waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
+      get: () => (connected ? embedded : undefined) as unknown as HelperConn | undefined,
+    },
     views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; } },
     openFolder: async (f) => { opened.push(f); },
     hubPids: async () => new Set([10]),
-    ui: { notify: (m) => { notes.push(m); }, confirm: async () => 0 },
+    ui: { notify: (m) => { notes.push(m); d.notice = m; }, clear: (m) => { if (d.notice === m) d.notice = ''; }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50,
-    opened, notes, shown: 0, revealed: 0,
+    opened, notes, notice: '', shown: 0, revealed: 0,
   };
   hub = new Hub(d);
 });
@@ -445,4 +449,27 @@ it('never writes under the Claude dir', async () => {
   await real.setArchived(S, true);
   await real.detach(S);
   expect(await hashDir(fix)).toBe(before);
+});
+
+describe('waiting for the editor', () => {
+  const STARTING = 'Starting the editor...';
+
+  it('says so while the editor helper has not connected yet, then clears it', async () => {
+    connected = false;
+    await hub.selectSession(S);
+    expect(d.notes).toEqual([STARTING]);
+    expect(d.notice).toBe('');
+  });
+
+  it('says nothing when the editor is already connected', async () => {
+    await hub.selectSession(S);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('leaves a newer notice in place', async () => {
+    connected = false;
+    d.helpers.waitFor = async () => { d.ui.notify('something else'); return embedded as unknown as HelperConn; };
+    await hub.selectSession(S);
+    expect(d.notice).toBe('something else');
+  });
 });

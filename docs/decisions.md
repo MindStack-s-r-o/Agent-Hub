@@ -267,6 +267,16 @@ extension ids (`agent-hub`, `mindstack.agent-hub-helper`), the partition `persis
 `AGENT_HUB_*` variables, the `agent-hub/v2/...` handshake strings and the `__agentHubCwd` hook. No
 `productName` or `app.setName` (Electron's own paths would move).
 
+### D29. The editor boots at start, hidden — build
+Owner report: the first chat click after a start seemed to hang. The view was created on that click, so the click
+waited for the seed, the workbench, the extension host and the helper's hello behind a hidden pane: about 6 s, and
+about 26 s on the first start after a bundle update (fresh extension copy, scanned on first read). Now `start()` calls
+`views.show()` once the list is up; the view stays hidden until the first open. Measured on scratch data, a click 10 s
+after start shows the chat in 1.5-1.7 s (3 runs). A click before the editor is up shows "Starting the editor..." until
+the helper connects (cleared only if the line still says so). Cost: the extension host runs even in a session where no
+chat is opened. `backgroundThrottling` stays on for the hidden view: turning it off made no measurable difference.
+Supersedes "created on first use" in the 2026-12-04 design.
+
 ## Open items
 
 Smoke run 2026-12-05 (one scripted run after the rename to "MindStack Agent Hub", `verification-2026-12.md`): checks 1-5,
