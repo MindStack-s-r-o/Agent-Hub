@@ -258,7 +258,7 @@ deleted by hand while the hub is closed.
 Settings are seeded through a hidden view that loads the workbench once and writes the user settings into
 IndexedDB; its websockets are cancelled so it never gets an extension host, and the bridge channel is
 armed only when the real view loads. One bridge connection at a time, the newest wins; a replacing hello
-means the editor reloaded ("Reload editor" in the chat menu, D30) and the hub re-opens the chat that was showing. Handshake: D15 (v2).
+means the editor reloaded ("Reload editor" in the chat menu, D30) and the hub re-opens the chat that was showing (after "Reload editor": every chat that was running, the shown one last). Handshake: D15 (v2).
 
 ### D28. The app calls itself MindStack Agent Hub — owner
 The display name is now "MindStack Agent Hub": window title, left panel title, dialogs, status and notify

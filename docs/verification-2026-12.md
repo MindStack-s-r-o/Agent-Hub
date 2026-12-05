@@ -99,7 +99,7 @@ Setup for the whole run:
 ## Reload, quit, start
 
 11. Reload the editor (right-click a chat > Reload editor; if a chat is working it asks first; Ctrl+R and F1 do nothing in this app), then select the chats from check 1 again: each re-opens in
-    its own folder. After a reload with a chat showing, the hub puts that chat back on its own.
+    its own folder. After a reload, the hub puts back on its own every chat that was running, the one showing last.
 
     Result (Task 7, Reload editor item): partly pass — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc, scratch data. One listed
     scratch row (a made-up session id in the scratch `state.json`, never opened; no chat was started). A DOM `contextmenu` on the row ran the real

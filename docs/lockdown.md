@@ -143,4 +143,5 @@ the hub (D24).
 
 With the palette gone, a stuck editor is reloaded from the right-click menu on a chat: **Reload editor** (D30, spec 5a).
 If any chat is working it asks first, because a reload ends every `claude.exe`. With an empty list there is no chat to
-right-click, so there is no reload; nothing is open to be stuck then.
+right-click, so there is no reload; nothing is open to be stuck then. Once the editor is back, the hub reopens every chat
+that was running, the one on screen last (session-states spec).

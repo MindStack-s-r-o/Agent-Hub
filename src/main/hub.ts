@@ -31,6 +31,9 @@ const SCAN_EVERY_MS = 30_000;
 // Opening a chat and starting one both drive the one editor window: they queue in click order.
 const EMBEDDED = 'embedded';
 
+/** ids with `last` moved to the end (when present), so the chat that should end up on screen opens last. */
+const lastOf = (ids: string[], last: string | undefined): string[] => [...ids.filter((id) => id !== last), ...ids.filter((id) => id === last)];
+
 export class Hub extends EventEmitter {
   private pending: PendingChat[] = [];
   private detached = new Set<string>(); // detached while still running: refresh must not re-adopt them
@@ -47,6 +50,7 @@ export class Hub extends EventEmitter {
   private restoring = new Set<string>(); // chats restore() has yet to reopen: captures keep their saved open/working
   private frozen = false; // quitting: the editor tree is being killed, so captures must not save what they see
   private userPicked = false; // the user selected or started a chat: restore must not take the screen from it
+  private afterReload: string[] | undefined; // chats running when Reload editor ran: reopened once the helper is back
 
   constructor(private d: HubDeps) { super(); }
 
@@ -98,8 +102,12 @@ export class Hub extends EventEmitter {
   restore(): Promise<void> {
     const open = this.d.state.state.sessions.filter((s) => s.open);
     for (const s of open) if (s.working) s.attention = true;
-    const last = this.d.state.state.lastShown;
-    const order = [...open.filter((s) => s.sessionId !== last), ...open.filter((s) => s.sessionId === last)].map((s) => s.sessionId);
+    return this.reopenAll(lastOf(open.map((s) => s.sessionId), this.d.state.state.lastShown));
+  }
+
+  /** Reopens these chats one by one in this order (restore and after a reload); a chat the user picks meanwhile wins. */
+  private reopenAll(order: string[]): Promise<void> {
+    this.userPicked = false;
     for (const id of order) this.restoring.add(id);
     return (async () => {
       for (const id of order) await this.reopen(id);
@@ -185,8 +193,14 @@ export class Hub extends EventEmitter {
     });
   }
 
-  /** The editor window restarted its helper: put the chat the user was looking at back. */
+  /**
+   * The editor window restarted its helper. After Reload editor, every chat that was running comes back (the shown one
+   * last); after any other restart, the chat the user was looking at.
+   */
   async reopenShowing(): Promise<void> {
+    const reloaded = this.afterReload;
+    this.afterReload = undefined;
+    if (reloaded?.length) return this.reopenAll(lastOf(reloaded, this.showing.sessionId));
     const id = this.showing.sessionId;
     if (id && this.d.state.state.sessions.some((s) => s.sessionId === id && !s.archived)) await this.selectSession(id);
   }
@@ -350,6 +364,7 @@ export class Hub extends EventEmitter {
       const n = (await this.busySessions()).length;
       if (n && await this.d.ui.confirm(`${n} chat${n === 1 ? ' is' : 's are'} still working. Reloading the editor stops ${n === 1 ? 'it' : 'them'}.`, ['Reload', 'Cancel']) !== 0) return 'cancelled';
       for (const id of this.live.keys()) this.stopping.add(id);
+      this.afterReload = [...this.live.keys()].filter((id) => this.d.state.state.sessions.some((s) => s.sessionId === id));
       this.d.views.reload();
       this.refreshSoon();
       return 'reloaded';

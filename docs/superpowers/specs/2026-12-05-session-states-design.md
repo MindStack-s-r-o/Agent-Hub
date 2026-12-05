@@ -108,6 +108,9 @@ wall (usage limit, login, server error). Restarting the hub drops every open cha
   call plus `showing`, **not** `selectSession`. `selectSession` would clear `attention`, unarchive archived chats, and
   refuse when it sees a foreign `claude-vscode` process. `lastShown` goes last (if it was among them).
 - A chat that fails to reopen shows STOPPED and loses `open`; the failure goes to the status line like other errors.
+- Reload editor (user decision 2026-12-05): it ends every chat, so once the helper reconnects the hub reopens every chat
+  that was running at the reload, the shown one last, through the same path (no flags: the user confirmed the reload).
+  Other helper restarts still reopen only the shown chat.
 ### Dying together with the hub (Windows job object)
 
 The user wants the editor server and every Claude process under it killed by the OS when the hub dies, crashes and

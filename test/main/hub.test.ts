@@ -188,6 +188,36 @@ describe('selectSession', () => {
   });
 });
 
+describe('after Reload editor', () => {
+  const S3 = '33333333-3333-4333-8333-333333333333';
+  const openedIds = () => embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
+
+  it('reopens every chat that was running, the one on screen last, without flags', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached' }); // not running: stays stopped
+    registry = [run(10, S, CWD, 'busy'), run(10, S2, CWD)]; await hub.refresh();
+    await hub.selectSession(S);
+    await hub.reloadEditor();
+    registry = []; await hub.refresh(); // the reload killed them
+    embedded!.calls.length = 0;
+    await hub.reopenShowing(); // the editor's helper reconnected
+    expect(openedIds()).toEqual([S2, S]);
+    expect(state.state.lastShown).toBe(S);
+    expect(state.state.sessions.some((s) => s.attention)).toBe(false);
+  });
+
+  it('a later helper restart without a reload reopens only the shown chat again', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
+    await hub.selectSession(S);
+    await hub.reloadEditor();
+    await hub.reopenShowing();
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(openedIds()).toEqual([S]);
+  });
+});
+
 describe('the one embedded view', () => {
   it('re-opens the showing chat only when a hello replaces an earlier one', async () => {
     const helpers = new EventEmitter(); // wired as main.ts wires the HelperServer
