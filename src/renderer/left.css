@@ -20,6 +20,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .mb { height: 26px; padding: 0 8px; border-radius: 5px; display: flex; align-items: center; }
 .mb:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .mb u { text-decoration: none; }
+/* An update is downloaded: a dot on Help, like VS Code's badge on the gear. */
+.mb.update { position: relative; }
+.mb.update::after { content: ''; position: absolute; top: 4px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--vscode-button-background); }
 #menubar.alt u { text-decoration: underline; }
 #where { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; opacity: .8; }
 #where > .codicon { flex: none; font-size: 14px; }

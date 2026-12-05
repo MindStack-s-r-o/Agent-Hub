@@ -20,6 +20,7 @@
     "@types/vscode": "1.94.0",
     "@types/ws": "^8.18.2",
     "@vscode/vsce": "^4.1.1",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",

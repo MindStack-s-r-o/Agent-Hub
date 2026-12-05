@@ -6,6 +6,7 @@ import { titleBarColors } from '../../scripts/theme.mjs';
 import { counts, type Filter } from '../shared/listModel.js';
 import { toBarBoxes, type BarName } from '../shared/overlay.js';
 import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
+import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
@@ -28,6 +29,7 @@ import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
 import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
+import { Updater, fileLogger, type UpdaterBackend } from './updater.js';
 import { ViewManager } from './views.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
 
@@ -61,6 +63,9 @@ let views: ViewManager | undefined;
 let unwatch: (() => void) | undefined;
 let shutdown: Promise<void> | undefined;
 let shutdownDone = false;
+let updater: Updater | undefined; // only in the packaged app
+let stopUpdates: (() => void) | undefined;
+let restartForUpdate = false; // Restart to Update: the hub's own shutdown runs first, then the installer
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
 let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
@@ -198,6 +203,17 @@ function toggleDevTools(): void {
   if (wc.isDevToolsOpened()) wc.closeDevTools(); else wc.openDevTools({ mode: 'detach' });
 }
 
+// Checks after startup and every 4 hours (the hub stays open for days); the download installs at Restart to Update or the next quit.
+function startUpdates(): void {
+  const { autoUpdater } = updaterPkg;
+  autoUpdater.logger = fileLogger(path.join(dataDir, 'update.log'));
+  updater = new Updater(autoUpdater as unknown as UpdaterBackend, {
+    onState: (s) => { if (s === 'ready') toChrome('hub:ui', 'updateReady' satisfies UiEvent); },
+    onManualResult: (level, text) => messages.show(level, text),
+  });
+  stopUpdates = updater.start(4 * 60 * 60 * 1000);
+}
+
 type Target = { sessionId?: string; folder?: string; confirm?: boolean };
 
 async function runAction(id: ActionId, t: Target = {}): Promise<void> {
@@ -241,6 +257,9 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
     case 'zoomReset': applyZoom(0); return;
     case 'reloadEditor': await readyHub().reloadEditor(); return;
     case 'devtools': toggleDevTools(); return;
+    case 'update':
+      if (updater?.state() === 'ready') { restartForUpdate = true; app.quit(); } else updater?.check(true);
+      return;
     case 'collapseAll': case 'expandAll': toChrome('hub:ui', id satisfies UiEvent); return;
     case 'filter:all': case 'filter:needs': case 'filter:working': toChrome('hub:ui', id.slice(7) as Filter); return;
     default: throw new Error('Unknown action');
@@ -272,7 +291,7 @@ async function openMenu(req: MenuRequest): Promise<void> {
       break;
     }
     case 'more': entries = moreMenu(); break;
-    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: null }); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null }); break;
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
@@ -520,6 +539,7 @@ async function start(): Promise<void> {
   await refresh();
   setProgress(null);
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
+  if (app.isPackaged) startUpdates();
 }
 
 function init(): void {
@@ -545,7 +565,7 @@ function init(): void {
       }
       if (ask) {
         showWindow(true); // the confirm dialog is modal to the window
-        if (await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; return; }
+        if (await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; restartForUpdate = false; return; }
         showWindow(false);
       }
       quitting = true;
@@ -554,11 +574,14 @@ function init(): void {
       // Let an in-flight startup notice `quitting` (bounded: the server start can take a while), then clean up what it started.
       await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
       unwatch?.();
+      stopUpdates?.();
       try { views?.destroy(); } catch (err) { console.error('view destroy failed:', errText(err)); }
       // Never block quit on cleanup: taskkill can report a descendant exiting mid-kill even though the tree is dead.
       try { await serveWeb?.stop(); } catch (err) { console.error('editor server stop failed:', errText(err)); }
       try { await helperServer.stop(); } catch (err) { console.error('helper server stop failed:', errText(err)); }
       shutdownDone = true;
+      // quitAndInstall starts the installer at once, so only now that the server tree is gone; quit ourselves too in case it fails.
+      if (restartForUpdate) updater?.install();
       app.quit();
     })();
   });
