@@ -16,7 +16,7 @@ import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
 import { StateStore } from './state.js';
 import { ViewManager } from './views.js';
-import { VsCodeCli, locateVsCode } from './vscode.js';
+import { VsCodeCli, findVsCode } from './vscode.js';
 
 const LEFT_WIDTH = 300;
 
@@ -47,6 +47,7 @@ let shutdown: Promise<void> | undefined;
 let shutdownDone = false;
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
+let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
 let browsed: string | null = null; // last folder picked with Browse: the only free-form folder hub:new accepts
 
 const confirm = async (message: string, buttons: string[]): Promise<number> => {
@@ -101,7 +102,7 @@ function registerIpc(): void {
     Menu.buildFromTemplate([
       { label: s.archived ? 'Unarchive' : 'Archive', click: act(() => h.setArchived(id, !s.archived)) },
       { label: 'Detach', click: act(() => h.detach(id)) },
-      { label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) },
+      ...(vsCode ? [{ label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) }] : []),
       { type: 'separator' },
       { label: 'Copy session ID', click: () => clipboard.writeText(id) },
     ]).popup({ window });
@@ -136,8 +137,10 @@ async function start(): Promise<void> {
   const vendorDir = path.join(appDir, 'vendor');
   const serverDir = path.join(vendorDir, 'server');
   if (!fs.existsSync(path.join(serverDir, 'node.exe'))) throw new Error(`The editor server is missing (${serverDir}). Run "npm run vendor".`);
-  const install = locateVsCode();
   const env = buildCleanEnv();
+  const install = findVsCode();
+  const code = install && new VsCodeCli(install, env);
+  vsCode = code;
   const helper = await helperServer.start();
   if (quitting) return; // shutdown awaits this function, then stops what was started
   const port = await pickPort(state.state.port);
@@ -187,7 +190,7 @@ async function start(): Promise<void> {
 
   const h = new Hub({
     state, index, helpers: helperServer, views: vm, hubPids,
-    openFolder: (f) => new VsCodeCli(install, env).openFolder(f),
+    openFolder: code && ((f) => code.openFolder(f)),
     ui: { notify: (msg) => status(msg), confirm },
     now: Date.now, embeddedHelperTimeoutMs: 45_000,
   });

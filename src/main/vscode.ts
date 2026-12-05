@@ -2,35 +2,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CHILD_TIMEOUT_MS, runCapture } from './exec.js';
 
-export interface VsCodeInstall { codeExe: string; cliJs: string; tunnelExe: string; commit: string }
+export interface VsCodeInstall { codeExe: string; cliJs: string }
 
-export function locateVsCode(): VsCodeInstall {
-  const root = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code');
-  const notFound = () => new Error(`VS Code not found at ${root}`);
-  const codeExe = path.join(root, 'Code.exe');
-  if (!fs.existsSync(codeExe)) throw notFound();
+type Env = Record<string, string | undefined>;
 
-  const productOf = (d: string) => path.join(root, d, 'resources', 'app', 'product.json');
-  // code.cmd names the version dir VS Code itself runs; old dirs can linger after an update.
-  let dir: string | undefined;
-  try {
-    dir = /\.\.\\([^\\"]+)\\resources\\app\\out\\cli\.js/i.exec(fs.readFileSync(path.join(root, 'bin', 'code.cmd'), 'utf8'))?.[1];
-  } catch { /* fall through to scan */ }
-  // shortcut: scan picks the first dir with product.json, only used when code.cmd is unreadable.
-  dir ??= (() => { try { return fs.readdirSync(root).find((d) => fs.existsSync(productOf(d))); } catch { return undefined; } })();
-  if (!dir) throw notFound();
+// VS Code is optional (only "Open in VS Code" uses it): null when absent, never throws.
+export function findVsCode(
+  env: Env = process.env,
+  exists: (p: string) => boolean = fs.existsSync,
+  read: (p: string) => string = (p) => fs.readFileSync(p, 'utf8'),
+): VsCodeInstall | null {
+  const roots: string[] = [];
+  if (env.LOCALAPPDATA) roots.push(path.join(env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code'));
+  if (env.ProgramFiles) roots.push(path.join(env.ProgramFiles, 'Microsoft VS Code'));
+  const onPath = (env.Path ?? env.PATH ?? '').split(';').find((d) => d && exists(path.join(d, 'code.cmd')));
+  if (onPath) roots.push(path.dirname(onPath));
 
-  let commit: unknown;
-  try { commit = JSON.parse(fs.readFileSync(productOf(dir), 'utf8')).commit; } catch { throw notFound(); }
-  if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) throw notFound();
-  return {
-    codeExe,
-    cliJs: path.join(root, dir, 'resources', 'app', 'out', 'cli.js'),
-    tunnelExe: path.join(root, 'bin', 'code-tunnel.exe'),
-    commit,
-  };
+  for (const root of roots) {
+    const codeExe = path.join(root, 'Code.exe');
+    if (!exists(codeExe)) continue;
+    // code.cmd names the version dir VS Code itself runs (old dirs can linger after an update); older builds have no such dir.
+    let dir = '';
+    try { dir = /\.\.\\([^\\"]+)\\resources\\app\\out\\cli\.js/i.exec(read(path.join(root, 'bin', 'code.cmd')))?.[1] ?? ''; } catch { /* flat layout */ }
+    const cliJs = path.join(root, dir, 'resources', 'app', 'out', 'cli.js');
+    if (exists(cliJs)) return { codeExe, cliJs };
+  }
+  return null;
 }
-
 export class VsCodeCli {
   constructor(private install: VsCodeInstall, private env: Record<string, string>, private timeoutMs = CHILD_TIMEOUT_MS) {}
 
