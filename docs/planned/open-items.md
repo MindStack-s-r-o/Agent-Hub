@@ -16,12 +16,27 @@ which an automated run doesn't have:
 - All of V1–V8 (Agents-window look).
 - Resuming `sdk-py` and `sdk-cli` chats (D23). Attach hides `sdk-cli` chats until one is verified.
 
+- The release and update path end to end (D37, D38). The Release workflow first runs when the installer pull request
+  merges: publish the `v0.1.0` draft, install it, release `0.1.1`, then check the dot on Help, Restart to Update with Cancel
+  at the busy-chat warning, the restart into `0.1.1`, and a plain quit that installs. Time the silent install and start the
+  hub during it once. Check `update.log` for how much of the installer the differential download saved.
+
+## Small fixes
+
+- A failed manual Check for Updates… shows the whole HTTP error (status, body and every response header) in the message
+  bar; its first line would do (the rest is in `update.log`).
+- `scripts/afterPack.cjs` finds `vendor/` from the current folder; `context.packager.projectDir` would be robust.
+- The workflows have no `timeout-minutes`: a hung test run would hold a runner up to the 6-hour default. Some timing
+  tests (process listing, file watching) may also flake on GitHub's slower runners.
+- A hub that fails to start shows a blocking error box and quits, which can cut a first update download short (D37).
+
 ## Undecided
 
 - Should the hub delete the stale `~\.claude\ide\*.lock` files that the forced server stop leaves behind (D26)? That would
   break D10 (never write to `~\.claude`), so for now they stay.
-- The licence review for redistributing the VSCodium server and the Open VSX extension (D2). This only matters once the hub
-  is shared beyond personal use.
+- Code signing (D36): signing the builds and setting `win.publisherName` would stop the SmartScreen warning and make the
+  updater refuse an update not signed by MindStack. Needs a certificate (for example Azure Trusted Signing) and MindStack's
+  company identity verified.
 
 ## Planned features
 

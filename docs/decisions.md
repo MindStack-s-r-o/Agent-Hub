@@ -15,10 +15,6 @@ hosting the extension's webview outside VS Code (needs its private host code; li
 reserved"); native VS Code windows docked beside the hub via Win32 (focus, DPI, moving and minimising are fragile); a VS
 Code fork; the hub as a VS Code extension; the Claude Desktop app (filters by org, no VS Code option).
 
-### D2. Personal tool first — owner
-No installer, no Marketplace publishing, no setup for other machines yet. The licence review of the VSCodium server and the
-Open VSX extension for public distribution is deferred with it.
-
 ### D3. The list holds only hub-owned chats — owner
 Chats started in the hub plus chats you **Attach** from a picker over all existing chats. No automatic
 history import. Detach removes a chat from the hub without touching the chat.
@@ -283,3 +279,50 @@ hidden, D30). The patched `open_file` request hands the resolved path to the hub
 folder one of its chats (pending included) is in, and only an existing file on a drive path, with no other `:` and not a
 `.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
 diffs still open in the embedded editor.
+
+## Distribution and updates
+
+### D36. A per-user NSIS installer, unsigned — owner
+Replaces D2 (personal tool first): colleagues install the hub from one `.exe` on the repository's Releases page.
+electron-builder builds an NSIS installer that installs for the current user into `%LOCALAPPDATA%\Programs\agent-hub`, with
+no admin rights, so updates never need a UAC prompt. `asar` is off, because `vendor\server\node.exe` is started from the app
+folder and Windows cannot run a program from inside an asar archive; every runtime path stays as in the source tree.
+`vendor/` is copied into the package as-is by `scripts/afterPack.cjs` (electron-builder's file filters drop `node_modules`,
+`*.d.ts` and test folders from every copy it makes), and `scripts/checkPackage.mjs` fails the build if any vendor file is
+missing. The installer is not code-signed: SmartScreen warns on the first install, and an update is trusted on HTTPS and the
+SHA-512 in the release's `latest.yml` only, so whoever can publish a release in this repository can ship an update.
+**Rejected:** MSIX (needs a certificate every machine trusts, and its container redirects AppData writes for the app and,
+likely, the `claude.exe`, `node.exe` and VS Code it starts); a portable single exe (unpacks the ~3,900 vendor files to
+`%TEMP%` on every start, and cannot update itself); a per-machine install (every update needs admin).
+**Cost:** a ~320 MB installer; no publisher check until the builds are signed.
+
+### D37. Updates work like VS Code's — owner
+The packaged app checks GitHub Releases (electron-updater) right after the window opens, before any startup step that can
+fail (so a release that breaks on one machine can still fetch its fix), and every 4 hours, and downloads by itself. Help
+shows the version and one item that follows the updater: Check for Updates… → Checking for Updates… → Downloading Update… →
+Restart to Update; a dot marks Help once an update is downloaded. Restart to Update runs the hub's own shutdown first (the
+busy-chat warning, then the server tree is killed) and only then starts the installer, which restarts the hub; without a
+click the update installs silently at the next quit. A manual check answers in the message bar; automatic checks show
+nothing. The updater logs to `update.log` in the data folder. The development build has no updater and keeps its data in
+`%APPDATA%\Agent Hub Dev`, so it runs next to an installed hub. **Rejected:** Windows notifications (need app-id setup and
+would repeat every 4 hours); an update setting like VS Code's `update.mode`.
+**Cost:** the silent install shows no progress, and starting the hub during it can start a half-replaced install; a server
+process that survives the shutdown would make the install fail to replace its files.
+
+### D38. A merged version bump releases, after the tests pass — owner
+The Tests workflow (build and every test on Windows) runs on each pull request and each push to `main`; GitHub-hosted
+runners are free for this public repository. After a successful Tests run on `main`, the Release workflow takes the tested
+commit and releases only if `package.json`'s version is `x.y.z` and higher than every `v*` tag. It packages the app, checks
+the vendor files, smoke-tests the packaged exe, builds the installer from that same folder, uploads it with `latest.yml` and
+the `.blockmap` to a **draft** release, writes the draft's description (an install note plus GitHub's list of pull requests
+merged since the previous release, only into an empty description), and tags the commit `v<version>` last, so a failed run
+leaves no tag and the next one retries. A person publishes the draft; installed hubs see only published releases. Pull
+request titles are the changelog. **Rejected:** releasing on a pushed tag (one more manual step, and a tag could disagree
+with `package.json`); a curated CHANGELOG file (work in every pull request, and stale when forgotten).
+**Cost:** pre-release versions (`x.y.z-beta`) are refused; keep old releases, since an update downloads only the changed
+parts by comparing with the previous release's `.blockmap`.
+
+### D39. MIT licence; bundled parts keep theirs — owner
+Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO approved publishing the releases. The
+installer also carries the VSCodium server (MIT) and the patched Claude Code extension from Open VSX, which keep their own
+licences; the README says so.

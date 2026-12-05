@@ -208,6 +208,8 @@ vsce-sign). After bumping one of them, approve the new version with `npm install
 ### Tests
 
 `npm run build`, then `npm test` (vitest). Run them from PowerShell: under Git Bash vitest fails to find its runner.
+Spell the working directory's drive letter in upper case (`C:\Repos\Agent-Hub`): with a lower-case `c:\` every test file
+fails.
 The e2e tests start the built app with the vendored server, so they need `npm run vendor` and `npm run build`
 first; `test/e2e/crash.test.ts` is skipped on CI (it needs a recent workspace and a signed-in `claude.exe`).
 
@@ -231,7 +233,7 @@ The editor is pinned in `vendor.json`:
 Get a hash from the release's `.sha256` file (the server), or download the file and run
 `Get-FileHash -Algorithm SHA256 <file>`; the vendor build refuses a download whose hash differs.
 To update one: change every field above that depends on the version, run `npm run vendor`, then `npm test`,
-then the checks marked "on bump" in `docs/verification-2026-12.md`. If a patch in `scripts/patches.mjs` no longer fits, the vendor build
+then the checks marked "on bump" in [docs/verification.md](docs/verification.md). If a patch in `scripts/patches.mjs` no longer fits, the vendor build
 fails with the patch name; fix the patch (the folder patch uses minified names, the others anchor on
 text), don't bump around it. `npm run vendor` is a no-op while `vendor/stamp.json` matches the pins, the
 helper build, the patch code and the patched extension on disk. A pin bump reaches users with the next release.
@@ -273,10 +275,14 @@ release's `.blockmap`.
 
 ### Docs
 
-Manual check list: `docs/verification-2026-12.md`. Decisions: `docs/decisions.md`. Design:
-`docs/superpowers/specs/2026-12-04-agent-hub-design.md`, the single window and the VSCodium bundle in
-`docs/superpowers/specs/2026-12-05-single-window-design.md`, and the installer and updates in
-`docs/superpowers/specs/2026-12-05-installer-and-updates-design.md`.
+- [docs/overview.md](docs/overview.md): what the hub is and how it fits together.
+- [docs/decisions.md](docs/decisions.md): every decision that holds today, and why (the installer, updates and
+  releases are D36–D39).
+- [docs/lockdown.md](docs/lockdown.md): what the hub switches off in the embedded editor.
+- [docs/verification.md](docs/verification.md): the manual checks.
+- [docs/planned/](docs/planned/): what is planned or still open.
+
+`docs/` describes the hub as it is now; past designs and plans are in git history.
 
 ## Licence
 
