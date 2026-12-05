@@ -13,7 +13,7 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
-  helpers: Pick<HelperServer, 'waitFor' | 'get'>;
+  helpers: Pick<HelperServer, 'waitFor'>;
   views: { show(): void; reveal(): void; reload(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
@@ -59,7 +59,8 @@ export class Hub extends EventEmitter {
   private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
   // What the single editor window shows: the chat last opened successfully (a new chat is pending until the registry gives it an id).
   private showing: Showing = {};
-  private opening: string | null = null; // the chat of the last selectSession click that has not settled yet
+  private opening: string | null = null; // the chat of the last selectSession click, until that click settles
+  private openSeq = 0;
   // sessionId -> registry status of chats running in the hub editor, as of the last capture (the only writer).
   private live = new Map<string, string>();
   private stopping = new Set<string>(); // chats the hub itself is stopping: their end of work is no news to the user
@@ -136,6 +137,7 @@ export class Hub extends EventEmitter {
       const s = this.d.state.state.sessions.find((x) => x.sessionId === sessionId);
       try {
         if (!s) return; // detached meanwhile
+        if (s.archived) { s.open = false; return; } // archived meanwhile: archiving stops a chat, so it stays stopped
         if (this.userPicked && this.showing.sessionId === sessionId) return; // the user opened it already
         // A new chat is on screen and has no id to switch back to yet: leave the rest stopped rather than cover it.
         if (this.showing.pendingId) { s.open = false; return; }
@@ -172,6 +174,7 @@ export class Hub extends EventEmitter {
   async selectSession(sessionId: string): Promise<OpenOutcome> {
     const s = this.session(sessionId);
     this.userPicked = true;
+    const token = ++this.openSeq;
     this.opening = sessionId;
     this.emit('changed');
     return this.serial(EMBEDDED, async (): Promise<OpenOutcome> => {
@@ -190,7 +193,7 @@ export class Hub extends EventEmitter {
       await this.commit();
       return 'opened';
     }).finally(() => {
-      if (this.opening === sessionId) { this.opening = null; this.emit('changed'); }
+      if (this.openSeq === token) { this.opening = null; this.emit('changed'); }
     });
   }
 
@@ -251,10 +254,14 @@ export class Hub extends EventEmitter {
 
   /** Archives a chat, stopping it first when it runs in the hub (asks when busy). Never opens it. */
   async archive(sessionId: string): Promise<'archived' | 'cancelled'> {
-    if (await this.close(sessionId, { text: 'This chat is still working. Archiving stops it.', buttons: ['Archive', 'Cancel'] }) === 'cancelled') return 'cancelled';
-    await this.setArchived(sessionId, true);
-    if (this.showing.sessionId === sessionId) { this.showing = {}; this.emit('changed'); }
-    return 'archived';
+    this.session(sessionId);
+    // Stop and archive in one step of the editor queue: a reopen queued behind it (restore) then sees the chat archived.
+    return this.serial(EMBEDDED, async () => {
+      if (await this.stop(sessionId, { text: 'This chat is still working. Archiving stops it.', buttons: ['Archive', 'Cancel'] }) === 'cancelled') return 'cancelled';
+      await this.setArchived(sessionId, true);
+      if (this.showing.sessionId === sessionId) { this.showing = {}; this.emit('changed'); }
+      return 'archived';
+    });
   }
 
   /** Archives this folder's chats that are neither archived nor running in the hub; returns how many. */
@@ -262,7 +269,7 @@ export class Hub extends EventEmitter {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
     return this.serial(this.folderLock(folder), async () => {
       const key = folderKey(folder);
-      const ids = this.d.state.state.sessions.filter((s) => folderKey(s.cwd) === key && !s.archived && !this.live.has(s.sessionId)).map((s) => s.sessionId);
+      const ids = this.d.state.state.sessions.filter((s) => folderKey(s.cwd) === key && !s.archived && !this.live.has(s.sessionId) && !this.restoring.has(s.sessionId)).map((s) => s.sessionId);
       for (const id of ids) this.d.state.update(id, { archived: true });
       if (this.showing.sessionId && ids.includes(this.showing.sessionId)) this.showing = {};
       if (ids.length) await this.commit();
@@ -275,24 +282,28 @@ export class Hub extends EventEmitter {
    * 'none': it was not running here; 'cancelled': it was busy and the user said no. ask: the question for a busy chat.
    */
   async close(sessionId: string, ask: { text: string; buttons: [string, string] } = { text: 'This chat is still working. Stopping it ends what it is doing.', buttons: ['Stop', 'Cancel'] }): Promise<'closed' | 'none' | 'cancelled'> {
+    this.session(sessionId);
+    return this.serial(EMBEDDED, () => this.stop(sessionId, ask));
+  }
+
+  /** close() inside the editor queue. */
+  private async stop(sessionId: string, ask: { text: string; buttons: [string, string] }): Promise<'closed' | 'none' | 'cancelled'> {
     const s = this.session(sessionId);
-    return this.serial(EMBEDDED, async () => {
-      const running = await this.d.index.running();
-      const hubPids = await this.d.hubPids(running);
-      const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
-      if (!mine.length) return 'none';
-      if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
-      this.stopping.add(sessionId);
-      try {
-        await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
-      } catch (e) {
-        this.stopping.delete(sessionId); // still running: its end of work stays news
-        throw e;
-      }
-      if (this.showing.sessionId === sessionId) this.showing = {};
-      this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
-      return 'closed';
-    });
+    const running = await this.d.index.running();
+    const hubPids = await this.d.hubPids(running);
+    const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
+    if (!mine.length) return 'none';
+    if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
+    this.stopping.add(sessionId);
+    try {
+      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
+    } catch (e) {
+      this.stopping.delete(sessionId); // still running: its end of work stays news
+      throw e;
+    }
+    if (this.showing.sessionId === sessionId) this.showing = {};
+    this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
+    return 'closed';
   }
 
   async detach(sessionId: string): Promise<void> {

@@ -28,7 +28,6 @@ let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
 let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; reloaded: number };
-let connected: boolean;
 let hub: Hub;
 let nowMs: number;
 let focusedFlag: boolean;
@@ -39,7 +38,7 @@ beforeEach(async () => {
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
-  nowMs = 1000; registry = []; connected = true; focusedFlag = true;
+  nowMs = 1000; registry = []; focusedFlag = true;
   const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [];
   fileOpens = [];
   d = {
@@ -47,7 +46,6 @@ beforeEach(async () => {
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
     helpers: {
       waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
-      get: () => (connected ? embedded : undefined) as unknown as HelperConn | undefined,
     },
     views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, reload: () => { d.reloaded++; } },
     openFolder: async (f) => { opened.push(f); },
@@ -490,7 +488,7 @@ describe('quit and restore', () => {
   const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id)!;
   const openedIds = () => embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
-  it('restores open chats, lastShown last, flags the ones that were working, and keeps archived ones archived', async () => {
+  it('restores open chats, lastShown last, flags the ones that were working, and leaves archived ones archived and stopped', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
     state.update(S2, { open: true });
     state.update(S, { open: true, working: true, archived: true });
@@ -500,8 +498,8 @@ describe('quit and restore', () => {
     registry = []; await hub.refresh(); // the first capture sees nothing live yet
     expect(sess(S2).open).toBe(true);
     await p;
-    expect(openedIds()).toEqual([S, S2]);
-    expect(sess(S)).toMatchObject({ attention: true, archived: true });
+    expect(openedIds()).toEqual([S2]);
+    expect(sess(S)).toMatchObject({ attention: true, archived: true, open: false });
     expect(sess(S2).attention).toBeFalsy();
   });
 
@@ -808,8 +806,13 @@ it('never writes under the Claude dir', async () => {
 
 describe('waiting for the editor', () => {
   it('a click before the editor is up says nothing (progress is the row and the panel now)', async () => {
-    connected = false;
-    await hub.selectSession(S);
+    let up!: () => void; const gate = new Promise<void>((r) => { up = r; });
+    d.helpers.waitFor = async () => { await gate; return embedded as unknown as HelperConn; };
+    const p = hub.selectSession(S);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(d.notes).toEqual([]);
+    expect(hub.view().opening).toBe(S);
+    up(); await p;
     expect(d.notes).toEqual([]);
   });
 
@@ -828,6 +831,17 @@ describe('what is on screen and what is opening', () => {
     expect(hub.view().opening).toBe(S2);
     release(); await a; await b;
     expect(hub.view()).toEqual({ showing: { sessionId: S2 }, opening: null });
+  });
+
+  it('opening stays set until the last of several clicks settles, even the same chat twice', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    embedded!.call.mockImplementationOnce(async () => { await gate; });
+    const a = hub.selectSession(S); const b = hub.selectSession(S2); const c = hub.selectSession(S);
+    release(); await a;
+    expect(hub.view().opening).toBe(S);
+    await Promise.all([b, c]);
+    expect(hub.view()).toEqual({ showing: { sessionId: S }, opening: null });
   });
 
   it('opening ends when the open fails', async () => {
@@ -869,6 +883,24 @@ describe('archive', () => {
     expect(hub.view().showing).toEqual({ sessionId: S });
     await hub.archive(S);
     expect(hub.view().showing).toEqual({});
+  });
+
+  it('archiving a chat restore has queued but not reopened yet keeps it from being reopened', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.update(S, { open: true }); state.update(S2, { open: true });
+    const p = hub.restore(); // reopens S, then S2
+    expect(await hub.archive(S2)).toBe('archived');
+    await p;
+    expect(embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId)).toEqual([S]);
+    expect(state.state.sessions[1]).toMatchObject({ archived: true, open: false });
+  });
+
+  it('archiveStopped does not count a chat restore has yet to reopen as stopped', async () => {
+    state.update(S, { open: true });
+    const p = hub.restore();
+    expect(await hub.archiveStopped(CWD)).toBe(0);
+    await p;
+    expect(state.state.sessions[0]!.archived).toBe(false);
   });
 
   it('archiveStopped archives only the stopped ones of that folder', async () => {
