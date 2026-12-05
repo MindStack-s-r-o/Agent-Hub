@@ -1,25 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
 import { mac, replyMac, helloMac, HELLO_TIMEOUT_MS } from '../../src/shared/protocol.js';
 
-let dir: string, hubJson: string, server: HelperServer, port: number, token: string;
+let server: HelperServer, port: number, token: string;
 const clients: WebSocket[] = [];
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-ws-'));
-  hubJson = path.join(dir, 'hub.json');
   server = new HelperServer();
-  ({ port, token } = await server.start(hubJson));
+  ({ port, token } = await server.start());
 });
 afterEach(async () => {
   for (const c of clients.splice(0)) c.terminate();
   await server.stop();
-  await fs.rm(dir, { recursive: true, force: true });
 });
 
 function open(headers?: Record<string, string>): Promise<WebSocket> {
@@ -44,12 +38,12 @@ async function connect(folder = 'c:\\Repos\\x', windowId = 'w1', useToken = toke
 const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', res));
 
 describe('HelperServer', () => {
-  it('writes {port,token} to hub.json and stop() deletes it (second stop is fine)', async () => {
-    expect(JSON.parse(await fs.readFile(hubJson, 'utf8'))).toEqual({ port, token });
+  it('start() returns the port and a fresh token for the server env; stop() is idempotent', async () => {
     expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(port).toBeGreaterThan(0);
     await server.stop();
-    await expect(fs.access(hubJson)).rejects.toThrow();
     await server.stop();
+    await expect(open()).rejects.toThrow();
   });
 
   it('completes the handshake, emits hello, get() finds by folderKey and returns the newest', async () => {
@@ -248,6 +242,6 @@ describe('HelperServer', () => {
   });
 
   it('start() twice throws', async () => {
-    await expect(server.start(hubJson)).rejects.toThrow(/already started/);
+    await expect(server.start()).rejects.toThrow(/already started/);
   });
 });

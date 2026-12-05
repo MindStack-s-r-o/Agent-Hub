@@ -1,12 +1,13 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
-import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 
 export interface HelperClientOptions {
-  hubJsonFile: string;
+  /** From the server environment (AGENT_HUB_HELPER_PORT/TOKEN): fixed for the life of this extension host. */
+  port: number;
+  token: string;
   folder: string;
   windowId: string;
   handlers: Record<Command, (args?: { sessionId?: string }) => Promise<unknown>>;
@@ -28,13 +29,8 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
     delay = Math.min(delay * 2, 30000);
   };
 
-  async function attempt() {
-    let port: number, token: string;
-    try {
-      // Re-read every time: port and token change on each hub start.
-      ({ port, token } = JSON.parse(await fs.readFile(o.hubJsonFile, 'utf8')));
-      if (!Number.isInteger(port) || typeof token !== 'string' || !token) throw new Error('bad hub.json');
-    } catch { return retry(); } // missing hub.json is silent
+  function attempt() {
+    const { port, token } = o;
     if (stopped) return;
 
     const s = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: MAX_PAYLOAD }); // ws sends no Origin

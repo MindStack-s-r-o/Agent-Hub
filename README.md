@@ -19,30 +19,26 @@ with.
 - VS Code installed for the current user (`%LOCALAPPDATA%\Programs\Microsoft VS Code`), with `code` on PATH.
 - Claude Code CLI, logged in. Every chat runs under whatever account the CLI is signed in to.
 - Node 24.
-- Internet access: the VS Code server and the Claude extension are downloaded on first run, and VS Code's
-  webviews load from its CDN (`*.vscode-cdn.net`).
+- Internet access for `npm run vendor` (first run, and after a pin changes): it downloads the pinned VSCodium
+  server and Claude extension into `vendor/`. At run time the hub needs none for the editor itself.
 
 ## Install and run
 
 ```
 npm install
-npm run build:helper
 npm start
 ```
 
-`npm start` runs `scripts/start.mjs`: it builds the helper extension (`helper/dist/agent-hub-helper.vsix`)
-if that file is missing, always rebuilds the app with `scripts/build.mjs`, then launches Electron.
-So `npm run build:helper` is only needed to rebuild the helper after changing it. `npm test` runs the tests.
+`npm start` runs `scripts/start.mjs`: it builds `vendor/` (`scripts/vendor.mjs`: the pinned VSCodium web server,
+the patched Claude extension and the helper extension; a no-op when `vendor/stamp.json` is current), rebuilds
+the app with `scripts/build.mjs`, then launches Electron. `npm test` runs the tests.
 
 ## First run
 
-1. A dialog asks you to accept the VS Code Server licence terms (link included). Declining quits the hub.
-   It is asked once.
-2. The hub starts `serve-web`; on the first run (and after VS Code updates) this downloads the server,
-   which takes about a minute. Progress shows in the left panel.
-3. The hub installs its helper extension and the Claude extension into its own server, then patches the
-   Claude extension (see below).
-4. When you open a folder for the first time, Claude asks its own trust question, once per folder.
+1. The hub starts the vendored VSCodium server (`vendor\server`), with its extensions copied from
+   `vendor\extensions` into `%APPDATA%\Agent Hub\server\extensions-<stamp>`. Nothing is downloaded or
+   installed at run time.
+2. When you open a folder for the first time, Claude asks its own trust question, once per folder.
    VS Code's workspace trust is off in the hub (decisions.md D19).
 
 ## Using it
@@ -59,41 +55,32 @@ So `npm run build:helper` is only needed to rebuild the helper after changing it
   normal VS Code, and asks for consent before doing so. Selecting the chat in the hub moves it back.
   If a chat is already running in normal VS Code or a terminal, the hub tells you instead of opening a
   second copy.
-- Quitting while a chat is working asks for confirmation. On quit the hub stops its `serve-web` process
+- Quitting while a chat is working asks for confirmation. On quit the hub stops the editor server's process
   tree.
 
 ## Where data lives
 
 `%APPDATA%\Agent Hub\`:
 
-- `state.json`: the hub's chat list, archive flags, the server port, preferences (e.g. licence accepted).
-- `server\`: the embedded VS Code's data, settings and extensions.
-- `hub.json`: how the helper extensions find the hub (port and token); deleted on exit.
-- `serve.log`: log of the VS Code server (`tkn=` redacted).
+- `state.json`: the hub's chat list, archive flags, the server port, preferences.
+- `server\`: the embedded editor's data and settings, and `extensions-<stamp>\` (a copy of `vendor\extensions`;
+  folders of older stamps are removed on start).
+- `serve.log`: log of the editor server (`tkn=` redacted).
 - `token`: the server's connection token (new each start). `electron\` is Electron's own profile.
 
 The hub only reads `~\.claude` (chat files and the running-chat registry). It never writes there.
 
 ## The Claude extension patch
 
-The extension turns two features off when it detects a remote VS Code (which the embedded one is). The hub
-changes two checks in its own copy of `extension.js`:
+The extension turns two features off when it detects a remote VS Code (which the embedded one is). The two
+checks are changed once, at vendor time (`scripts/patches.mjs`, run by `npm run vendor`), in the copy under
+`vendor\extensions`; the original is kept as `extension.js.orig`. Your normal VS Code is never patched.
 
 1. Dictation: removes the `env.remoteName` test from `isSpeechToTextEnabled()`, so the mic button and
    Ctrl+D work.
 2. Streaming: sets `includePartialMessages` to always on, so replies stream instead of arriving at the end.
 
-Only the copy under `%APPDATA%\Agent Hub\server\extensions\` is patched. Your normal VS Code is never
-patched. The original is kept as `extension.js.orig`. The check runs on every start.
-
-Updates: on start the hub installs the newest extension version into a temporary folder and test-patches
-it. It switches to that version only if both patterns still match; otherwise it keeps the current one and
-shows "Claude extension X.Y.Z available but can't be patched yet". If the very first install can't be
-patched, it is kept anyway and the panel says dictation and streaming are off.
-
-To undo: quit the hub and delete `%APPDATA%\Agent Hub\server\extensions\anthropic.claude-code-*`. The
-next start installs the latest version and patches it again. To stop patching entirely you have to change
-`src/main/patcher.ts`.
+There is no update check: the extension version is pinned in `vendor.json`.
 
 ## Security notes
 

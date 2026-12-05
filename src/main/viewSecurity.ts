@@ -43,6 +43,26 @@ function isCdnOrigin(u: URL): boolean {
   return u.protocol === 'https:' && u.port === '' && !u.username && !u.password && /^[a-z0-9-]+\.vscode-cdn\.net$/.test(u.hostname);
 }
 
+export type CdnRequest =
+  | { kind: 'file'; name: string; headers: Record<string, string> } // answer with <server>\out\vs\workbench\contrib\webview\browser\pre\<name>
+  | { kind: 'notfound' }
+  | { kind: 'other' }; // not a vscode-cdn host: the network
+
+// The workbench loads chat iframes from https://<hash>.vscode-cdn.net/<quality>/<commit>/out/vs/workbench/contrib/webview/browser/pre/<file>
+// and the CDN's copy does not match VSCodium's build (spike 3b/3c), so the hub answers those itself (R6).
+const PRE_FILE = /\/out\/vs\/workbench\/contrib\/webview\/browser\/pre\/([a-z-]+\.(html|js))$/;
+
+export function mapCdnRequest(url: string): CdnRequest {
+  const u = parse(url);
+  if (!u || !isCdnOrigin(u)) return { kind: 'other' };
+  const m = PRE_FILE.exec(u.pathname); // `..%2f` stays encoded in pathname and `..` segments are already folded: neither fits [a-z-]+
+  if (!m) return { kind: 'notfound' };
+  const name = m[1]!;
+  const headers: Record<string, string> = { 'Content-Type': m[2] === 'html' ? 'text/html' : 'text/javascript' };
+  if (name === 'service-worker.js') headers['Service-Worker-Allowed'] = '/';
+  return { kind: 'file', name, headers };
+}
+
 // about:blank/srcdoc and blob: frames inherit the origin of the (already vetted) frame that created them.
 export function isAllowedSubframe(url: string, origin: string): boolean {
   if (url === 'about:blank' || url === 'about:srcdoc') return true;

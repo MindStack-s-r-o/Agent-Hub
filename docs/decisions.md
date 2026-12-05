@@ -98,7 +98,12 @@ hub's reply can't be reflected back as a hello (a reflection attack found in rev
 uses the `ws` library, which sends no Origin header. Session IDs are validated as UUIDs on both sides.
 
 ### D16. View navigation and permissions — build
-Views load only the server origin; chat iframes only from `https://<label>.vscode-cdn.net`; folder values
+Views load only the server origin; chat iframes only from `https://<label>.vscode-cdn.net`, and the hub
+answers those itself: on the editor partition (`persist:agent-hub-codium`), `session.protocol.handle('https')`
+serves `…/webview/browser/pre/<name>.html|js` from the vendored server's own `out\…\pre\` folder (the CDN's
+copy has a different service-worker version than VSCodium and leaves chats blank), 404s every other
+vscode-cdn path and passes other https requests to the network. No `webRequest` rule may cancel vscode-cdn
+requests before that handler. Folder values
 in URLs must be plain drive paths (a crafted link in chat output could otherwise feed junk to the hub);
 external http(s) links open in your browser; clipboard read only for the server origin. Seeding the
 embedded user settings never overwrites settings it can't parse (JSONC with comments).

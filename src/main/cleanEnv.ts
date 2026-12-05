@@ -43,3 +43,10 @@ export function buildCleanEnv(): Record<string, string> {
   }
   return env;
 }
+
+// What the vendored server and its extension host must not inherit: they would pick up another editor's, Claude's or
+// Electron's settings (spike 3a saw VSCODE_* and CLAUDE_CODE_* leak into the extension host). Case-insensitive like Windows.
+const SERVER_DROP = /^(VSCODE_|CLAUDE|ELECTRON_|NODE_)/i;
+export function dropServerVars(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !SERVER_DROP.test(k)));
+}

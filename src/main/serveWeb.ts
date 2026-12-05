@@ -2,13 +2,14 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { runCapture } from './exec.js';
-import type { VsCodeInstall } from './vscode.js';
 
-const START_TIMEOUT_MS = 180_000;
+const START_TIMEOUT_MS = 120_000;
+const GRACE_WAIT_MS = 5_000;
 const STOP_WAIT_MS = 10_000;
+// Seconds the server keeps an editor window's extension host after the window is gone (default 3 h): no zombie hosts.
+const RECONNECTION_GRACE_S = '300';
 const TASKKILL = String.raw`C:\Windows\System32\taskkill.exe`;
 
 export function pickPort(preferred: number | null): Promise<number> {
@@ -20,14 +21,27 @@ export function pickPort(preferred: number | null): Promise<number> {
   return preferred === null ? listen(0) : listen(preferred).catch(() => listen(0));
 }
 
+// The server prints `localhost` although it is bound to 127.0.0.1. `Server bound to` comes before the token file is read: not a ready signal.
 export function parseReadyLine(line: string): { port: number } | null {
-  const m = /Web UI available at http:\/\/127\.0\.0\.1:(\d+)/.exec(line);
+  const m = /Web UI available at http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/.exec(line);
   return m ? { port: Number(m[1]) } : null;
 }
 
 export const redactToken = (s: string) => s.replace(/tkn=[^&\s]*/g, 'tkn=***');
 
-interface Options { install: VsCodeInstall; env: Record<string, string>; port: number; tokenFile: string; dataDir: string; logFile: string; startTimeoutMs?: number }
+interface Options { serverDir: string; env: Record<string, string>; port: number; tokenFile: string; dataDir: string; extensionsDir: string; logFile: string; startTimeoutMs?: number }
+
+/** The vendored server's own node.exe, started from the server root. */
+export function serverCommand(o: Pick<Options, 'serverDir' | 'port' | 'tokenFile' | 'dataDir' | 'extensionsDir'>) {
+  return {
+    file: path.join(o.serverDir, 'node.exe'),
+    cwd: o.serverDir,
+    args: [
+      path.join('out', 'server-main.js'), '--host', '127.0.0.1', '--port', String(o.port), '--connection-token-file', o.tokenFile,
+      '--server-data-dir', o.dataDir, '--extensions-dir', o.extensionsDir, '--disable-telemetry', '--reconnection-grace-time', RECONNECTION_GRACE_S,
+    ],
+  };
+}
 
 export class ServeWeb extends EventEmitter {
   private child: ChildProcess | undefined;
@@ -38,21 +52,19 @@ export class ServeWeb extends EventEmitter {
 
   get pid(): number | undefined { return this.child?.pid; }
 
-  start(): Promise<{ origin: string; serverDir: string }> {
-    const { install, env, port, tokenFile, dataDir, logFile, startTimeoutMs = START_TIMEOUT_MS } = this.o;
+  start(): Promise<{ origin: string }> {
+    const { env, logFile, startTimeoutMs = START_TIMEOUT_MS } = this.o;
     return new Promise((resolve, reject) => {
       fs.mkdirSync(path.dirname(logFile), { recursive: true });
-      const child = spawn(install.tunnelExe, [
-        'serve-web', '--host', '127.0.0.1', '--port', String(port), '--connection-token-file', tokenFile,
-        '--server-data-dir', dataDir, '--accept-server-license-terms', '--disable-telemetry',
-      ], { shell: false, env, windowsHide: true });
+      const { file, args, cwd } = serverCommand(this.o);
+      const child = spawn(file, args, { shell: false, env, cwd, windowsHide: true });
       this.child = child;
       this.exited = false;
       this.exitedP = new Promise((r) => child.once('exit', () => r()));
       let settled = false;
       const settle = (f: () => void) => { if (!settled) { settled = true; clearTimeout(timer); f(); } };
       const timer = setTimeout(() => settle(() => {
-        const err = new Error(`serve-web not ready after ${startTimeoutMs} ms`);
+        const err = new Error(`The editor server was not ready after ${startTimeoutMs} ms`);
         this.stop().then(() => reject(err), () => reject(err));
       }), startTimeoutMs);
 
@@ -61,7 +73,7 @@ export class ServeWeb extends EventEmitter {
         fs.appendFileSync(logFile, line + '\n');
         this.emit('progress', line);
         const ready = parseReadyLine(raw);
-        if (ready) settle(() => resolve({ origin: `http://127.0.0.1:${ready.port}`, serverDir: path.join(os.homedir(), '.vscode', 'cli', 'serve-web', install.commit) }));
+        if (ready) settle(() => resolve({ origin: `http://127.0.0.1:${ready.port}` })); // the view must load 127.0.0.1: the bridge checks remoteName
       };
       const feed = () => { let buf = ''; return { push: (d: Buffer) => { const parts = (buf + d).split(/\r?\n/); buf = parts.pop()!; parts.forEach(onLine); }, flush: () => { if (buf) onLine(buf); buf = ''; } }; };
       const out = feed(); const err = feed();
@@ -70,24 +82,31 @@ export class ServeWeb extends EventEmitter {
       child.on('error', (e) => settle(() => reject(e)));
       child.on('exit', (code) => {
         this.exited = true;
-        settle(() => reject(new Error(`serve-web exited with ${code} before it was ready`)));
+        settle(() => reject(new Error(`The editor server exited with ${code} before it was ready`)));
         this.emit('exit', code);
       });
       child.on('close', () => { out.flush(); err.flush(); }); // stdio may outlive the process if a grandchild holds the pipes
     });
   }
 
-  // The tunnel is windowless, so only a forced taskkill works; /T takes its children too.
+  // Graceful first: a forced kill leaves Claude's ~\.claude\ide\*.lock files behind. A windowless console process refuses
+  // a plain taskkill (observed), so in practice this falls through to the forced kill at once; /T takes the children too.
   async stop(): Promise<void> {
     const child = this.child;
     if (!child || this.exited) return;
-    const { code, stderr } = await runCapture(TASKKILL, ['/T', '/F', '/PID', String(child.pid)], this.o.env);
+    const kill = (force: boolean) => runCapture(TASKKILL, ['/T', ...(force ? ['/F'] : []), '/PID', String(child.pid)], this.o.env);
+    const exitedWithin = async (ms: number) => {
+      let timer: NodeJS.Timeout;
+      const res = await Promise.race([this.exitedP.then(() => true), new Promise<false>((r) => { timer = setTimeout(() => r(false), ms); })]);
+      clearTimeout(timer!);
+      return res;
+    };
+    const soft = await kill(false);
+    if (soft.code === 0 && await exitedWithin(GRACE_WAIT_MS)) return;
+    if (this.exited) return;
+    const { code, stderr } = await kill(true);
     // 128: no such process, fine if it exited by itself meanwhile.
     if (code !== 0 && !(code === 128 && this.exited)) throw new Error(`taskkill exited with ${code}: ${stderr.trim().slice(-500)}`);
-    let timer: NodeJS.Timeout;
-    const timedOut = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), STOP_WAIT_MS); });
-    const res = await Promise.race([this.exitedP, timedOut]);
-    clearTimeout(timer!);
-    if (res === 'timeout') throw new Error(`serve-web still running ${STOP_WAIT_MS} ms after taskkill`);
+    if (!(await exitedWithin(STOP_WAIT_MS))) throw new Error(`The editor server still running ${STOP_WAIT_MS} ms after taskkill`);
   }
 }

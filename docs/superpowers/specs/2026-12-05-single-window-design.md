@@ -371,14 +371,24 @@ moves into a module the script can run (today `patcher.ts` is TypeScript in `src
 
 ### B4. Chat iframe origin
 
-Microsoft's build serves webview iframes (the chat UI) from `https://<label>.vscode-cdn.net`, and D16's
-view rules allow only that. VSCodium's `product.json` may point elsewhere or serve them from the server
-itself. Microsoft's workbench falls back to a hard-coded `https://{{uuid}}.vscode-cdn.net/{{quality}}/{{commit}}/…`
-when the product has no template, so VSCodium likely still loads them from Microsoft's CDN, and if that
-CDN has no copy for VSCodium's commit, chats load blank. The spike (B6) settles it, including with
-`vscode-cdn.net` blocked. If VSCodium needs the CDN, the vendored `product.json` points the template at
-the server itself (builder confirms the server serves those files). The view rules allow exactly the
-origin that results, nothing else.
+Microsoft's workbench serves webview iframes (the chat UI) from `https://<hash>.vscode-cdn.net/<quality>/<commit>/out/vs/workbench/contrib/webview/browser/pre/`,
+one hash per webview, and D16's view rules allow only that origin. The spike (B6) found that VSCodium 1.143.17232
+loads blank chats from that CDN even when it is reachable: the CDN's `service-worker.js` for the pinned commit is
+`VERSION=4`, VSCodium's workbench expects `6`. Changing `product.json` does not help, because the server sends the
+browser no webview template and the one in `workbench.js` is baked in.
+
+So the hub answers those requests itself. On the editor partition's session, `session.protocol.handle('https', …)`:
+
+- hostname matches the single-label `*.vscode-cdn.net` rule (the same predicate as the subframe rule);
+- a path ending `/out/vs/workbench/contrib/webview/browser/pre/<name>.html|js` (`<name>` is `[a-z-]+`) is served from
+  `<server>/out/vs/workbench/contrib/webview/browser/pre/<name>` as `text/html` or `text/javascript`, and
+  `service-worker.js` also gets `Service-Worker-Allowed: /`;
+- every other vscode-cdn path answers 404 and never reaches the network;
+- other https requests go on with `net.fetch(req, { bypassCustomProtocolHandlers: true })`.
+
+No `webRequest` rule may cancel `*.vscode-cdn.net` before the handler (it runs first and kills the chat). The request to
+file mapping is a pure function (`mapCdnRequest`, `viewSecurity.ts`), unit-tested for traversal, other hosts and other
+paths. The view rules keep allowing exactly `https://<single label>.vscode-cdn.net` subframes.
 
 ### B5. Checks when bumping a pin
 

@@ -1,27 +1,24 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, shell, WebContentsView } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, WebContentsView } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isUuid } from '../shared/protocol.js';
 import { writeFileAtomic } from './atomicWrite.js';
-import { buildCleanEnv } from './cleanEnv.js';
+import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { writeMachineSettings } from './embeddedSetup.js';
-import { ensurePatchedClaude } from './extensionManager.js';
+import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
 import { Hub } from './hub.js';
 import { allowedFolder, resolveAttach } from './ipcInput.js';
 import { claudeDir, hubDataDir } from './paths.js';
 import { descendants, listProcesses } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
-import { ServerCli } from './serverCli.js';
 import { SessionIndex } from './sessionIndex.js';
 import { StateStore } from './state.js';
 import { ViewManager } from './views.js';
 import { VsCodeCli, locateVsCode } from './vscode.js';
 
 const LEFT_WIDTH = 300;
-const HELPER_ID = 'mindstack.agent-hub-helper';
-const LICENSE_URL = 'https://aka.ms/vscode-server-license';
 
 const dataDir = hubDataDir();
 const appDir = app.getAppPath();
@@ -32,12 +29,10 @@ const errText = (e: unknown) => redactToken(e instanceof Error ? e.message : Str
 
 let window: BaseWindow | undefined;
 let left: WebContentsView | undefined;
-// A transient notice (progress, errors, hub messages) is shown in front of the persistent banner (patch notes).
+// A transient notice: progress, errors, hub messages.
 let notice = '';
-let banner = '';
-function render(): string { return [notice, banner].filter(Boolean).join(' · '); }
 function send(): void {
-  if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:status', redactToken(render()));
+  if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:status', redactToken(notice));
 }
 function status(text: string): void { notice = text; send(); }
 
@@ -133,31 +128,17 @@ function createWindow(): void {
   void wc.loadFile(path.join(appDir, 'dist', 'renderer', 'left.html'));
 }
 
-async function acceptLicense(): Promise<boolean> {
-  if (state.state.prefs.licenseAccepted) return true;
-  for (;;) {
-    const { response } = await dialog.showMessageBox({
-      type: 'info', title: 'Agent Hub', noLink: true, buttons: ['Accept', 'Decline', 'View licence'], defaultId: 0, cancelId: 1,
-      message: 'Agent Hub runs the VS Code Server from your VS Code installation.',
-      detail: `By continuing you accept the VS Code Server licence terms:\n${LICENSE_URL}`,
-    });
-    if (response === 2) { void shell.openExternal(LICENSE_URL); continue; }
-    if (response !== 0) return false;
-    state.setPref('licenseAccepted', true);
-    await state.save();
-    return true;
-  }
-}
-
 async function start(): Promise<void> {
   state = await StateStore.load(path.join(dataDir, 'state.json'));
   registerIpc();
-  if (!(await acceptLicense())) return void app.quit();
   createWindow();
 
+  const vendorDir = path.join(appDir, 'vendor');
+  const serverDir = path.join(vendorDir, 'server');
+  if (!fs.existsSync(path.join(serverDir, 'node.exe'))) throw new Error(`The editor server is missing (${serverDir}). Run "npm run vendor".`);
   const install = locateVsCode();
   const env = buildCleanEnv();
-  await helperServer.start(path.join(dataDir, 'hub.json'));
+  const helper = await helperServer.start();
   if (quitting) return; // shutdown awaits this function, then stops what was started
   const port = await pickPort(state.state.port);
   state.setPort(port);
@@ -167,45 +148,26 @@ async function start(): Promise<void> {
   await writeFileAtomic(tokenFile, token);
 
   const serverDataDir = path.join(dataDir, 'server');
+  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir);
   if (quitting) return;
   const logFile = path.join(dataDir, 'serve.log');
-  const sw = new ServeWeb({ install, env, port, tokenFile, dataDir: serverDataDir, logFile });
+  // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
+  const serverEnv = { ...dropServerVars(env), AGENT_HUB_HELPER_PORT: String(helper.port), AGENT_HUB_HELPER_TOKEN: helper.token };
+  const sw = new ServeWeb({ serverDir, env: serverEnv, port, tokenFile, dataDir: serverDataDir, extensionsDir, logFile });
   serveWeb = sw;
   const onProgress = (line: string) => status(line);
   sw.on('progress', onProgress);
-  status('Starting the VS Code server (the first run downloads it)...');
-  let started: { origin: string; serverDir: string };
-  try { started = await sw.start(); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
-  const { origin, serverDir } = started;
+  status('Starting the editor server...');
+  let origin: string;
+  try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
-  sw.on('exit', (code) => { if (!quitting) status(`The VS Code server stopped (exit ${code}). Restart Agent Hub.`); });
+  sw.on('exit', (code) => { if (!quitting) status(`The editor server stopped (exit ${code}). Restart Agent Hub.`); });
 
   await writeMachineSettings(serverDataDir);
-  const extensionsDir = path.join(serverDataDir, 'extensions');
-  const cli = new ServerCli(serverDir, extensionsDir, env);
-  const notes: string[] = [];
-
-  if (quitting) return;
-  const vsix = path.join(appDir, 'helper', 'dist', 'agent-hub-helper.vsix');
-  try {
-    const want = (JSON.parse(fs.readFileSync(path.join(appDir, 'helper', 'package.json'), 'utf8')) as { version: string }).version;
-    if (cli.installedVersion(HELPER_ID) !== want) {
-      status('Installing the Agent Hub helper...');
-      await cli.installExtension(vsix, { force: true });
-    }
-  } catch (e) { notes.push(`Helper extension not installed: ${errText(e)}. Run "npm run build:helper".`); }
-
-  if (quitting) return;
-  status('Checking the Claude extension...');
-  const claude = await ensurePatchedClaude(cli, extensionsDir, path.join(dataDir, 'tmp-claude-ext'));
-  if (claude.version === null) notes.push('Claude extension is not installed');
-  else if (!claude.patched) notes.push(`Claude extension ${claude.version} not patched — dictation and live streaming are off in the hub`);
-  if (claude.heldBack) notes.push(`Claude extension ${claude.heldBack} available but can't be patched yet`);
-  if (claude.error) notes.push(claude.error);
   if (quitting) return;
 
   const vm = new ViewManager({
-    window: window!, origin, token, left: LEFT_WIDTH,
+    window: window!, origin, serverDir, token, left: LEFT_WIDTH,
     // The folder is a validated drive path but may contain '..'.
     // No hub flow follows a switch to reveal the view, so show it as it loads.
     onSwitchFolder: (folder) => { const f = path.win32.normalize(folder); vm.show(f); vm.reveal(f); },
@@ -234,7 +196,6 @@ async function start(): Promise<void> {
   hub = h;
   unwatch = index.watch(refresh);
   await refresh();
-  banner = notes.join(' · ');
   status('');
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
 }
@@ -246,7 +207,7 @@ function init(): void {
     if (shutdownDone) return;
     e.preventDefault();
     if (shutdown) return;
-    // Cleanup (process listing, taskkill of the serve-web tree) takes ~2 s: don't leave a frozen-looking window up meanwhile.
+    // Cleanup (process listing, taskkill of the server tree) takes ~2 s: don't leave a frozen-looking window up meanwhile.
     const showWindow = (on: boolean) => { if (window && !window.isDestroyed()) on ? window.show() : window.hide(); };
     showWindow(false);
     shutdown = (async () => {
@@ -264,12 +225,12 @@ function init(): void {
         showWindow(false);
       }
       quitting = true;
-      // Let an in-flight startup notice `quitting` (bounded: serve-web start can take minutes), then clean up what it started.
+      // Let an in-flight startup notice `quitting` (bounded: the server start can take a while), then clean up what it started.
       await Promise.race([startup.catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
       unwatch?.();
       try { views?.destroyAll(); } catch (err) { console.error('destroyAll failed:', errText(err)); }
       // Never block quit on cleanup: taskkill can report a descendant exiting mid-kill even though the tree is dead.
-      try { await serveWeb?.stop(); } catch (err) { console.error('serve-web stop failed:', errText(err)); }
+      try { await serveWeb?.stop(); } catch (err) { console.error('editor server stop failed:', errText(err)); }
       try { await helperServer.stop(); } catch (err) { console.error('helper server stop failed:', errText(err)); }
       shutdownDone = true;
       app.quit();

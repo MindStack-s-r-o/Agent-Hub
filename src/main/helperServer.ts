@@ -1,8 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { writeFileAtomic } from './atomicWrite.js';
 import { folderKey } from '../shared/paths.js';
 import type { TabInfo } from '../shared/types.js';
 import {
@@ -26,7 +24,6 @@ const validTabs = (t: unknown): t is TabInfo[] =>
 
 export class HelperServer extends EventEmitter {
   private wss?: WebSocketServer;
-  private hubJsonFile?: string;
   private conns: HelperConn[] = []; // in hello order; newest last
 
   constructor() {
@@ -34,7 +31,8 @@ export class HelperServer extends EventEmitter {
     this.setMaxListeners(0); // one 'hello' listener per pending waitFor
   }
 
-  async start(hubJsonFile: string): Promise<{ port: number; token: string }> {
+  /** Port and token go to the editor server's environment (AGENT_HUB_HELPER_PORT/TOKEN); nothing is written to disk. */
+  async start(): Promise<{ port: number; token: string }> {
     if (this.wss) throw new Error('HelperServer already started');
     const token = randomBytes(32).toString('hex');
     const wss = new WebSocketServer({
@@ -48,15 +46,7 @@ export class HelperServer extends EventEmitter {
     wss.on('connection', (ws) => this.accept(ws, token));
     wss.on('error', (e) => console.error('helper server error:', e.message));
     this.wss = wss;
-    const port = (wss.address() as { port: number }).port;
-    this.hubJsonFile = hubJsonFile;
-    try {
-      await writeFileAtomic(hubJsonFile, JSON.stringify({ port, token }));
-    } catch (e) {
-      await this.stop();
-      throw e;
-    }
-    return { port, token };
+    return { port: (wss.address() as { port: number }).port, token };
   }
 
   async stop(): Promise<void> {
@@ -65,10 +55,6 @@ export class HelperServer extends EventEmitter {
     if (wss) {
       for (const c of wss.clients) c.terminate();
       await new Promise<void>((res) => wss.close(() => res()));
-    }
-    if (this.hubJsonFile) {
-      try { await fs.rm(this.hubJsonFile); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
-      this.hubJsonFile = undefined;
     }
   }
 

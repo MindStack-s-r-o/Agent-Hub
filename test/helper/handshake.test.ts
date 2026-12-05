@@ -1,7 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
 import { replyMac } from '../../src/shared/protocol.js';
@@ -10,18 +7,15 @@ import { createHelperClient } from '../../helper/src/client.js';
 const UUID = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
 const FOLDER = 'c:\\Repos\\x';
 
-let dir: string, hubJson: string, server: HelperServer;
+let server: HelperServer, port: number, token: string;
 const stoppers: Array<() => void> = [];
 
-beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-helper-'));
-  hubJson = path.join(dir, 'hub.json');
+beforeEach(() => {
   server = new HelperServer();
 });
 afterEach(async () => {
   for (const s of stoppers.splice(0)) s();
   await server.stop();
-  await fs.rm(dir, { recursive: true, force: true });
 });
 
 const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', res));
@@ -32,14 +26,14 @@ const handlers = () => ({
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
 });
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
-  const c = createHelperClient({ hubJsonFile: hubJson, folder: FOLDER, windowId: 'w1', handlers: h, ...extra });
+  const c = createHelperClient({ port, token, folder: FOLDER, windowId: 'w1', handlers: h, ...extra });
   stoppers.push(() => c.stop());
   return { c, h };
 }
 
 describe('createHelperClient', () => {
-  it('says hello, runs commands, validates open ids, reports tabs, reconnects after a hub restart', async () => {
-    await server.start(hubJson);
+  it('says hello, runs commands, validates open ids, reports tabs, reconnects after the hub drops the socket', async () => {
+    ({ port, token } = await server.start());
     const hello = onceHello();
     const onHello = vi.fn();
     const { c, h } = client(undefined, { onHello });
@@ -61,17 +55,16 @@ describe('createHelperClient', () => {
     c.tabsChanged([{ label: 'A', active: false, column: undefined }]);
     await expect(tabs).resolves.toEqual([{ label: 'A', active: false, column: undefined }]);
 
-    await server.stop();
-    server = new HelperServer();
     const again = onceHello();
-    await server.start(hubJson);
+    const wss = (server as unknown as { wss: WebSocketServer }).wss;
+    for (const ws of wss.clients) ws.terminate();
     await expect(Promise.race([again, new Promise((_r, rej) => setTimeout(() => rej(new Error('no reconnect in 3s')), 3000))])).resolves.toBeTruthy();
     expect(onHello).toHaveBeenCalledTimes(2);
   }, 10000);
 
-  it('a wrong token in hub.json never gets hello accepted and never runs a handler', async () => {
-    const { port } = await server.start(hubJson);
-    await fs.writeFile(hubJson, JSON.stringify({ port, token: 'f'.repeat(64) }));
+  it('a wrong token never gets hello accepted and never runs a handler', async () => {
+    ({ port } = await server.start());
+    token = 'f'.repeat(64);
     const hello = vi.fn();
     server.on('hello', hello);
     // The hub must really see the attempt (challenge) and then lose the socket, so this cannot pass vacuously.
@@ -90,7 +83,7 @@ describe('createHelperClient', () => {
   });
 
   it('commands wait for a slow onHello before any handler runs', async () => {
-    await server.start(hubJson);
+    ({ port, token } = await server.start());
     const events: string[] = [];
     const h = handlers();
     h.open.mockImplementation((async () => { events.push('open'); }) as never);
@@ -102,7 +95,7 @@ describe('createHelperClient', () => {
   });
 
   it('answers ok:false (no hang) when a handler result cannot be serialised', async () => {
-    await server.start(hubJson);
+    ({ port, token } = await server.start());
     const h = handlers();
     h.listTabs.mockImplementation((async () => 10n) as never);
     const hello = onceHello();
@@ -121,8 +114,8 @@ describe('createHelperClient', () => {
       ws.on('close', () => res());
       onConnect(ws, seen);
     }));
-    const { port } = wss.address() as { port: number };
-    await fs.writeFile(hubJson, JSON.stringify({ port, token: 't'.repeat(64) }));
+    ({ port } = wss.address() as { port: number });
+    token = 't'.repeat(64);
     return { seen, closedP };
   }
   const noHandlerRan = (h: ReturnType<typeof handlers>) => { for (const fn of Object.values(h)) expect(fn).not.toHaveBeenCalled(); };

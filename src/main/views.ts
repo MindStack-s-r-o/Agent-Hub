@@ -1,9 +1,12 @@
-import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
+import { BaseWindow, WebContents, WebContentsView, net, session, shell } from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { mergeUserSettings } from './embeddedSetup.js';
 import { folderKey } from '../shared/paths.js';
-import { allowPermission, classifyNavigation, isAllowedSubframe, viewUrl } from './viewSecurity.js';
+import { allowPermission, classifyNavigation, isAllowedSubframe, mapCdnRequest, viewUrl } from './viewSecurity.js';
 
-const PARTITION = 'persist:agent-hub';
+// New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
+const PARTITION = 'persist:agent-hub-codium';
 const DB = 'vscode-web-db', STORE = 'vscode-userdata-store', KEY = '/User/settings.json';
 
 const SEED_TIMEOUT_MS = 20_000;
@@ -38,8 +41,20 @@ export class ViewManager {
   // New views stay hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
   private loading = new Set<string>();
 
-  constructor(private o: { window: BaseWindow; origin: string; token: string; left: number; onSwitchFolder: (folder: string) => void }) {
+  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number; onSwitchFolder: (folder: string) => void }) {
     const ses = session.fromPartition(PARTITION);
+    // Chat iframes (https://<hash>.vscode-cdn.net) are answered from the server's own files (R6): the CDN's copy does not fit
+    // VSCodium. Partition-wide, so every other https request goes on to the network. No webRequest rule may cancel vscode-cdn
+    // before this runs.
+    const preDir = path.join(o.serverDir, 'out', 'vs', 'workbench', 'contrib', 'webview', 'browser', 'pre');
+    ses.protocol.handle('https', async (req) => {
+      const r = mapCdnRequest(req.url);
+      if (r.kind === 'other') return net.fetch(req, { bypassCustomProtocolHandlers: true });
+      if (r.kind === 'file') {
+        try { return new Response(await fs.readFile(path.join(preDir, r.name)), { headers: r.headers }); } catch { /* missing file: 404 */ }
+      }
+      return new Response('not found', { status: 404 });
+    });
     ses.setPermissionRequestHandler((_wc, permission, cb, details) => cb(allowPermission(permission, details.requestingUrl, o.origin)));
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermission(permission, requestingOrigin, o.origin));
     // Electron shows its native save dialog when only dialog options are set; setting the path asynchronously would be too late.

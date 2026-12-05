@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHelperClient } from './client.js';
 import type { TabInfo } from '../../src/shared/types.js';
@@ -15,6 +14,10 @@ export function activate(context: vscode.ExtensionContext): void {
   if (!vscode.env.remoteName?.startsWith('127.0.0.1:')) return; // the bridge does nothing outside the hub's editor
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   if (!folder) return;
+  // The hub puts its helper channel into the editor server's environment; without it there is nothing to connect to.
+  const port = Number(process.env.AGENT_HUB_HELPER_PORT);
+  const token = process.env.AGENT_HUB_HELPER_TOKEN;
+  if (!Number.isInteger(port) || port <= 0 || !token) return;
 
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
@@ -24,7 +27,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   let setupDone = false;
   const client = createHelperClient({
-    hubJsonFile: path.join(process.env.APPDATA ?? '', 'Agent Hub', 'hub.json'),
+    port,
+    token,
     folder,
     windowId: randomUUID(),
     handlers: {
