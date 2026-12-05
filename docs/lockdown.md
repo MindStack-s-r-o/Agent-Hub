@@ -2,8 +2,7 @@
 
 The embedded VSCodium is only the surface the chat lives on. The hub switches off everything that lets you operate or
 break the editor. This page lists each switch, how it works and where it lives, so a later change can make an informed
-choice. The design is in the [theme and lockdown spec](superpowers/specs/2026-12-05-theme-and-lockdown-design.md).
-D19, D21, D24 and D30 are in [decisions.md](decisions.md).
+choice. D19, D21, D24 and D30 are in [decisions.md](decisions.md).
 
 There are three layers against clicks and keys, each for what it can reach:
 
@@ -30,7 +29,7 @@ scope (window default) work here; application-scoped ones go to the user seed (s
 | Tabs, editor title actions, breadcrumbs | `workbench.editor.showTabs: none`, `workbench.editor.editorActionsLocation: hidden`, `breadcrumbs.enabled: false` | `embeddedSetup.ts` | A tab or a title button could close, split or move a chat | A chat can only be closed from the hub's menu. Remove the keys | D21 |
 | Empty-editor shortcut hints | `workbench.tips.enabled: false` | `embeddedSetup.ts` | Under the logo they list Show All Commands, Open File and Open Folder, which the hub switches off | The logo shows alone. Remove the key | — |
 | Secondary side bar | `workbench.secondarySideBar.defaultVisibility: hidden` | `embeddedSetup.ts` | A second place a chat could open | Remove the key | D24 |
-| Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | 2026-12-04-agent-hub-design.md |
+| Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | D1 |
 | Claude's location and onboarding | `claudeCode.preferredLocation: panel`, `claudeCode.hideOnboarding: true` | `embeddedSetup.ts` | Chats open as editor panels the hub controls, with no first-run screens | Remove the keys | D21 |
 | One theme pair | `window.autoDetectColorScheme: true`, `workbench.preferredDarkColorTheme` and `workbench.preferredLightColorTheme` set to Dark+ / Light+, `workbench.colorTheme: Dark+` | `embeddedSetup.ts` | The left panel copies those two themes at build time, so the whole app looks like one UI | No other theme. Change the names here and the theme files read by `scripts/build.mjs` together | D30 |
 
@@ -122,7 +121,7 @@ the hub (D24).
 | "New session" and "Session history" buttons in the chat | hidden by CSS, list `CHAT_SELECTORS` (the build fails if a selector no longer exists) | `patches.mjs` | They open a chat from inside the editor | Remove a selector | D24 |
 | Fork items, slash commands New session, Resume session and Open Claude in Terminal | removed from the chat's script (`WEBVIEW_DROPS`) | `patches.mjs` | Same; `/resume` reopens the hidden history list | Remove an entry | D24 |
 | `new_conversation_tab` and `open_in_editor` requests | handlers return an empty response | `patches.mjs` | Same | Remove the name from `HANDLERS` | D24 |
-| File links in a chat (`open_file` request) | `openFile` hands the resolved path to the hub (helper global `__agentHubOpenFile`), which opens desktop VS Code with `code <chat folder> -g file:line`; VS Code missing shows a warning | `patches.mjs` (`patchOpenFile`), `src/main/hub.ts` (`openFile`) | The embedded editor would open the file in a split beside the chat that the hub cannot close | Links open in VS Code, not here. Settings, memory files and plans still open in the embedded editor. Remove `patchOpenFile` | 2026-12-05-open-file-in-vscode-design.md |
+| File links in a chat (`open_file` request) | `openFile` hands the resolved path to the hub (helper global `__agentHubOpenFile`), which opens desktop VS Code with `code <chat folder> -g file:line`; VS Code missing shows a warning | `patches.mjs` (`patchOpenFile`), `src/main/hub.ts` (`openFile`) | The embedded editor would open the file in a split beside the chat that the hub cannot close | Links open in VS Code, not here. Settings, memory files and plans still open in the embedded editor. Remove `patchOpenFile` | D31 |
 
 "Rewind code to here" and `/clear` stay.
 
@@ -140,11 +139,10 @@ the hub (D24).
 - **Reload through Claude's own `workbench.action.reloadWindow`.** Claude calls it in three places, and a reload is
   recoverable: the hub re-opens the chat that was showing (D27). It is not filtered.
 - **The first-run seed gap.** The command filter and the menu-bar setting live in the best-effort seed. If the very first
-  seed fails, that one run has neither. The next run rewrites them (spec section 4a).
+  seed fails, that one run has neither. The next run rewrites them.
 
 ## Recovery: "Reload editor"
 
-With the palette gone, a stuck editor is reloaded from the hub's **View** menu: **Reload Editor** (D30, spec 5a; it moved
-there from the chat's right-click menu in the Agents-window look, D32). If any chat is working it asks first, because a
+With the palette gone, a stuck editor is reloaded from the hub's **View** menu: **Reload Editor** (D30). If any chat is working it asks first, because a
 reload ends every `claude.exe`. With nothing open there is nothing to be stuck on. Once the editor is back, the hub reopens every chat
-that was running, the one on screen last (session-states spec).
+that was running, the one on screen last (D27).

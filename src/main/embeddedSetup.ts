@@ -13,7 +13,7 @@ export const MACHINE_SETTINGS = {
 };
 
 const W = 'workbench.action.', T = W + 'terminal.', X = 'workbench.extensions.action.';
-// VS Code's own command filter (spec 4a): CommandService refuses any id mapped to 'off', from every route (palette, keys, menus, extensions).
+// VS Code's own command filter (lockdown.md section 3, D30): CommandService refuses any id mapped to 'off', from every route (palette, keys, menus, extensions).
 export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
   // Palette and every quick-access opener (typing '>' turns any of them into the palette)
   ...[W + 'showCommands', W + 'quickOpen', W + 'quickOpenView', W + 'openView', W + 'quickOpenWithModes', W + 'showAllEditors',

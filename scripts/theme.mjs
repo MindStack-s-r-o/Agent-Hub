@@ -16,7 +16,7 @@ export const THEME_TOKENS = [
 ];
 
 // Dark+/Light+ leave most of these to VS Code's color registry; these are its defaults, read from vendor/server/out/vs/code/browser/workbench/workbench.js
-// (le("<token>",{dark,light})); derived ones follow the registry's rule (lighten l+l*f, darken l-l*f), a null default is transparent (spec section 7).
+// (le("<token>",{dark,light})); derived ones follow the registry's rule (lighten l+l*f, darken l-l*f), a null default is transparent (D30).
 // Light button.secondaryBackground and secondaryHoverBackground are not registry literals: the registry derives them from Light+'s own
 // list.hoverBackground (#E8E8E8), and the lightened hover color clamps to white.
 export const FALLBACKS = {

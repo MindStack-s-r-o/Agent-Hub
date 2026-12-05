@@ -72,13 +72,11 @@ opened in the hub (and the other way round the hub warns): see decisions.md D17.
 
 ## Where to read more
 
-- [decisions.md](decisions.md) — every design decision and why, including what we tried and rejected.
-- [Design spec](superpowers/specs/2026-12-04-agent-hub-design.md) — the full design, spike evidence,
-  flows and security rules (its serve-web and per-folder-window parts are replaced by the next one).
-- [Single-window design](superpowers/specs/2026-12-05-single-window-design.md) and
-  [VSCodium spike](superpowers/specs/2026-12-05-vscodium-spike.md) — one window, the VSCodium bundle,
-  the folder patch.
+The docs describe the app as it is now; what is planned but not built lives in `planned/`. Past designs, plans and test
+runs are not kept here: git history has them.
+
+- [decisions.md](decisions.md) — every decision that holds today, with its reason and cost.
 - [lockdown.md](lockdown.md) — everything the hub switches off in the embedded editor, and why.
-- [verification-2026-12.md](verification-2026-12.md) — the manual checks.
-- [Implementation plan](superpowers/plans/2026-12-04-agent-hub.md) — the 12 build tasks.
+- [verification.md](verification.md) — the manual checks.
+- [planned/](planned/) — features and open questions not built yet.
 - `README.md` — requirements, running it, data locations, the extension patch.
