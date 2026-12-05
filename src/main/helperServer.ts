@@ -4,15 +4,15 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { folderKey } from '../shared/paths.js';
 import type { TabInfo } from '../shared/types.js';
 import {
-  HELLO_TIMEOUT_MS, MAX_PAYLOAD, replyMac, verifyHelloMac,
-  type Command, type HelperToHub, type HubToHelper,
+  HELLO_TIMEOUT_MS, MAX_PAYLOAD, isUuid, replyMac, verifyHelloMac,
+  type CmdArgs, type Command, type HelperToHub, type HubToHelper,
 } from '../shared/protocol.js';
 
 export interface HelperConn {
   folder: string;
   folderKey: string;
   windowId: string;
-  call(cmd: Command, args?: { sessionId?: string }, timeoutMs?: number): Promise<unknown>;
+  call(cmd: Command, args?: CmdArgs, timeoutMs?: number): Promise<unknown>;
   close(): void;
 }
 
@@ -139,6 +139,9 @@ export class HelperServer extends EventEmitter {
       }
       if (m.type === 'tabsChanged' && validTabs(m.tabs)) {
         return void this.emit('tabsChanged', conn, m.tabs.map((t) => ({ label: t.label, active: t.active, column: t.column ?? undefined })));
+      }
+      if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId))) {
+        return void this.emit('strayPanel', conn, m.sessionId);
       }
       kill();
     });

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
@@ -44,11 +45,14 @@ describe('createHelperClient', () => {
     await expect(conn.call('open', { sessionId: UUID })).resolves.toBe('opened');
     expect(h.open).toHaveBeenCalledWith({ sessionId: UUID });
     await expect(conn.call('open', { sessionId: 'bad' })).rejects.toThrow();
-    expect(h.open).toHaveBeenCalledTimes(1);
+    await expect(conn.call('open', { sessionId: UUID, folder: '-x' })).rejects.toThrow(/Folder/);
+    await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBe('opened');
+    expect(h.open).toHaveBeenCalledTimes(2);
     await expect(conn.call('listTabs')).resolves.toEqual([{ label: 'Claude', active: true, column: 1 }]);
     await expect(conn.call('nope' as never)).rejects.toThrow(/unknown/i);
+    await expect(conn.call('new')).rejects.toThrow(/folder/i);
     h.new.mockRejectedValueOnce(new Error('boom'));
-    await expect(conn.call('new')).rejects.toThrow('boom');
+    await expect(conn.call('new', { folder: os.tmpdir() })).rejects.toThrow('boom');
     expect(onHello).toHaveBeenCalledTimes(1);
 
     const tabs = new Promise((res) => server.once('tabsChanged', (_c, t) => res(t)));
@@ -101,6 +105,69 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     await expect((await hello).call('listTabs', undefined, 2000)).rejects.toThrow('result could not be sent');
+  });
+
+  it('runs one command at a time', async () => {
+    ({ port, token } = await server.start());
+    const events: string[] = [];
+    let release1!: () => void;
+    const h = handlers();
+    h.open.mockImplementationOnce((async () => { events.push('start1'); await new Promise<void>((r) => { release1 = r; }); events.push('end1'); }) as never);
+    h.open.mockImplementationOnce((async () => { events.push('start2'); }) as never);
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const p1 = conn.call('open', { sessionId: UUID });
+    const p2 = conn.call('open', { sessionId: UUID });
+    await vi.waitFor(() => expect(events).toEqual(['start1']));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(events).toEqual(['start1']);
+    release1();
+    await Promise.all([p1, p2]);
+    expect(events).toEqual(['start1', 'end1', 'start2']);
+  });
+
+  it('a timed-out command still blocks the next until it settles', async () => {
+    ({ port, token } = await server.start());
+    const events: string[] = [];
+    let release1!: () => void;
+    const h = handlers();
+    h.open.mockImplementationOnce((async () => { events.push('start1'); await new Promise<void>((r) => { release1 = r; }); events.push('end1'); }) as never);
+    h.open.mockImplementationOnce((async () => { events.push('start2'); }) as never);
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    await expect(conn.call('open', { sessionId: UUID }, 100)).rejects.toThrow(/timeout/);
+    const p2 = conn.call('open', { sessionId: UUID });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(events).toEqual(['start1']);
+    release1();
+    await p2;
+    expect(events).toEqual(['start1', 'end1', 'start2']);
+  });
+
+  it('open rejects a folder that does not exist', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const missing = String.raw`C:\no\such\folder-` + Date.now();
+    await expect(conn.call('open', { sessionId: UUID, folder: missing })).rejects.toThrow('Folder not found: ' + missing);
+    expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it('forwards strayPanel reports to the hub, dropping a non-UUID id', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    const conn = await hello;
+    const got = new Promise<unknown[]>((res) => server.once('strayPanel', (cc, id) => res([cc === conn, id])));
+    c.strayPanel(UUID);
+    await expect(got).resolves.toEqual([true, UUID]);
+    const got2 = new Promise<unknown[]>((res) => server.once('strayPanel', (_c, id) => res([id])));
+    c.strayPanel('not-a-uuid');
+    await expect(got2).resolves.toEqual([undefined]);
   });
 
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */

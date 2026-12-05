@@ -1,7 +1,8 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import WebSocket from 'ws';
-import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
+import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 
 export interface HelperClientOptions {
@@ -10,18 +11,21 @@ export interface HelperClientOptions {
   token: string;
   folder: string;
   windowId: string;
-  handlers: Record<Command, (args?: { sessionId?: string }) => Promise<unknown>>;
+  handlers: Record<Command, (args?: CmdArgs) => Promise<unknown>>;
   /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
   onHello?: () => void | Promise<void>;
 }
 
-export function createHelperClient(o: HelperClientOptions): { stop(): void; tabsChanged(tabs: TabInfo[]): void } {
+const isDrivePath = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p);
+
+export function createHelperClient(o: HelperClientOptions): { stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void } {
   let stopped = false;
   let delay = 1000;
   let retryTimer: NodeJS.Timeout | undefined;
   let ws: WebSocket | undefined;
   let ready = false;
   let setup: Promise<unknown> = Promise.resolve(); // commands wait for onHello's work
+  let queue: Promise<unknown> = Promise.resolve(); // commands run one at a time: each opens/closes editors and shares the folder hook's state
 
   const retry = () => {
     if (stopped || retryTimer) return;
@@ -61,7 +65,7 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
         return;
       }
       if (m.type !== 'cmd' || typeof m.id !== 'number') return s.terminate();
-      void run(m).then((r) => {
+      void enqueue(m).then((r) => {
         if (s.readyState !== WebSocket.OPEN) return;
         try { send({ type: 'result', id: m.id, ...r }); } catch {
           // e.g. a non-serialisable value: still answer so the hub call does not hang
@@ -71,11 +75,24 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
     });
   }
 
-  async function run(m: Extract<HubToHelper, { type: 'cmd' }>): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
+  type Result = { ok: true; value: unknown } | { ok: false; error: string };
+  type Cmd = Extract<HubToHelper, { type: 'cmd' }>;
+  // A command the hub gave up on (timeout) still holds the queue until its handler settles. run() never rejects.
+  function enqueue(m: Cmd): Promise<Result> {
+    const p = queue.then(() => run(m));
+    queue = p;
+    return p;
+  }
+
+  async function run(m: Cmd): Promise<Result> {
     await setup;
     try {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
       if (m.cmd === 'open' && !isUuid(m.args?.sessionId)) return { ok: false, error: 'open: sessionId must be a UUID' };
+      const folder = m.args?.folder;
+      if (m.cmd === 'new' && folder === undefined) return { ok: false, error: 'new: folder is required' };
+      if (folder !== undefined && (m.cmd === 'open' || m.cmd === 'new')
+        && !(isDrivePath(folder) && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory())) return { ok: false, error: `Folder not found: ${String(folder)}` };
       return { ok: true, value: await o.handlers[m.cmd](m.args) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -91,6 +108,9 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
     },
     tabsChanged(tabs) {
       if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tabsChanged', tabs } satisfies HelperToHub));
+    },
+    strayPanel(sessionId) {
+      if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'strayPanel', ...(isUuid(sessionId) ? { sessionId } : {}) } satisfies HelperToHub));
     },
   };
 }

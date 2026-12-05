@@ -3,14 +3,16 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { TabInfo } from './types.js';
 
 export type Command = 'open' | 'new' | 'closeAllClaude' | 'listTabs';
+export interface CmdArgs { sessionId?: string; folder?: string }
 export type HelperToHub =
   | { type: 'challenge'; nonce: string }
   | { type: 'hello'; mac: string; folder: string; windowId: string }
   | { type: 'result'; id: number; ok: boolean; value?: unknown; error?: string }
-  | { type: 'tabsChanged'; tabs: TabInfo[] };
+  | { type: 'tabsChanged'; tabs: TabInfo[] }
+  | { type: 'strayPanel'; sessionId?: string };
 export type HubToHelper =
   | { type: 'challengeReply'; mac: string; nonce: string }
-  | { type: 'cmd'; id: number; cmd: Command; args?: { sessionId?: string } };
+  | { type: 'cmd'; id: number; cmd: Command; args?: CmdArgs };
 
 export const HELLO_TIMEOUT_MS = 2000;
 export const MAX_PAYLOAD = 64 * 1024;
