@@ -1,4 +1,4 @@
-# Agent Hub
+# MindStack Agent Hub
 
 A personal desktop window (Electron, Windows) that lists your Claude Code chats from all local
 workspaces and shows each one in the real Claude Code VS Code extension. The hub runs a bundled, version-locked

@@ -38,7 +38,7 @@ function patchFolder(src) {
   const m = WORKSPACE_FOLDERS.exec(body);
   if (!m) return null;
   // The hook runs once; an empty or blank answer counts as no folder, so tl()'s home-folder fallback is never reached.
-  const replacement = `${m[1]}=(x=>x?.[0]?x:[process.env.AGENT_HUB_NO_FOLDER||(()=>{throw new Error("Agent Hub: no folder for this chat")})()])(${FOLDER_DONE}${sid}))`;
+  const replacement = `${m[1]}=(x=>x?.[0]?x:[process.env.AGENT_HUB_NO_FOLDER||(()=>{throw new Error("MindStack Agent Hub: no folder for this chat")})()])(${FOLDER_DONE}${sid}))`;
   return src.slice(0, start + m.index) + replacement + src.slice(start + m.index + m[0].length);
 }
 

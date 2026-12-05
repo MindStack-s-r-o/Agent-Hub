@@ -193,7 +193,7 @@ export class Hub extends EventEmitter {
     for (const id of dual) {
       if (this.warnedDual.has(id)) continue;
       this.warnedDual.add(id);
-      this.d.ui.notify('This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.');
+      this.d.ui.notify('This chat is open in both MindStack Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.');
     }
   }
 

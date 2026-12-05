@@ -1,8 +1,8 @@
-# Agent Hub — overview
+# MindStack Agent Hub — overview
 
 ## What it is
 
-Agent Hub is a personal Windows desktop app (Electron) that puts the Claude Code chats you work on, from
+MindStack Agent Hub is a personal Windows desktop app (Electron) that puts the Claude Code chats you work on, from
 all your local workspaces and both of your Claude accounts, into one window:
 
 - **Left panel:** your chats grouped by workspace, plus an Archived group. New session, Attach existing
@@ -25,7 +25,7 @@ VS Code's Agents window is a separate chat UI on top of Claude Code, and it fall
 - it sometimes misreads `.claude` folders;
 - its sessions don't line up with the normal extension's (a chat in one isn't visible in the other).
 
-Agent Hub keeps the one-window overview the Agents window gives you but shows the real extension, so it
+MindStack Agent Hub keeps the one-window overview the Agents window gives you but shows the real extension, so it
 can't drift. Success means: everything the extension does in normal VS Code (streaming, thinking,
 commands, settings, dictation, diffs) works in the hub; several chats run at once; and the hub never
 opens a chat that is already open in your normal VS Code.
@@ -33,7 +33,7 @@ opens a chat that is already open in your normal VS Code.
 ## How it fits together
 
 ```
-Agent Hub (Electron)
+MindStack Agent Hub (Electron)
 ├─ left panel (HTML/TS)            list, pickers, context menu
 ├─ main process
 │  ├─ state.json                   which chats the hub owns, archive flags, port
@@ -46,7 +46,7 @@ Agent Hub (Electron)
    └─ extensions/
       ├─ Claude Code extension     Anthropic's 2.1.337 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
-      └─ Agent Hub helper          ours; gives each chat its folder, opens/starts chats on the hub's request
+      └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 
 Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open in VS Code".

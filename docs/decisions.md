@@ -1,6 +1,6 @@
-# Agent Hub — decision log
+# MindStack Agent Hub — decision log
 
-Decisions made while designing and building Agent Hub (December 2026), with the reason and the cost of
+Decisions made while designing and building MindStack Agent Hub (December 2026), with the reason and the cost of
 each. "User" decisions were made by the owner; "build" decisions were made during implementation and can
 be revisited. Evidence comes from throwaway spikes (VS Code 1.149.0, Claude extension 2.1.336; for the
 embedded editor rework VSCodium 1.143.17232, extension 2.1.337) and code reviews. D6, D8 and D9 were
@@ -127,7 +127,7 @@ chat in your VS Code (D25), so it refuses instead:
 - Registry entries whose process is gone are ignored, otherwise a stale entry would make the chat
   unselectable for good.
 - The opposite order (open in the hub first, then in VS Code) is only noticed afterwards: one notification,
-  "This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting
+  "This chat is open in both MindStack Agent Hub and VS Code. Close it in one of them to avoid conflicting
   edits.", repeated only after the chat has stopped being open in both.
 - Accepted risk: "Open in VS Code" closes nothing, so resuming the same chat there while the hub still
   shows it gives two writers; the hub only warns.
@@ -245,6 +245,14 @@ Settings are seeded through a hidden view that loads the workbench once and writ
 IndexedDB; its websockets are cancelled so it never gets an extension host, and the bridge channel is
 armed only when the real view loads. One bridge connection at a time, the newest wins; a replacing hello
 means the editor reloaded (Ctrl+R) and the hub re-opens the chat that was showing. Handshake: D15 (v2).
+
+### D28. The app calls itself MindStack Agent Hub — owner
+The display name is now "MindStack Agent Hub": window title, left panel title, dialogs, status and notify
+text, the folder-patch error, the helper's display name, the docs. Unchanged on purpose, so nothing moves or
+breaks: the data folder `%APPDATA%\Agent Hub` (and `no-folder` under it), `HUB_DATA_DIR`, the package and
+extension ids (`agent-hub`, `mindstack.agent-hub-helper`), the partition `persist:agent-hub-codium`, the
+`AGENT_HUB_*` variables, the `agent-hub/v2/...` handshake strings and the `__agentHubCwd` hook. No
+`productName` or `app.setName` (Electron's own paths would move).
 
 ## Open items
 

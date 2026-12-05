@@ -52,7 +52,7 @@ beforeEach(async () => {
   hub = new Hub(d);
 });
 
-const BOTH = 'This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.';
+const BOTH = 'This chat is open in both MindStack Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.';
 
 describe('chat open in both the hub and VS Code', () => {
   const hubRun = (id = S) => run(10, id, CWD);

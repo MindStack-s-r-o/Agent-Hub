@@ -1,4 +1,4 @@
-# Handoff 3: Agent Hub — embedded editor rework built, smoke run next (2026-12-05)
+# Handoff 3: MindStack Agent Hub — embedded editor rework built, smoke run next (2026-12-05)
 
 Earlier handoffs: the design brief `C:\Users\lprochazka3\Documents\claude-chat-hub-HANDOFF.md` (outside
 the repo) and handoff 2 (the first build, 2026-12-04; superseded by this file, in git history).
@@ -27,9 +27,9 @@ no way to open a chat from inside the editor, SDK-written chats resume).
 
 ## Next steps, in order
 
-1. **Rename to "MindStack Agent Hub" (plan Task 11).** Display name only: window title, left panel title,
-   dialogs/status/notify copy, helper display name, docs. The data folder `%APPDATA%\Agent Hub`, the
-   extension id `mindstack.agent-hub-helper` and the partition stay unless the owner says otherwise.
+1. **Rename to "MindStack Agent Hub" (plan Task 11): done** (display name only, D28). The data folder
+   `%APPDATA%\Agent Hub`, the extension id `mindstack.agent-hub-helper` and the partition stay unless the
+   owner says otherwise.
 2. **One clicked smoke run** with `npm start` against a scratch `HUB_DATA_DIR`: every check in
    `docs/verification-2026-12.md` (all `pending`) plus the owner's smoke test; record pass/fail there. Any
    fail: fix in the owning files with a test, then re-run. Riskiest: chat panels loading (the hub answers

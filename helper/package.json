@@ -1,7 +1,7 @@
 {
   "name": "agent-hub-helper",
-  "displayName": "Agent Hub Helper",
-  "description": "Lets Agent Hub drive Claude Code in this VS Code window.",
+  "displayName": "MindStack Agent Hub Helper",
+  "description": "Lets MindStack Agent Hub drive Claude Code in this editor window.",
   "version": "0.1.0",
   "publisher": "mindstack",
   "engines": { "vscode": "^1.94.0" },

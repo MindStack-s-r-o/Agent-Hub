@@ -69,7 +69,7 @@ function handle<T>(channel: string, fallback: T, fn: (...args: any[]) => T | Pro
 }
 
 const readyHub = () => {
-  if (!hub) throw new Error('Agent Hub is still starting...');
+  if (!hub) throw new Error('MindStack Agent Hub is still starting...');
   return hub;
 };
 
@@ -107,7 +107,7 @@ function registerIpc(): void {
 }
 
 function createWindow(): void {
-  const win = new BaseWindow({ width: 1400, height: 900, title: 'Agent Hub', backgroundColor: '#1e1e1e' });
+  const win = new BaseWindow({ width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: '#1e1e1e' });
   const view = new WebContentsView({
     webPreferences: { preload: path.join(appDir, 'dist', 'preload-left.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -164,7 +164,7 @@ async function start(): Promise<void> {
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
-  sw.on('exit', (code) => { if (!quitting) status(`The editor server stopped (exit ${code}). Restart Agent Hub.`); });
+  sw.on('exit', (code) => { if (!quitting) status(`The editor server stopped (exit ${code}). Restart MindStack Agent Hub.`); });
 
   await writeMachineSettings(serverDataDir);
   if (quitting) return;
@@ -241,7 +241,7 @@ function init(): void {
   startup.catch((e) => {
     if (quitting) return;
     console.error('startup failed:', errText(e));
-    dialog.showErrorBox('Agent Hub could not start', errText(e));
+    dialog.showErrorBox('MindStack Agent Hub could not start', errText(e));
     app.quit();
   });
 }

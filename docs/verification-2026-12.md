@@ -13,9 +13,8 @@ Setup for the whole run:
   its transcript).
 - Exactly one bridge connection per start. The hub logs nothing about it, so count in PowerShell, after the
   first chat has opened (the seed view is closed by then):
-  1. `$p = (Get-Process electron | Sort-Object StartTime | Select-Object -First 1).Id` is the hub's main
-     process (or take its PID from Task Manager; Electron starts several `electron.exe`, the main one is the
-     parent of the others).
+  1. The hub's main process is the `electron.exe` under this repo's `node_modules` whose parent is not an
+     `electron.exe`: `$e = Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object ExecutablePath -like '*Agent-Hub\node_modules*'; $p = ($e | Where-Object { $_.ParentProcessId -notin $e.ProcessId }).ProcessId`.
   2. `Get-NetTCPConnection -State Listen -OwningProcess $p` lists the hub's listening ports: the helper
      channel is the one that is not the editor server's port (that one is owned by `node.exe`, not by
      Electron); take it as `$h`.
