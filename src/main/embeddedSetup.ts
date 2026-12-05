@@ -30,7 +30,8 @@ export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
     X + 'installVSIX', X + 'disableAll'],
   // Terminal and panel (newLocal is VS Code's default entry, kept in the list on purpose)
   ...[T + 'new', T + 'newLocal', T + 'split', T + 'newWithProfile', T + 'newInActiveWorkspace', T + 'newWithCwd', T + 'selectDefaultShell',
-    T + 'toggleTerminal', T + 'focus', W + 'createTerminalEditor', W + 'createTerminalEditorSide', W + 'createTerminalEditorSameGroup', W + 'togglePanel'],
+    T + 'toggleTerminal', T + 'focus', W + 'createTerminalEditor', W + 'createTerminalEditorSide', W + 'createTerminalEditorSameGroup', W + 'togglePanel',
+    T + 'newInNewWindow'], // Ctrl+Shift+Alt+` reaches the key filter as AltGr and the bundle binds it to this
   // Other views
   ...['workbench.view.explorer', 'revealInExplorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.view.debug',
     'workbench.debug.action.toggleRepl', W + 'toggleSidebarVisibility', W + 'toggleAuxiliaryBar'],

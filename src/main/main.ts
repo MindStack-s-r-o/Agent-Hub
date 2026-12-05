@@ -116,7 +116,8 @@ function registerIpc(): void {
     if (p !== v) throw new Error('Invalid theme');
     nativeTheme.themeSource = p;
     state.setPref('theme', p);
-    await state.save();
+    // The choice is already applied: a failed save must not make the button show the old theme.
+    await state.save().catch((err) => status(errText(err)));
     return p;
   });
 }

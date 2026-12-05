@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { COMMAND_FILTERS } from '../../src/main/embeddedSetup.js';
 
 const WORKBENCH = 'vendor/server/out/vs/code/browser/workbench/workbench.js';

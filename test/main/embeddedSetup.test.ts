@@ -71,6 +71,8 @@ describe('theme, menu bar and command filter', () => {
       'workbench.action.terminal.new', 'workbench.action.terminal.newLocal', 'workbench.action.terminal.split', 'revealInExplorer']) {
       expect(COMMAND_FILTERS[id], id).toBe('off');
     }
+    // Ctrl+Shift+Alt+` passes the key filter as AltGr and the bundle binds it to this command
+    expect(COMMAND_FILTERS['workbench.action.terminal.newInNewWindow']).toBe('off');
     expect(Object.values(COMMAND_FILTERS).every((v) => v === 'off')).toBe(true);
   });
 

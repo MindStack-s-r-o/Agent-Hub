@@ -11,6 +11,8 @@ export const THEME_TOKENS = [
 
 // Dark+/Light+ leave most of these to VS Code's color registry; these are its defaults, read from vendor/server/out/vs/code/browser/workbench/workbench.js
 // (le("<token>",{dark,light})); derived ones follow the registry's rule (lighten l+l*f, darken l-l*f), a null default is transparent (spec section 7).
+// Light button.secondaryBackground and secondaryHoverBackground are not registry literals: the registry derives them from Light+'s own
+// list.hoverBackground (#E8E8E8), and the lightened hover color clamps to white.
 export const FALLBACKS = {
   dark: {
     'sideBar.background': '#252526', 'sideBar.foreground': '#CCCCCC', 'descriptionForeground': '#CCCCCCB3', 'sideBar.border': 'transparent',
@@ -21,7 +23,7 @@ export const FALLBACKS = {
     'widget.shadow': '#0000005C', 'focusBorder': '#007FD4',
   },
   light: {
-    'sideBar.background': '#F3F3F3', 'sideBar.foreground': '#616161', 'descriptionForeground': '#717171', 'sideBar.border': 'transparent',
+    'sideBar.background': '#F3F3F3', 'sideBar.foreground': '#616161', 'descriptionForeground': '#686868', 'sideBar.border': 'transparent', // #686868: deliberate AA deviation from the registry's #717171 (4.4:1 on #F3F3F3)
     'button.secondaryBackground': '#E8E8E8', 'button.secondaryForeground': '#616161', 'button.secondaryHoverBackground': '#FFFFFF',
     'button.border': 'transparent', 'button.background': '#007ACC', 'button.foreground': '#FFFFFF', 'button.hoverBackground': '#0062A3',
     'charts.green': '#388A34', 'quickInput.background': '#F3F3F3', 'widget.shadow': '#00000029', 'focusBorder': '#0090F1',

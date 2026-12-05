@@ -65,8 +65,9 @@ describe('isBlockedKey', () => {
     ['Ctrl+Shift+Z', k('KeyZ', 'Z', CS)], ['QWERTZ redo (code KeyY, key Z)', k('KeyY', 'Z', CS)],
     ['non-Latin layout Ctrl+C (by code)', k('KeyC', 'с', C)],
     ['AltGr @', k('KeyV', '@', CA)], ['AltGr dead', k('Digit2', 'Dead', CA)],
+    ['Alt+F4', k('F4', 'F4', { alt: true })], ['Alt+Space', k('Space', ' ', { alt: true })],
     ['Alt+Enter', k('Enter', 'Enter', { alt: true })], ['Alt+Shift+Enter', k('Enter', 'Enter', { alt: true, shift: true })],
-    ['F1 keyUp', k('F1', 'F1', { type: 'keyUp' })], ['char event', k('KeyA', 'a', { type: 'char' })],
+    ['F13', k('F13', 'F13')], ['F1 keyUp', k('F1', 'F1', { type: 'keyUp' })], ['char event', k('KeyA', 'a', { type: 'char' })],
   ];
   const drop: [string, ReturnType<typeof k>][] = [
     ['F1', k('F1', 'F1')], ['F5', k('F5', 'F5')], ['Shift+F10', k('F10', 'F10', { shift: true })],
@@ -75,7 +76,8 @@ describe('isBlockedKey', () => {
     ['Ctrl+R', k('KeyR', 'r', C)], ['Ctrl+W', k('KeyW', 'w', C)], ['Ctrl+F4', k('F4', 'F4', C)], ['Ctrl+N', k('KeyN', 'n', C)],
     ['Ctrl+Tab', k('Tab', 'Tab', C)], ['Ctrl+PageDown', k('PageDown', 'PageDown', C)],
     ['Ctrl+Shift+X', k('KeyX', 'X', CS)], ['Ctrl+Shift+C', k('KeyC', 'C', CS)], ['Ctrl+Shift+D', k('KeyD', 'D', CS)],
-    ['QWERTZ Debug Console (code KeyZ, key Y)', k('KeyZ', 'Y', CS)],
+    ['QWERTZ Debug Console (code KeyZ, key Y)', k('KeyZ', 'Y', CS)], ['US Debug Console (code KeyY, key Y)', k('KeyY', 'Y', CS)],
+    ['Ctrl+PageUp', k('PageUp', 'PageUp', C)], ['F12', k('F12', 'F12')],
     ['Ctrl+Alt+ArrowLeft', k('ArrowLeft', 'ArrowLeft', CA)], ['Ctrl+Alt+B (US layout, base char)', k('KeyB', 'b', CA)],
     ['Ctrl+Shift+Alt+L', k('KeyL', 'L', { control: true, shift: true, alt: true })], ['Alt+Y', k('KeyY', 'y', { alt: true })], ['Alt+F', k('KeyF', 'f', { alt: true })],
     ['Meta+A', k('KeyA', 'a', { meta: true })],
