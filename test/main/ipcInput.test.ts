@@ -4,7 +4,7 @@ import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
 const id = '11111111-1111-4111-8111-111111111111';
-const meta = (sessionId: string, cwd: string | null): SessionMeta => ({ sessionId, file: 'f', cwd, title: null, entrypoint: null, lastActivity: 0 });
+const meta = (sessionId: string, cwd: string | null): SessionMeta => ({ sessionId, file: 'f', cwd, title: null, entrypoint: null, lastActivity: 0, apiError: false });
 
 describe('allowedFolder', () => {
   it('accepts a known workspace (case, slashes, ..) and the browsed folder', () => {

@@ -17,7 +17,7 @@ async function tmpFile(name: string, content: string) {
 describe('readSessionMeta', () => {
   it('reads fixture meta, skipping unknown and half-written lines', async () => {
     const m = await readSessionMeta(path.join(FIX, 'projects', 'c--Repos-demo', `${ID}.jsonl`));
-    expect(m).toMatchObject({ sessionId: ID, cwd: 'c:\\Repos\\demo', entrypoint: 'claude-vscode', title: 'New title' });
+    expect(m).toMatchObject({ sessionId: ID, cwd: 'c:\\Repos\\demo', entrypoint: 'claude-vscode', title: 'New title', apiError: false });
     expect(m!.lastActivity).toBeGreaterThan(0);
   });
 
@@ -44,6 +44,32 @@ describe('readSessionMeta', () => {
     expect((await readSessionMeta(f2))?.title).toBe('Fix the build');
     const f3 = await tmpFile(`${ID}.jsonl`, JSON.stringify({ type: 'last-prompt', lastPrompt: 'y'.repeat(200) }) + '\n');
     expect((await readSessionMeta(f3))?.title).toBe('y'.repeat(80));
+  });
+
+  const lines = (recs: object[]) => recs.map((r) => JSON.stringify(r)).join('\n') + '\n';
+
+  it('flags an API error that is the last user/assistant record, ignoring later bookkeeping records', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, lines([
+      { type: 'user', message: { content: 'hi' } },
+      { type: 'assistant', isApiErrorMessage: true, error: 'rate_limit' },
+      { type: 'last-prompt', lastPrompt: 'hi' },
+      { type: 'cost-state' },
+    ]));
+    expect((await readSessionMeta(f))!.apiError).toBe(true);
+  });
+
+  it('clears the API error once a newer user record follows it', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, lines([
+      { type: 'assistant', isApiErrorMessage: true, error: 'server_error' },
+      { type: 'user', message: { content: 'again' } },
+    ]));
+    expect((await readSessionMeta(f))!.apiError).toBe(false);
+  });
+
+  it('finds an API error at the end of a file larger than the head', async () => {
+    const filler = JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) }) + '\n';
+    const f = await tmpFile(`${ID}.jsonl`, filler.repeat(200) + JSON.stringify({ type: 'assistant', isApiErrorMessage: true }) + '\n');
+    expect((await readSessionMeta(f))!.apiError).toBe(true);
   });
 
   it('returns null for a missing file', async () => {

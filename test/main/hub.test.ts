@@ -152,6 +152,34 @@ describe('selectSession', () => {
     expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
+  it('skips the slow process listing for a chat that is not running, and asks about the registry it read', async () => {
+    const asked: RunningSession[][] = [];
+    d.hubPids = async (r) => { asked.push(r); return new Set([10]); };
+    registry = [run(10, S2, CWD)];
+    await hub.selectSession(S);
+    expect(asked).toEqual([]);
+    registry = [run(10, S, CWD)];
+    await hub.selectSession(S);
+    expect(asked).toEqual([registry]);
+  });
+
+  it('unarchives an archived chat before opening it', async () => {
+    await hub.setArchived(S, true);
+    let archivedAtOpen: boolean | undefined;
+    embedded!.call.mockImplementationOnce(async () => { archivedAtOpen = state.state.sessions[0]!.archived; });
+    await hub.selectSession(S);
+    expect(archivedAtOpen).toBe(false);
+    expect((await hub.list())[0]).toMatchObject({ sessionId: S, archived: false });
+  });
+
+  it('leaves an archived chat archived when the open is refused (open in VS Code)', async () => {
+    await hub.setArchived(S, true);
+    registry = [run(99, S, CWD)];
+    await hub.selectSession(S);
+    expect(state.state.sessions[0]!.archived).toBe(true);
+    expect(embedded!.calls).toEqual([]);
+  });
+
   it('uses the cwd from state, and fails when the embedded helper never connects', async () => {
     embedded = undefined;
     await expect(hub.selectSession(S)).rejects.toThrow(/did not connect/);
@@ -184,6 +212,15 @@ describe('the one embedded view', () => {
     embedded!.calls.length = 0;
     await hub.reopenShowing();
     expect(embedded!.calls).toEqual([]);
+  });
+
+  it('does nothing when the showing chat was archived meanwhile', async () => {
+    await hub.selectSession(S);
+    await hub.setArchived(S, true);
+    embedded!.calls.length = 0;
+    await hub.reopenShowing();
+    expect(embedded!.calls).toEqual([]);
+    expect(state.state.sessions[0]!.archived).toBe(true);
   });
 
   it('shows the notice on strayPanel', () => {
@@ -220,7 +257,7 @@ describe('newSession and refresh', () => {
   it('falls back to the newest claude-vscode jsonl when the registry misses', async () => {
     await hub.newSession(CWD);
     nowMs += 31_000;
-    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 2000 }];
+    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 2000, apiError: false }];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, S2]);
     expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
@@ -448,7 +485,7 @@ describe('refresh capture limits', () => {
     await hub.newSession(CWD);
     registry = [run(99, S2, CWD)];
     nowMs += 31_000;
-    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 5000 }];
+    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 5000, apiError: false }];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
   });

@@ -45,7 +45,10 @@ export async function readSessionMeta(
     const title = last(tail, 'custom-title', 'customTitle') ?? last(head, 'custom-title', 'customTitle')
       ?? last(tail, 'ai-title', 'aiTitle') ?? last(head, 'ai-title', 'aiTitle')
       ?? (last(tail, 'last-prompt', 'lastPrompt') ?? last(head, 'last-prompt', 'lastPrompt'))?.slice(0, 80) ?? null;
-    return { sessionId: path.basename(file, '.jsonl'), file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs };
+    // A failed API call (limit, login, server) is written as a synthetic assistant record; the next prompt supersedes it.
+    const lastTurn = [...head, ...tail].findLast((r) => r.type === 'user' || r.type === 'assistant');
+    const apiError = lastTurn?.isApiErrorMessage === true;
+    return { sessionId: path.basename(file, '.jsonl'), file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs, apiError };
   } catch {
     return null;
   } finally {

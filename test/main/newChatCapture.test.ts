@@ -5,7 +5,7 @@ import type { RunningSession, SessionMeta } from '../../src/shared/types.js';
 const run = (pid: number, sessionId: string, cwd: string): RunningSession =>
   ({ pid, sessionId, cwd, entrypoint: 'claude-vscode', status: 'idle', updatedAt: 0 });
 const meta = (sessionId: string, cwd: string | null, lastActivity: number, entrypoint: string | null = 'claude-vscode'): SessionMeta =>
-  ({ sessionId, file: '', cwd, title: null, entrypoint, lastActivity });
+  ({ sessionId, file: '', cwd, title: null, entrypoint, lastActivity, apiError: false });
 
 const P: PendingChat[] = [{ pendingId: 'p1', folder: 'C:\\Repos\\Demo', requestedAt: 100 }];
 const R = [run(10, 'S-hub', 'c:\\repos\\demo\\'), run(99, 'S-native', 'c:\\Repos\\Demo')];
