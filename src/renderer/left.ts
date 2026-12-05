@@ -76,6 +76,20 @@ hub.onProgress((text) => {
 });
 hub.onUi((a) => { sidebar.onUi(a); topbar.onUi(a); });
 hub.onAlt((down) => topbar.alt(down));
+
+// Sash: the width goes to main, which moves the editor and answers with the width it used, so the two always agree.
+const sash = $('sash');
+let grab = 0; // where in the sash the pointer went down
+hub.onSide((w) => document.documentElement.style.setProperty('--side', `${w}px`));
+sash.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  grab = e.clientX - sash.getBoundingClientRect().left;
+  sash.setPointerCapture(e.pointerId);
+  sash.classList.add('drag');
+});
+sash.addEventListener('pointermove', (e) => { if (sash.hasPointerCapture(e.pointerId)) hub.setSide(e.clientX - grab); });
+sash.addEventListener('lostpointercapture', () => sash.classList.remove('drag'));
+sash.addEventListener('dblclick', () => hub.setSide(300)); // SIDEBAR in src/main/layout.ts
 void hub.prefs().then((p) => sidebar.setCollapsed(p.collapsed));
 setInterval(() => sidebar.redraw(), 60_000); // relative times
 void refresh();

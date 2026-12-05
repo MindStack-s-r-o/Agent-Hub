@@ -60,6 +60,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
   function setAll(shut: boolean): void {
     // Every folder key, whatever is open now: the archived twins have their own keys.
     collapsed = shut ? new Set(treeOf('all', new Set(), true).flatMap((n) => (n.kind === 'folder' ? [n.key] : []))) : new Set();
+    archivedOpen = !shut;
     save();
     render();
   }

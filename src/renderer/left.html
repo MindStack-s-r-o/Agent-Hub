@@ -14,7 +14,7 @@
     <nav id="menubar" role="menubar" aria-label="Menu"></nav>
     <div id="where" hidden>
       <i class="codicon codicon-folder" aria-hidden="true"></i><span id="folder"></span>
-      <button id="vscode" type="button" class="ab" title="Open Folder in VS Code" aria-label="Open Folder in VS Code" hidden><i class="codicon codicon-vscode" aria-hidden="true"></i></button>
+      <span class="vsc"><button id="vscode" type="button" class="ab" title="Open Folder in VS Code" aria-label="Open Folder in VS Code" hidden><i class="codicon codicon-vscode" aria-hidden="true"></i><span class="lbl" aria-hidden="true">Open in VS Code</span></button></span>
     </div>
   </header>
   <div id="panel-line" class="line" aria-hidden="true"></div>
@@ -27,6 +27,7 @@
     </span></div>
     <div id="tree" class="tree" role="tree" aria-labelledby="sessions-label"></div>
   </aside>
+  <div id="sash" title="Drag to resize, double-click to reset" aria-hidden="true"></div>
   <main id="panel">
     <!-- mark -->
     <div id="panel-text">

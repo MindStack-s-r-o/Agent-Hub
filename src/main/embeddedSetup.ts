@@ -10,6 +10,9 @@ export const MACHINE_SETTINGS = {
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
   'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
   'workbench.preferredLightColorTheme': 'Light+', 'workbench.colorTheme': 'Dark+',
+  // The empty editor (once a chat closes) in the chat's colour, the theme's sideBar.background, as the hub's panel card is. Not
+  // editor.background: the chat's tool and code blocks read that one to stand out from it.
+  'workbench.colorCustomizations': { '[Dark+]': { 'editorGroup.emptyBackground': '#252526' }, '[Light+]': { 'editorGroup.emptyBackground': '#F3F3F3' } },
 };
 
 const W = 'workbench.action.', T = W + 'terminal.', X = 'workbench.extensions.action.';

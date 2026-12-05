@@ -42,8 +42,8 @@ export class ViewManager {
   // The view stays hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
   private loading = false;
 
-  /** bounds: the window's content rectangle; zoomLevel: the hub's zoom; onKey: sees every key before the editor does (the hub's shortcuts). */
-  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; bounds: () => Rect; zoomLevel: () => number; onKey: (e: ElectronEvent, input: Input) => void; beforeLoad: () => void }) {
+  /** bounds: the window's content rectangle; zoomLevel: the hub's zoom; side: the sidebar's width in CSS px; onKey: sees every key before the editor does (the hub's shortcuts). */
+  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; bounds: () => Rect; zoomLevel: () => number; side: () => number; onKey: (e: ElectronEvent, input: Input) => void; beforeLoad: () => void }) {
     const ses = session.fromPartition(PARTITION);
     // Chat iframes (https://<hash>.vscode-cdn.net) are answered from the server's own files (R6): the CDN's copy does not fit
     // VSCodium. Partition-wide, so every other https request goes on to the network. No webRequest rule may cancel vscode-cdn
@@ -104,7 +104,7 @@ export class ViewManager {
   private layout(): void {
     if (!this.view) return;
     const level = this.o.zoomLevel();
-    this.view.setBounds(panelBounds(this.o.bounds(), zoomFactor(level)));
+    this.view.setBounds(panelBounds(this.o.bounds(), zoomFactor(level), this.o.side()));
     this.view.setBorderRadius(Math.round(RADIUS * zoomFactor(level)));
     const wc = this.view.webContents;
     if (!wc.isDestroyed() && wc.getZoomLevel() !== level) wc.setZoomLevel(level);
