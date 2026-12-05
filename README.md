@@ -1,26 +1,36 @@
 # MindStack Agent Hub
 
-A personal desktop window (Electron, Windows) that lists your Claude Code chats from all local
-workspaces and shows each one in the real Claude Code VS Code extension. The hub runs a bundled, version-locked
-VSCodium web server (with the Claude extension) on `127.0.0.1` and embeds one editor window in which all
-chats run, each in its own folder. It has no chat logic of its own: what you read and type is the
-extension, on the same session files, so a chat is the same chat in the hub, in normal VS Code and in the
-CLI. Your normal VS Code is optional and untouched.
+Control Claude Code across all your workspaces from one window.
 
-Why: VS Code's Agents window is a separate chat UI that shows thinking unreliably and lacks some of the
-extension's commands and settings. Several chats can run at once; the hub won't open a chat that is open
-in normal VS Code.
+Agent Hub is a Windows desktop app that lists your Claude Code chats from every local workspace and lets
+you run several at once, switching between them with one click. It works alongside VS Code: chats are the
+same chats you see in VS Code and the CLI, and any chat's folder opens in VS Code from its menu.
 
-This is a personal tool, not a product. "Claude" and "VS Code" are used only to describe what it works
-with.
+The chats are rendered by the Claude Code extension itself, not a look-alike. Agent Hub ships its own
+VSCodium (the open-source build of VS Code) and its own copy of the Claude Code extension for it, so you
+get everything the extension does: streaming, thinking, slash commands, settings, diffs, dictation.
+
+**You need:** Windows 10 or 11 and Claude Code installed and signed in (`claude.exe`). VS Code and its Claude
+extension are not required.
+
+"Claude" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic
+or Microsoft.
+
+## How it works
+
+The hub runs the bundled, version-locked VSCodium web server (with the Claude extension) on `127.0.0.1`
+and embeds one editor window in which all chats run, each in its own folder. It has no chat logic of its
+own: what you read and type is the extension, on the same session files, so a chat is the same chat in
+the hub, in VS Code and in the CLI. Your normal VS Code is never changed. The hub won't open a chat that
+is already open in VS Code.
 
 ## Requirements
 
-- Windows 11.
-- VS Code is optional: only "Open in VS Code" uses it (found in the per-user or system install, or as
-  `code.cmd` on PATH). Without it the hub works and that menu item is hidden.
-- Claude Code CLI, logged in. Every chat runs under whatever account the CLI is signed in to.
-- Node 24. Nothing else: Python is not needed to build or run it.
+- Windows 10 or 11 (tested on Windows 11).
+- Claude Code (`claude.exe`), logged in. Every chat runs under whatever account it is signed in to.
+- VS Code is optional: only "Open Folder in VS Code" uses it (found in the per-user or system install, or as
+  `code.cmd` on PATH). Without it the hub works and that button and menu item are hidden.
+- Node 24, to build and run from source. Python is not needed.
 - Internet access for `npm run vendor` (first run, and after a pin changes): it downloads the pinned VSCodium
   server and Claude extension into `vendor/`. At run time the hub needs none for the editor itself.
 
@@ -66,24 +76,46 @@ helper build, the patch code and the patched extension on disk.
 
 ## Using it
 
-- **New session**: pick a recent workspace (taken from your existing chats) or Browse, and a new chat
-  opens in the right pane, in that folder. All chats share one editor window; the chat panel has no way
-  to start or open another chat itself (New session, Session history, Fork and similar are removed).
-- **Attach**: pick existing chats from `~\.claude\projects` (multi-select). The list only holds chats you
-  started here or attached; it is not filled with history.
-- **Select** a chat to show it. Chats you switch away from keep running; a dot marks busy ones.
-- Right-click a chat: **Close** closes the chat's panel in the editor, which ends its `claude.exe` (it asks first when
-  the chat is working; the chat stays in the list and opens again with a click). **Archive / Unarchive** only change
-  the list (archiving does not stop a running chat). **Detach** removes the chat from the list, closing it first when it
-  runs in the hub. **Copy session ID**. **Reload editor** reloads the editor window (asks first when a chat is working).
+The window looks like the VS Code Agents window: a top bar with the hub's own menus, a sessions sidebar on
+the left and the chat in a rounded panel. The hub draws everything around the chat; the chat itself is the
+extension's.
+
+- **New Session** (top of the sidebar, File menu, Ctrl+N): pick a recent folder (taken from your existing
+  chats) or Browse, and a new chat opens in the right panel, in that folder. The **+** on a folder row starts
+  one in that folder without the picker. All chats share one editor window; the chat panel has no way to
+  start or open another chat itself (New session, Session history, Fork and similar are removed).
+- **Attach Existing Chats** (sidebar, File menu): pick existing chats from `~\.claude\projects`
+  (multi-select, type to filter). The list only holds chats you started here or attached; it is not filled
+  with history.
+- **Sessions** are grouped by folder, newest first. Each row shows the chat's state (Working, Needs you,
+  Error, Idle, Stopped) and the time of its last activity. Click a row to show the chat. Chats you switch
+  away from keep running. The filter button next to **Sessions** shows All Sessions, Needs You or Working.
+  Folder rows collapse and expand; **Archived** is the collapsed group at the end.
+- Hover a row for **Stop** (only while the chat runs in the hub) and **Archive**. Right-click a row (or press
+  Shift+F10) for the full menu: **Open**, **Stop** (ends the chat's `claude.exe`; it asks first when the chat is
+  working; the chat stays in the list and opens again with a click), **Archive**, **Open Folder in VS Code**,
+  **Copy Session ID**, **Detach** (also the Delete key, which asks first). A folder row's menu has **New Session
+  in <folder>**, **Open Folder in VS Code**, **Copy Path** and **Archive Stopped Sessions**.
+- **Archive** stops a running chat first (it asks when the chat is working), then moves it into Archived. It
+  never opens the chat. **Unarchive** moves it back without opening it; a click on an archived row unarchives
+  and opens it. **Detach** removes the chat from the list, closing it first when it runs in the hub.
+- Menu bar: **File** (New Session, Attach Existing Chats, Exit), **View** (Theme: System / Light / Dark, Zoom In,
+  Zoom Out, Reset Zoom, **Reload Editor**, which asks first when a chat is working) and **Help** (Toggle Developer
+  Tools). The theme sets the whole app; System follows Windows.
+- Shortcuts, anywhere in the window: Ctrl+N (New Session), Ctrl+= / Ctrl+- / Ctrl+0 (zoom, saved),
+  Ctrl+Shift+I (developer tools of the hub's own view), Alt+F / Alt+V / Alt+H (open a menu), Esc (close a
+  menu, picker or message). In the sidebar: Up / Down, Left / Right (collapse or expand a folder), Enter, Delete.
 - The editor has no tabs, no menus, no command palette and no other VS Code controls (the hub switches them off, D30). If
-  the editor gets stuck, right-click a chat and choose **Reload editor**.
-- The **System / Light / Dark** button in the panel header sets the theme of the whole app; System follows Windows.
-- **Open in VS Code** (only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
+  the editor gets stuck, choose **View > Reload Editor**.
+- Errors and warnings appear as a message at the bottom right, with the button that fixes them where there is
+  one. Progress ("Starting the editor...") shows in the sidebar and in the panel area, not as a message.
+- **Open Folder in VS Code** (next to the folder name in the top bar, and in the row menus; only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
   nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
   processes write one session file: close it in one of them. The hub warns once when a chat is open in
-  both. Selecting a chat that is already open in VS Code (or running in a terminal) tells you instead of
-  opening a second copy.
+  both ("This chat is open both here and elsewhere. Close it in one of them to avoid conflicting edits.").
+  Selecting a chat that is already open in another editor says "This chat is open elsewhere. Close it there,
+  then select it again." and does not open a second copy; a chat running outside an editor (a terminal, the
+  SDK) says "This chat is also running elsewhere; opening it here too may conflict." and opens.
 - Quitting while a chat is working asks for confirmation. On quit the hub stops the editor server's process
   tree.
 
@@ -127,7 +159,7 @@ There is no update check: the extension version is pinned in `vendor.json`.
 - The editor server and the helper channel listen on `127.0.0.1` only. The server is started with a
   connection token file; there is no tokenless mode.
 - Tokens are 32 random bytes, regenerated on every start, compared in constant time, and `tkn=` is
-  redacted from logs and the status line. The helper channel rejects connections that carry a browser
+  redacted from logs and messages. The helper channel rejects connections that carry a browser
   `Origin` header and requires mutual authentication.
 - Child processes get an environment rebuilt from the registry, not the hub's own, and are started
   without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*` and
@@ -139,8 +171,8 @@ There is no update check: the extension version is pinned in `vendor.json`.
 
 ## Known limitations
 
-- Personal tool: no installer, no other-machine setup, no review of the VSCodium server and Open VSX
-  extension licences for redistribution.
+- No installer yet: run it from source. The VSCodium server and Open VSX extension licences have not been
+  reviewed for redistribution.
 - The Claude extension's commands, session files and registry are undocumented and may change. Because the
   extension is pinned, an update shows up as a failing `npm run vendor` when you bump (a patch no longer
   fits) or as broken chat detection; it never changes under you at run time.

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { panelBounds } from '../../src/main/layout.js';
 import { listProcesses } from '../../src/main/processTree.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -46,7 +47,7 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
       return wc ? wc.executeJavaScript(code) : undefined;
     }, js);
 
-    await until('left panel buttons', 180_000, async () => /New session[\s\S]*Attach/.test(String(await panel('document.body.innerText'))));
+    await until('sidebar rows', 180_000, async () => /New Session[\s\S]*Attach Existing Chats/.test(String(await panel('document.body.innerText'))));
 
     const servers = await until('vendored node.exe server child', 180_000, async () => {
       const procs = await listProcesses();
@@ -55,7 +56,18 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     });
     expect(servers).toHaveLength(1);
     await until('startup finished', 180_000, () => app!.evaluate(() => (globalThis as { agentHubReady?: boolean }).agentHubReady === true));
-    expect(await panel('window.hub.list()')).toEqual([]); // the real Hub answers now
+    expect((await panel('window.hub.snapshot()')).items).toEqual([]); // the real Hub answers now
+    // The hub draws its own menu bar: no application menu.
+    expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu())).toBeNull();
+    // The chrome view covers the window; the editor view is the rounded panel (zoom 0 = factor 1). Both settle after creation without a 'resize'.
+    const frame = await app.evaluate(({ BaseWindow }) => {
+      const w = BaseWindow.getAllWindows()[0];
+      const view = (pick: (url: string) => boolean) => w.contentView.children.map((v) => ({ url: (v as unknown as { webContents: { getURL(): string } }).webContents.getURL(), bounds: v.getBounds() })).find((v) => pick(v.url))?.bounds;
+      const c = w.getContentBounds();
+      return { content: { x: 0, y: 0, width: c.width, height: c.height }, chrome: view((u) => u.endsWith('left.html')), editor: view((u) => !u.endsWith('left.html') && !u.endsWith('overlay.html')) };
+    });
+    expect(frame.chrome).toEqual(frame.content);
+    expect(frame.editor).toEqual(panelBounds(frame.content, 1));
     expect(fs.existsSync(path.join(dataDir, 'hub.json'))).toBe(false); // the helper gets port and token from the server env
 
     const exited = new Promise<void>((r) => app!.process().once('exit', () => r()));

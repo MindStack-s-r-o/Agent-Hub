@@ -28,6 +28,7 @@ scope (window default) work here; application-scoped ones go to the user seed (s
 | Status bar | `workbench.statusBar.visible: false` | `embeddedSetup.ts` | It shows and opens Restricted Mode, language and notification pickers | No status line. Remove the key (and see D19: Restricted Mode is off anyway) | D19 |
 | Layout control and command center | `workbench.layoutControl.enabled: false`, `window.commandCenter: false` | `embeddedSetup.ts` | The command center is a search box that opens Quick Open | No title-bar search. Remove the keys | D30 |
 | Tabs, editor title actions, breadcrumbs | `workbench.editor.showTabs: none`, `workbench.editor.editorActionsLocation: hidden`, `breadcrumbs.enabled: false` | `embeddedSetup.ts` | A tab or a title button could close, split or move a chat | A chat can only be closed from the hub's menu. Remove the keys | D21 |
+| Empty-editor shortcut hints | `workbench.tips.enabled: false` | `embeddedSetup.ts` | Under the logo they list Show All Commands, Open File and Open Folder, which the hub switches off | The logo shows alone. Remove the key | — |
 | Secondary side bar | `workbench.secondarySideBar.defaultVisibility: hidden` | `embeddedSetup.ts` | A second place a chat could open | Remove the key | D24 |
 | Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | 2026-12-04-agent-hub-design.md |
 | Claude's location and onboarding | `claudeCode.preferredLocation: panel`, `claudeCode.hideOnboarding: true` | `embeddedSetup.ts` | Chats open as editor panels the hub controls, with no first-run screens | Remove the keys | D21 |
@@ -89,7 +90,8 @@ key-up and character events pass. The list also covers keys typed inside the cha
 | Chat shortcuts: Ctrl+A/C/V/X/Z/Y/D/F, Ctrl+arrows, Home, End, Backspace, Delete, Enter; Ctrl+Shift+Z and Ctrl+Shift with the same movement keys | allowed | `viewSecurity.ts` | Select all, copy, paste, cut, undo, redo, dictation (Ctrl+D), find in the chat | Ctrl+Shift+X (Extensions), C (terminal), D (Run and Debug), Y (Debug Console) drop | D30 |
 | F1-F12 | dropped | `viewSecurity.ts` | F1 is the palette | Nothing the chat uses | D30 |
 | Meta (Windows key) chords | dropped | `viewSecurity.ts` | Reaches VS Code commands | Nothing | D30 |
-| Everything else: Ctrl+P, Ctrl+Shift+P, Ctrl+K chords, Ctrl+J, Ctrl+Tab, Ctrl+PageUp/PageDown, Ctrl+R, Ctrl+W, Ctrl+F4, Ctrl+N, Ctrl+, , Ctrl+\` | dropped | `viewSecurity.ts` | Palette, Quick Open, close chords, panel toggle (shows the terminal tab), editor switching behind the hub's back, reload, close and new editor | Reload editor has its own menu item (D30). To allow a key, add it to `CTRL_LETTERS` or `CTRL_CODES` | D21, D30 |
+| The hub's own shortcuts: Ctrl+N, Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+Shift+I, Alt+F / Alt+V / Alt+H | run as hub actions (New Session, zoom, developer tools of the hub's own view, open a menu) before the allow list, in every view; the key is then consumed and never reaches the editor | `src/main/shortcuts.ts` (`hubShortcut`), `src/main/main.ts` (`hubKey`) | The hub has no application menu any more (`Menu.setApplicationMenu(null)`), so these keys cannot be menu accelerators; Ctrl+N was dropped by the allow list before | The allow list itself is unchanged. Key repeats are ignored; Ctrl+Alt is left to AltGr. Remove a shortcut from `hubShortcut` | D32 |
+| Everything else: Ctrl+P, Ctrl+Shift+P, Ctrl+K chords, Ctrl+J, Ctrl+Tab, Ctrl+PageUp/PageDown, Ctrl+R, Ctrl+W, Ctrl+F4, Ctrl+, , Ctrl+\` | dropped | `viewSecurity.ts` | Palette, Quick Open, close chords, panel toggle (shows the terminal tab), editor switching behind the hub's back, reload, close and new editor | Reload Editor has its own menu item in View (D30). Ctrl+N is a hub shortcut (row above), not dropped. To allow a key, add it to `CTRL_LETTERS` or `CTRL_CODES` | D21, D30 |
 
 The rule is a pure function with a table test (`test/main/viewSecurity.test.ts`). The old seeded Ctrl+K unbindings in
 `keybindings.json` are gone: with Ctrl+K and Ctrl+W dropped they were redundant. Entries an earlier run already wrote stay and are harmless.
@@ -142,7 +144,7 @@ the hub (D24).
 
 ## Recovery: "Reload editor"
 
-With the palette gone, a stuck editor is reloaded from the right-click menu on a chat: **Reload editor** (D30, spec 5a).
-If any chat is working it asks first, because a reload ends every `claude.exe`. With an empty list there is no chat to
-right-click, so there is no reload; nothing is open to be stuck then. Once the editor is back, the hub reopens every chat
+With the palette gone, a stuck editor is reloaded from the hub's **View** menu: **Reload Editor** (D30, spec 5a; it moved
+there from the chat's right-click menu in the Agents-window look, D32). If any chat is working it asks first, because a
+reload ends every `claude.exe`. With nothing open there is nothing to be stuck on. Once the editor is back, the hub reopens every chat
 that was running, the one on screen last (session-states spec).

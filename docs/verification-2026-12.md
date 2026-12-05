@@ -2,7 +2,9 @@
 
 Run `npm start` and go through each check. Record the result and a note. Checks marked **on bump** are
 repeated after every change to a pin in `vendor.json` (README, "Bumping a pin"). Results below are from one smoke run on
-2026-12-05 (Playwright, scratch data dir), after the rename to "MindStack Agent Hub".
+2026-12-05 (Playwright, scratch data dir), after the rename to "MindStack Agent Hub". The wording of the steps follows the
+Agents-window look (D32); the Result lines of checks 11 to 21 record what was seen with the earlier window (Close, "Open in VS Code",
+the panel's theme button, footer text), and have not been re-run. Checks V1 to V8 at the end are new and not yet run.
 
 Setup for the whole run:
 
@@ -98,7 +100,7 @@ Setup for the whole run:
 
 ## Reload, quit, start
 
-11. Reload the editor (right-click a chat > Reload editor; if a chat is working it asks first; Ctrl+R and F1 do nothing in this app), then select the chats from check 1 again: each re-opens in
+11. Reload the editor (View > Reload Editor; if a chat is working it asks first; Ctrl+R and F1 do nothing in this app), then select the chats from check 1 again: each re-opens in
     its own folder. After a reload, the hub puts back on its own every chat that was running, the one showing last.
 
     Result (Task 7, Reload editor item): partly pass — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc, scratch data. One listed
@@ -121,8 +123,8 @@ Setup for the whole run:
 
     Result: pass — 2026-12-05, smoke run, Playwright. With chats in projA and projB working, Quit showed "2 chats are still working. Quit anyway?"; answering Cancel kept the hub running and the window visible; answering Quit exited in ~3.7 s; afterwards no `claude.exe` other than the two that were running before (18460, 25908: the owner's VS Code and this session) and no `node.exe` from `vendor\server` remained. Every other run ended the same way (also checked after each run).
 
-13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open in VS Code"
-    menu item is simply missing.
+13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open Folder in VS Code"
+    button and menu items are simply missing.
 
     Result: pass — 2026-12-05, smoke run, Playwright. Started with PATH stripped of VS Code, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)` and `ProgramW6432` pointed at an empty folder (process-local): the hub started, the list rendered, a chat opened, and the context menu was Archive / Detach / Copy session ID with no "Open in VS Code".
 
@@ -134,10 +136,11 @@ Setup for the whole run:
 
 ## Your normal VS Code
 
-15. With VS Code installed: "Open in VS Code" on a chat opens its folder there, closes nothing in the hub
-    and starts no chat in VS Code. Selecting a chat that is open in VS Code shows "This chat is open in VS
-    Code. Close it there, then select it again." and does not open it. A chat opened in both gets one
-    "open in both" notification.
+15. With VS Code installed: "Open Folder in VS Code" on a chat opens its folder there, closes nothing in the hub
+    and starts no chat in VS Code. Selecting a chat that is open in VS Code shows the message "This chat is open
+    elsewhere. Close it there, then select it again." and does not open it. A chat running in a terminal shows "This chat is
+    also running elsewhere; opening it here too may conflict." and opens. A chat opened in both gets one message, "This chat
+    is open both here and elsewhere. Close it in one of them to avoid conflicting edits."
 
     Result: pass (one part not exercised) — 2026-12-05, smoke run, Playwright. "Open in VS Code" on a projA chat opened "Welcome - projA - Visual Studio Code", the hub kept all 10 chats and its view, and no new session appeared in `~\.claude\sessions`. Selecting the owner's live VS Code chat (attached for this) showed "This chat is open in VS Code. Close it there, then select it again." and left the editor view unchanged. Not exercised: the "open in both" notification (needs a chat running in both). The projA VS Code window is still open on the owner's machine; I closed nothing.
 
@@ -159,9 +162,9 @@ Setup for the whole run:
 
     Result: pass — 2026-12-05, smoke run, Playwright. Process tree under the hub's server node while a chat was open: conhost, one `node.exe` extension host with `claude.exe` (and its MCP children), and a fileWatch `node.exe`. No agent host and no `copilot-runtime.exe` under it (one copilot-runtime.exe exists on the machine, outside the hub's tree).
 
-19. Right-click a chat that is open and choose Close: its panel goes away and the chat's `claude.exe` ends (Task Manager, or the
+19. Right-click a chat that is open and choose Stop: its panel goes away and the chat's `claude.exe` ends (Task Manager, or the
     process tree under the hub's server node); the chat stays in the list and selecting it opens it again with its history.
-    Close on a working chat asks "This chat is still working. Closing it stops it." first; Cancel leaves it running. Detach on an
+    Stop on a working chat asks "This chat is still working. Stopping it ends what it is doing." first; Cancel leaves it running. Detach on an
     open chat closes it first (same question when busy). Quitting with a working chat still asks, also for one you detached.
     The command palette is off (D30), so there is no other way to close a panel.
 
@@ -188,7 +191,7 @@ Setup for the whole run:
     effects are visible in `shots/editor-*.png`; they exist only because the key filter was removed for the control.) Evidence: scratch `shots/` and
     `r1.out.txt` under `...\scratchpad\task7`. Not run: the real OS keyboard (synthetic input only), and the chat-focused variant.
 
-21. The theme button in the panel header cycles System, Light, Dark. The left panel, the editor and the window background
+21. View > Theme switches System, Light, Dark. The sidebar, the top bar, the editor and the window background
     follow live, with no restart, and the choice is still there after a restart. In System, switching Windows' app mode
     (Settings > Personalization > Colors) flips all three too.
 
@@ -229,3 +232,38 @@ Setup for the whole run:
 
     Result: owner-only — needs a chat (the auto-mode setup is triggered from Claude's own panel) — not run, 2026-12-05, automated run. Task 7
     step 3 (terminal toolbar, right-click on the empty editor area with a chat) is therefore still open.
+
+## Agents-window look (D32, D33)
+
+Not yet run. Run each in light and dark where the step touches colours.
+
+V1. Menus, pickers and messages over the editor. With a chat open, open File, View and Help (click, then move across the
+    names; Alt+F / Alt+V / Alt+H), New Session (Ctrl+N), Attach Existing Chats, a row's right-click menu and a message. Each
+    draws over the editor. A click outside closes it, Esc closes it, and afterwards the chat's input has the keyboard
+    again. With nothing showing, a click on the chat reaches the chat (the overlay takes no clicks).
+
+V2. Theme switch while running (View > Theme, and Windows' app mode in System). The top bar, Windows' caption buttons,
+    the sidebar and the panel's frame all change together, without a restart.
+
+V3. Zoom in and out (Ctrl+= and Ctrl+-, then Ctrl+0), also with a menu open. The panel stays lined up: it starts right
+    below the top bar and after the sidebar, with equal margins at the right and bottom, and its corners match the frame.
+    The zoom is still there after a restart.
+
+V4. Archive on a working chat (asks "This chat is still working. Archiving stops it."; Cancel changes nothing; Archive
+    shows "Stopping..." and then moves it, and nothing is on screen if it was showing), an idle chat in the hub (stopped, then
+    moved) and a stopped chat (moves at once, no spinner). The archived chat is not opened. Unarchive moves it back without
+    opening it; a click on an archived row unarchives and opens it.
+
+V5. A click during start: start the hub and click a saved session at once. The row spins ("Opening..."), the panel area says
+    "Starting the editor...", and the chat opens when the editor is ready, once. Clicking a second row meanwhile opens only
+    the second.
+
+V6. A 200-character title and a long folder path: the row, the folder row and the top bar cut them with an ellipsis, and the
+    tooltip shows the full text. Nothing pushes the sidebar wider than 300 px.
+
+V7. A message while typing in the chat (for example selecting a chat that is open in VS Code, check 15): the
+    message appears bottom right, the text typed so far stays, and typing goes on without a click. Error messages stay until
+    closed.
+
+V8. Copy and paste in the pickers' inputs (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z in the New Session and Attach filters), with the
+    hub's application menu gone.

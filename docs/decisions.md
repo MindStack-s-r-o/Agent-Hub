@@ -117,19 +117,19 @@ embedded user settings never overwrites settings it can't parse (JSONC with comm
 
 ## Never open in two places
 
-### D17. Handover rules — build (rulings R7, R8); the VS Code part replaced 2026-12-05
+### D17. Handover rules — build (rulings R7, R8); the VS Code part replaced 2026-12-05; texts reworded 2026-12-05 (D32)
 Two Claude processes appending to one session file is the failure to avoid. The hub can no longer close a
 chat in your VS Code (D25), so it refuses instead:
 - Selecting a chat the live registry shows in your VS Code (`entrypoint: claude-vscode`, process outside
-  the hub's server tree) does **not** open it: "This chat is open in VS Code. Close it there, then select
-  it again."
-- A chat running in a terminal gets a warning instead (it can't be closed remotely).
+  the hub's server tree) does **not** open it: "This chat is open elsewhere. Close it there, then select
+  it again." (The registry cannot tell VS Code from Cursor, VSCodium or a second hub, so the text names no app.)
+- A chat running outside an editor (a terminal, the SDK) gets a warning instead and still opens: "This chat is also
+  running elsewhere; opening it here too may conflict." (It can't be closed remotely.)
 - Registry entries whose process is gone are ignored, otherwise a stale entry would make the chat
   unselectable for good.
 - The opposite order (open in the hub first, then in VS Code) is only noticed afterwards: one notification,
-  "This chat is open in both MindStack Agent Hub and VS Code. Close it in one of them to avoid conflicting
-  edits.", repeated only after the chat has stopped being open in both.
-- Accepted risk: "Open in VS Code" closes nothing, so resuming the same chat there while the hub still
+  "This chat is open both here and elsewhere. Close it in one of them to avoid conflicting edits.", repeated only after the chat has stopped being open in both.
+- Accepted risk: "Open Folder in VS Code" closes nothing, so resuming the same chat there while the hub still
   shows it gives two writers; the hub only warns.
 - Opening a chat and starting a new one both drive the one editor window, so they queue in click order;
   archive and detach queue per folder.
@@ -287,13 +287,13 @@ pinned to Dark+ and Light+ (machine settings). The left panel does not pick its 
 copies the tokens it uses from those two theme files into `theme.css` and fails the build if one is missing, so a bundle
 update can't drop a color silently. Dark+ and Light+ leave most of those colors to VS Code's color registry, so
 `scripts/theme.mjs` carries the registry defaults (read once from the bundle) as fallbacks; they do not refresh on a bundle update.
-A System / Light / Dark button in the panel header sets Electron's
+A System / Light / Dark choice (a panel button here; View > Theme since D32) sets Electron's
 `nativeTheme.themeSource`; that drives `prefers-color-scheme` in both views, so the editor, the panel and the window
 background follow live, and the choice is saved in `state.json`. **Lockdown:** three layers (hidden chrome, a key allow
 list in place of the old block list, and VS Code's own `commands.filters` setting that refuses listed command ids from
 every route). The palette could disable or uninstall the hub's extensions and leave the hub on "Starting the editor...",
 so the controls are removed instead of self-healing that. **Reload editor:** with the palette gone (it was the way to
-reload), the right-click menu on a chat gets "Reload editor"; like Quit, it first asks if any chat is busy, because a
+reload), the right-click menu on a chat gets "Reload editor" (View > Reload Editor since D32); like Quit, it first asks if any chat is busy, because a
 reload ends every `claude.exe`. It exists only in the chat menu: with an empty list there is nothing to be stuck on.
 Accepted costs: Claude's settings buttons do nothing; Claude's auto-mode setup still opens a terminal through the API; the
 command filter lives in the best-effort seed, so one run after a failed first seed has no filter. Everything that is off,
@@ -310,6 +310,57 @@ folder one of its chats (pending included) is in, and only an existing file on a
 `.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
 diffs still open in the embedded editor. Design, review and the window-choice check are in the
 [spec](superpowers/specs/2026-12-05-open-file-in-vscode-design.md).
+
+## Agents-window look (2026-12-05)
+
+### D32. The window copies the VS Code Agents window — owner
+The right side was the real extension and the left side was two big buttons, a green dot, modal dialogs squeezed into
+300 px, native Windows menus and a one-line footer that cut errors off: two halves that looked like two apps. The owner
+wants the whole window to feel like the VS Code Agents window (not the plain editor) and wants every click to show that it
+is being worked on. Three options were weighed: restyle only the left panel (rejected: pickers and messages stay inside
+300 px, no top bar), draw the Agents-window frame around the editor (chosen), or put the list inside the embedded editor
+as a side view of our helper (rejected: it undoes D21 and D30, and the list would appear only after the editor boots).
+What was built:
+- The window is frameless with Windows' own caption buttons (`titleBarOverlay`, coloured from the theme). One chrome
+  view covers the window and draws the top bar, the hub's own File / View / Help menu bar, the sessions sidebar and the
+  MindStack mark (or "Starting the editor...") behind the panel. The editor view is the panel: 36 px from the top, 8 px
+  from the right and bottom, 8 px after the 300 px sidebar, rounded by 8 px (`src/main/layout.ts`).
+- A third, transparent overlay view holds menus, pickers (New Session, Attach Existing Chats) and messages. It is
+  hidden unless one is showing and is re-added on top each time it opens, because the editor view is created later.
+  Its IPC is minimal: main builds each menu and takes back only the index picked, and folder and session ids from the
+  pickers are checked again in main.
+- Electron's application menu is removed (`Menu.setApplicationMenu(null)`): its shortcuts (reload, close window) would
+  act on the hub's own views. Ctrl+N, Ctrl+= / - / 0, Ctrl+Shift+I and Alt+F / V / H are handled by the hub in every view,
+  before the editor's allow list (lockdown.md section 4). Zoom applies to the whole window and is saved in `prefs`.
+- Sessions are always grouped by folder (no choice of grouping), with a collapsed Archived group at the end. Row
+  actions come from one list that drives the hover buttons, the right-click menu and the keys, so they cannot drift.
+  The menu lists every action available for the row, even ones reachable another way (menus are the keyboard and
+  screen-reader path).
+- The footer is gone. Progress shows where the user looks (the clicked row, a line under the Sessions header or under
+  the top bar, the panel area). Errors and notices are messages at the bottom right with the button that fixes them,
+  and never take keyboard focus, so a message cannot interrupt typing in the chat. Every progress ends when its own
+  IPC call settles.
+- Names: New Session, Attach Existing Chats, Stop (was Close), Open Folder in VS Code. Archive, Unarchive and Detach
+  keep their names. The "open in VS Code" / "running in a terminal" / "open in both" texts became the "elsewhere"
+  texts (D17).
+- Reload Editor moved from the chat's right-click menu to View and keeps its confirm. The Edit menu is not kept: copy
+  and paste in text fields do not depend on it on Windows (manual check V8 confirms it).
+Costs: three views to keep in step with zoom and the theme; the overlay must be kept from covering the editor by
+accident; no activity bar, status bar, search, sidebar toggle or message history. Design, wireframe and plan:
+[spec](superpowers/specs/2026-12-05-agents-window-look-design.md),
+[wireframe](superpowers/specs/2026-12-05-agents-window-look-wireframe.html),
+[plan](superpowers/plans/2026-12-05-agents-window-look.md).
+
+### D33. Archive stops a running chat — owner
+Before, Archive only set a flag, so an archived chat could keep running in the hub. The owner decided on 2026-12-05 that Archive either just moves a chat down or stops its
+Claude first and then moves it. A chat not running in the hub moves into Archived at once. A running chat is stopped
+through the same path as Stop (`Hub.close`); a working chat asks first ("This chat is still working. Archiving stops it.",
+Archive / Cancel) and its row says "Stopping..." until the stop settles. If it was on screen, nothing is on screen
+afterwards. Archive never opens a chat. Archived rows are therefore always stopped, so their only hover button is
+Unarchive, and Unarchive only moves the row back (a click on an archived row still unarchives and opens it, as before).
+"Archive Stopped Sessions" on a folder archives only stopped chats, so it never stops anything. Detach is unchanged: it
+takes the chat out of the hub altogether and the chat stays on disk; the Delete key asks first because it can stop a live
+chat.
 
 ## Open items
 

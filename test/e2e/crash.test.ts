@@ -48,12 +48,21 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     }, js);
     await until('startup finished', 180_000, () => app!.evaluate(() => (globalThis as { agentHubReady?: boolean }).agentHubReady === true));
 
-    // Open a chat in a folder the hub accepts (a recent workspace), so a claude.exe starts under the editor server.
-    const folder = await until('a recent workspace', 30_000, async () => {
-      const ws = await panel('window.hub.workspaces()') as { cwd: string }[];
-      return ws.find((w) => path.resolve(w.cwd).toLowerCase() === root.toLowerCase())?.cwd ?? ws[0]?.cwd;
-    });
-    await panel(`window.hub.new(${JSON.stringify(folder)})`);
+    // Open a chat in a folder the hub accepts: the New Session picker (drawn in the overlay view) lists the recent workspaces.
+    const overlay = (js: string) => app!.evaluate(({ webContents }, code) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('overlay.html'));
+      return wc ? wc.executeJavaScript(code) : undefined;
+    }, js);
+    await panel("window.hub.act('new', {})");
+    // Prefer this repo's own folder; the Browse row has no title, so `.it[title]` is only the folder rows.
+    const picked = await until('a recent workspace', 30_000, () => overlay(`(() => {
+      const rows = [...document.querySelectorAll('.it[title]')];
+      const row = rows.find((r) => r.title.toLowerCase() === ${JSON.stringify(root.toLowerCase())}) ?? rows[0];
+      if (!row) return false;
+      row.click();
+      return true;
+    })()`));
+    expect(picked).toBe(true);
     tree = await until('claude.exe under the hub', 180_000, async () => {
       const procs = await listProcesses();
       const mine = descendants(procs, mainPid);

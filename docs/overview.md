@@ -5,15 +5,19 @@
 MindStack Agent Hub is a personal Windows desktop app (Electron) that puts the Claude Code chats you work on, from
 all your local workspaces and both of your Claude accounts, into one window:
 
-- **Left panel:** your chats grouped by workspace, plus an Archived group. New session, Attach existing
-  chat, Archive/Unarchive, Detach, Open in VS Code.
-- **Right pane:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
+- **Sidebar and top bar:** the window is drawn in the look of the VS Code Agents window. The top bar has the hub's own
+  File / View / Help menus and the folder of the chat on screen with an Open Folder in VS Code button. The sidebar
+  has New Session and Attach Existing Chats, then your chats grouped by folder (Sessions), and a collapsed Archived
+  group. Archive stops a running chat first and moves it; Unarchive, Detach and Stop are on the row.
+- **Chat panel:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
   hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside
-  the app, reduced to a chat-only look. Every chat runs in that one window, each in its own folder.
+  the app, in a rounded panel (36 px below the top, 8 px margins) and reduced to a chat-only look. Every chat runs in
+  that one window, each in its own folder. Where the panel goes, the area shows the MindStack mark until the first chat
+  opens, or "Starting the editor..." while the editor starts.
 
 The hub has no chat logic of its own. What you read and type is Anthropic's extension, working on the same
 session files (`~\.claude\projects\…\<id>.jsonl`) as VS Code and the CLI, so a chat is the same chat
-everywhere. Your normal VS Code is optional: it is used for "Open in VS Code", which opens the
+everywhere. Your normal VS Code is optional: it is used for "Open Folder in VS Code", which opens the
 chat's folder there, and for file links clicked in a chat, which open at that line in the folder's VS Code window.
 Without VS Code a file link only shows a warning.
 
@@ -35,22 +39,23 @@ opens a chat that is already open in your normal VS Code.
 
 ```
 MindStack Agent Hub (Electron)
-├─ left panel (HTML/TS)            list, pickers, context menu
+├─ chrome view (HTML/TS)           the whole window: top bar, menu bar, sessions sidebar, the MindStack mark behind the panel
+├─ overlay view (HTML/TS)          transparent, on top: menus, pickers, messages; hidden unless one is showing
 ├─ main process
 │  ├─ state.json                   which chats the hub owns, archive flags, port
 │  ├─ session index (read-only)    ~\.claude\projects (titles, folders) + ~\.claude\sessions (running/busy)
 │  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir
 │  ├─ helper channel               authenticated WebSocket on 127.0.0.1, one connection (newest wins)
-│  └─ view                         one Electron WebContentsView: the empty editor window, kept alive
+│  └─ editor view                  one Electron WebContentsView: the empty editor window, kept alive, shown as the panel
 └─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
-   ├─ server/                      VSCodium 1.143.17232 reh-web with its own node.exe
+   ├─ server/                      VSCodium 1.143.17232 reh-web with its own node.exe (letterpress: the MindStack mark)
    └─ extensions/
       ├─ Claude Code extension     Anthropic's 2.1.337 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 
-Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open in VS Code" and
+Your normal VS Code is not part of this; the hub only runs `code <folder>` for "Open Folder in VS Code" and
 `code <folder> -g <file>:<line>` for a file link clicked in a chat (D31).
 
 Shared between the hub and your normal VS Code: everything in `~\.claude` (chats, login, Claude
