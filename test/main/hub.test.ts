@@ -52,6 +52,45 @@ beforeEach(async () => {
   hub = new Hub(d);
 });
 
+const BOTH = 'This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.';
+
+describe('chat open in both the hub and VS Code', () => {
+  const hubRun = (id = S) => run(10, id, CWD);
+  const codeRun = (id = S) => run(99, id, CWD);
+
+  it('warns once while it stays dual-open', async () => {
+    registry = [hubRun(), codeRun()];
+    await hub.refresh();
+    await hub.refresh();
+    expect(d.notes).toEqual([BOTH]);
+  });
+
+  it('warns again when it becomes dual-open again', async () => {
+    registry = [hubRun(), codeRun()];
+    await hub.refresh();
+    registry = [hubRun()];
+    await hub.refresh();
+    registry = [hubRun(), codeRun()];
+    await hub.refresh();
+    expect(d.notes).toEqual([BOTH, BOTH]);
+  });
+
+  it('does not warn for a VS Code entry alone or a hub entry with a terminal chat', async () => {
+    registry = [codeRun()];
+    await hub.refresh();
+    registry = [hubRun(), run(98, S, CWD, 'idle', 'cli')];
+    await hub.refresh();
+    expect(d.notes).toEqual([]);
+  });
+
+  it('ignores sessions that are not in the hub state', async () => {
+    await hub.detach(S); // detached chats are not adopted again, so S is no longer in the state
+    registry = [hubRun(), codeRun()];
+    await hub.refresh();
+    expect(d.notes).toEqual([]);
+  });
+});
+
 describe('openInVsCode', () => {
   it('only opens the folder', async () => {
     const before = JSON.stringify(state.state);

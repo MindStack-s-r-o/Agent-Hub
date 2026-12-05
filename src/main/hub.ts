@@ -32,6 +32,7 @@ export class Hub extends EventEmitter {
   private refreshing?: Promise<void>;
   private refreshAgain = false;
   private lastScan = -Infinity;
+  private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
 
   constructor(private d: HubDeps) { super(); }
 
@@ -158,7 +159,20 @@ export class Hub extends EventEmitter {
       }
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
+    this.warnDualOpen(running, hubPids);
     await this.commit();
+  }
+
+  private warnDualOpen(running: RunningSession[], hubPids: Set<number>): void {
+    const inHub = new Set(running.filter((r) => hubPids.has(r.pid)).map((r) => r.sessionId));
+    const inCode = new Set(running.filter((r) => r.entrypoint === 'claude-vscode' && !hubPids.has(r.pid)).map((r) => r.sessionId));
+    const dual = new Set(this.d.state.state.sessions.map((s) => s.sessionId).filter((id) => inHub.has(id) && inCode.has(id)));
+    for (const id of this.warnedDual) if (!dual.has(id)) this.warnedDual.delete(id);
+    for (const id of dual) {
+      if (this.warnedDual.has(id)) continue;
+      this.warnedDual.add(id);
+      this.d.ui.notify('This chat is open in both Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.');
+    }
   }
 
   async busySessions(): Promise<string[]> {
