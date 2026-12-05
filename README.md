@@ -75,9 +75,10 @@ helper build, the patch code and the patched extension on disk.
 - Right-click a chat: **Close** closes the chat's panel in the editor, which ends its `claude.exe` (it asks first when
   the chat is working; the chat stays in the list and opens again with a click). **Archive / Unarchive** only change
   the list (archiving does not stop a running chat). **Detach** removes the chat from the list, closing it first when it
-  runs in the hub. **Copy session ID**.
-- The editor has no tabs and no close keys, but the command palette (F1) still works: "View: Close Editor" (or a stray
-  Untitled or diff editor) can close a panel; select the chat in the list to bring it back.
+  runs in the hub. **Copy session ID**. **Reload editor** reloads the editor window (asks first when a chat is working).
+- The editor has no tabs, no menus, no command palette and no other VS Code controls (the hub switches them off, D30). If
+  the editor gets stuck, right-click a chat and choose **Reload editor**.
+- The **System / Light / Dark** button in the panel header sets the theme of the whole app; System follows Windows.
 - **Open in VS Code** (only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
   nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
   processes write one session file: close it in one of them. The hub warns once when a chat is open in

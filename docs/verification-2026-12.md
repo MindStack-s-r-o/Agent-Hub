@@ -178,7 +178,7 @@ Setup for the whole run:
 20. The palette keys do nothing: F1, Ctrl+Shift+P, Ctrl+P, Ctrl+Shift+X, Ctrl+Shift+C (no palette, no Quick Open, no
     Extensions view, no terminal), with focus in the chat and with focus outside it. **On bump.**
 
-    Result: pass (focus outside the chat; with focus in the chat owner-only — needs a chat) — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc,
+    Result: partly pass (focus outside the chat; with focus in the chat owner-only — needs a chat) — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc,
     scratch data. Editor view made visible, focused, window restored. `webContents.sendInputEvent` DOES go through `before-input-event` (a listener
     attached in the run saw all 6 keyDowns, `defaultPrevented` true for each). Layer 1, key filter: F1, Ctrl+Shift+P, Ctrl+P, Ctrl+Shift+X, Ctrl+Shift+C and
     Ctrl+` were all stopped; afterwards no `.quick-input-widget`, Extensions viewlet or terminal was visible, panel and sidebar still hidden. Layer 2, command
@@ -205,9 +205,10 @@ Setup for the whole run:
     stayed light whatever `nativeTheme` said (window background did follow). The run cleared it with `page.emulateMedia({ colorScheme: null })`; this is
     not an app defect. Visual (shots `panel-Dark.png`, `panel-Light.png`, `panel-cycle-1.png` for System, `editor-Dark.png`, `editor-Light.png`,
     `panel-*-dialog.png`): the three glyphs render as plain monochrome text glyphs, not color emoji; the theme button keeps the same 28 px box and place in
-    all three states. Dialog and footer text are readable in both themes; measured contrast (alpha ignored): dark 9.5:1 for text and about 6.5:1 for the 0.7
-    alpha time/footer text; light 5.6:1 for titles and 5.05:1 for buttons, but the light footer, empty-list text and time stamps
-    (`descriptionForeground` #717171 on #F3F3F3, 11-13 px) are 4.4:1, just under WCAG AA 4.5:1 (a note, not a failure of this check). In dark, the
+    all three states. Dialog and footer text are readable in both themes; measured contrast: dark 8.6-9.5:1 (alpha ignored; ≈5.4:1 with the 0.7
+    alpha); light 5.6:1 for titles and 5.05:1 for buttons, but the light footer, empty-list text and time stamps
+    (`descriptionForeground` #717171 on #F3F3F3, 11-13 px) were 4.4:1, just under WCAG AA 4.5:1 (a note, not a failure of this check). The fix wave
+    changed the light fallback to #686868: 5.02:1 on the panel and 4.55:1 on the hover color, computed, not re-run. In dark, the
     button background (#2A2D2E) is barely distinguishable from the panel (#252526), so the buttons are mostly seen by their text.
     Also from this run: the seeded user settings in the workbench's IndexedDB (`/User/settings.json`) hold `window.menuBarVisibility: "hidden"`,
     `extensions.ignoreRecommendations: true` and `commands.filters` with 70 `off` entries; no `.menubar` element is displayed (display none, height 0),
