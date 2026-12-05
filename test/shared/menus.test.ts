@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, rowButtons, sessionMenu, sidebarMenu, type MenuEntry } from '../../src/shared/menus.js';
+
+const ctx = { live: true, ready: true, vsCode: true };
+const labels = (m: MenuEntry[]) => m.map((e) => 'separator' in e ? '|' : 'header' in e ? `#${e.header}` : e.label);
+const entry = (m: MenuEntry[], label: string) => m.find((e) => 'label' in e && e.label === label);
+
+describe('menus', () => {
+  it('session menu lists every action, Stop only while live, destructive last', () => {
+    expect(labels(sessionMenu(ctx))).toEqual(['Open', '|', 'Stop', 'Archive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
+    expect(labels(sessionMenu({ ...ctx, live: false }))).not.toContain('Stop');
+  });
+  it('before the hub is ready, Stop, Archive, Unarchive and Detach are left out', () => {
+    expect(labels(sessionMenu({ ...ctx, ready: false }))).toEqual(['Open', '|', 'Open Folder in VS Code', 'Copy Session ID']);
+    expect(labels(archivedMenu({ ...ctx, ready: false }))).toEqual(['Unarchive and Open', '|', 'Open Folder in VS Code', 'Copy Session ID']);
+  });
+  it('without VS Code there is no Open Folder item and no double separator', () => {
+    expect(labels(sessionMenu({ ...ctx, vsCode: false }))).toEqual(['Open', '|', 'Stop', 'Archive', '|', 'Copy Session ID', '|', 'Detach']);
+  });
+  it('archived menu and its button', () => {
+    expect(labels(archivedMenu(ctx))).toEqual(['Unarchive and Open', 'Unarchive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
+    expect(rowButtons(archivedMenu(ctx))).toEqual(['unarchive']);
+    expect(rowButtons(sessionMenu(ctx))).toEqual(['stop', 'archive']);
+  });
+  it('menu bar', () => {
+    expect(labels(menuBar('file', 'system'))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
+    expect(labels(menuBar('view', 'dark'))).toEqual(['#Theme', 'System', 'Light', 'Dark', '|', 'Zoom In', 'Zoom Out', 'Reset Zoom', '|', 'Reload Editor']);
+    expect(menuBar('view', 'dark').find((e) => 'id' in e && e.id === 'theme:dark')).toMatchObject({ checked: true });
+    expect(menuBar('view', 'dark').find((e) => 'id' in e && e.id === 'theme:light')).toMatchObject({ checked: false });
+    expect(labels(menuBar('help', 'system'))).toEqual(['Toggle Developer Tools']);
+  });
+  it('folder, filter, more, sidebar menus', () => {
+    expect(labels(folderMenu('Agent-Hub', ctx))).toEqual(['New Session in Agent-Hub', '|', 'Open Folder in VS Code', 'Copy Path', '|', 'Archive Stopped Sessions']);
+    expect(labels(filterMenu('needs', { needs: 1, working: 2 }))).toEqual(['#Show', 'All Sessions', 'Needs You (1)', 'Working (2)']);
+    expect(filterMenu('needs', { needs: 1, working: 2 }).filter((e) => 'checked' in e && e.checked).map((e) => 'id' in e && e.id)).toEqual(['filter:needs']);
+    expect(labels(moreMenu())).toEqual(['Collapse All', 'Expand All']);
+    expect(labels(sidebarMenu())).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Collapse All']);
+  });
+  it('folder menu drops Archive Stopped and its separator before the hub is ready, and Open Folder without VS Code', () => {
+    expect(labels(folderMenu('X', { ...ctx, ready: false, vsCode: false }))).toEqual(['New Session in X', '|', 'Copy Path']);
+  });
+  it('accelerators', () => {
+    expect(entry(sessionMenu(ctx), 'Open')).toMatchObject({ accel: 'Enter' });
+    expect(entry(sessionMenu(ctx), 'Detach')).toMatchObject({ accel: 'Delete' });
+    expect(entry(archivedMenu(ctx), 'Unarchive and Open')).toMatchObject({ accel: 'Enter' });
+    expect(entry(menuBar('file', 'system'), 'New Session…')).toMatchObject({ accel: 'Ctrl+N' });
+    expect(entry(menuBar('view', 'system'), 'Zoom In')).toMatchObject({ accel: 'Ctrl+=' });
+    expect(entry(menuBar('view', 'system'), 'Zoom Out')).toMatchObject({ accel: 'Ctrl+-' });
+    expect(entry(menuBar('view', 'system'), 'Reset Zoom')).toMatchObject({ accel: 'Ctrl+0' });
+    expect(entry(menuBar('help', 'system'), 'Toggle Developer Tools')).toMatchObject({ accel: 'Ctrl+Shift+I' });
+  });
+});
