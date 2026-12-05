@@ -14,6 +14,11 @@ const BODY_WINDOW = 600; // shortcut: the folder read sits ~170 chars into setup
 // The chat's "new tab" and "open in editor" requests do nothing: the hub opens chats.
 const HANDLERS = ['new_conversation_tab', 'open_in_editor'];
 
+// The panel lists only transcripts of the interactive entrypoints unless this getter says otherwise; chats written by the SDK
+// (entrypoint sdk-ts, sdk-py, sdk-cli) would not resolve and open as an empty new chat. The base-class getter already returns !0.
+const PROGRAMMATIC = /get includeProgrammaticSessions\(\)\{return Boolean\(\w+\("claudeProcessWrapper"\)\)\}/g;
+const PROGRAMMATIC_DONE = 'get includeProgrammaticSessions(){return!0}';
+
 /** Files whose content is hashed into the vendor stamp: a change here re-runs the build. */
 export const PATCH_FILES = [fileURLToPath(import.meta.url)];
 
@@ -61,6 +66,9 @@ export function patchExtensionJs(src) {
     if (patched === null) missing.push(`handler:${type}`);
     else out = patched;
   }
+  const programmatic = [...out.matchAll(PROGRAMMATIC)].length;
+  if (programmatic === 1) out = out.replace(PROGRAMMATIC, () => PROGRAMMATIC_DONE);
+  else if (programmatic > 0 || count(out, PROGRAMMATIC_DONE) < 2) missing.push('programmatic-sessions'); // already patched: the base-class getter plus ours
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 

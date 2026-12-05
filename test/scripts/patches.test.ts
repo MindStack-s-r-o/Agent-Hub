@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'programmatic-sessions'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -46,6 +46,17 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(FIXTURE.replace(def, 'noSetup(){}'))).toEqual({ ok: false, missing: ['folder'] });
     expect(patchExtensionJs(`${FIXTURE}\n${def}`)).toEqual({ ok: false, missing: ['folder'] });
     expect(patchExtensionJs(FIXTURE.replace('sn().map((y)=>y.uri.fsPath)', 'sn()'))).toEqual({ ok: false, missing: ['folder'] });
+  });
+
+  it('programmatic-sessions patch lists transcripts of every entrypoint, and only the claudeProcessWrapper getter changes', () => {
+    const out = patched(FIXTURE);
+    expect(out.split('get includeProgrammaticSessions(){return!0}').length - 1).toBe(2); // the base-class getter stays
+    expect(out).not.toContain('claudeProcessWrapper');
+    const gone = FIXTURE.replace('Boolean(at("claudeProcessWrapper"))', '!1');
+    expect(patchExtensionJs(gone)).toEqual({ ok: false, missing: ['programmatic-sessions'] });
+    expect(patchExtensionJs(out)).toEqual({ ok: true, out });
+    const twice = FIXTURE + 'get includeProgrammaticSessions(){return Boolean(at("claudeProcessWrapper"))}';
+    expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['programmatic-sessions'] });
   });
 
   it('handler patch makes both requests return at once', () => {
