@@ -38,7 +38,9 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify({ port: null, sessions: [], prefs: {} }));
     // This shell may have ELECTRON_RUN_AS_NODE set, which would make Electron run as plain node.
     const { ELECTRON_RUN_AS_NODE: _drop, ...env } = process.env;
-    app = await electron.launch({ executablePath: electronPath as unknown as string, args: ['.'], cwd: root, env: { ...env, HUB_DATA_DIR: dataDir } as Record<string, string> });
+    // HUB_EXE: the packaged app (release/win-unpacked), so the release workflow tests the files that ship.
+    const exe = process.env.HUB_EXE;
+    app = await electron.launch({ executablePath: exe ?? (electronPath as unknown as string), args: exe ? [] : ['.'], cwd: root, env: { ...env, HUB_DATA_DIR: dataDir } as Record<string, string> });
     // Playwright's own handle is a launcher process; the app's pid is the parent of its children.
     mainPid = await app.evaluate(() => process.pid);
 
