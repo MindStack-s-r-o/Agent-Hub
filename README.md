@@ -15,6 +15,18 @@ The chats are rendered by the Claude Code extension itself, not a look-alike. Ag
 VSCodium (the open-source build of VS Code) and its own copy of the Claude Code extension for it, so you
 get everything the extension does: streaming, thinking, slash commands, settings, diffs, dictation.
 
+## What it is, and what it is not
+
+- **Deliberately simple.** Agent Hub has no agent features of its own, unlike agent tools built into editors
+  such as VS Code's Agents window. Everything agent-related (models, tools, permissions, memory, slash commands)
+  stays with Claude Code. The hub only watches your Claude Code chats across the whole computer, shows their state
+  in one place and lets you switch between them. When Claude Code gets a new feature, you get it in the hub
+  through the bundled extension, without the hub having to learn it.
+- **Not tied to one login.** The hub has no account. Chats run under whatever account `claude.exe` is signed in
+  to, and your chat history is Claude Code's local files (`~\.claude`), not something kept by the hub or an
+  online account. Switch the login in Claude Code and the chats in the hub carry on under the new one, with
+  their history intact. This differs from apps you sign in to with one account, such as the Claude desktop app.
+
 "Claude" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic
 or Microsoft.
 
