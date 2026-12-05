@@ -16,6 +16,19 @@ export async function listProcesses(env: Record<string, string> = buildCleanEnv(
   return rows.map((r) => ({ pid: r.ProcessId, ppid: r.ParentProcessId, name: r.Name }));
 }
 
+/** Reuses run()'s result while the key stays the same (callers share one in-flight run); a failed run is not kept. */
+export function memoLast<T>(run: () => Promise<T>): (key: string) => Promise<T> {
+  let last: { key: string; p: Promise<T> } | undefined;
+  return (key) => {
+    if (last?.key !== key) {
+      const entry = { key, p: run() };
+      entry.p.catch(() => { if (last === entry) last = undefined; });
+      last = entry;
+    }
+    return last.p;
+  };
+}
+
 export function descendants(procs: Proc[], rootPid: number): Set<number> {
   const found = new Set<number>();
   let grew = true;
