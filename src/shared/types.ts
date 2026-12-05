@@ -11,3 +11,9 @@ export interface RunningSession { pid: number; sessionId: string; cwd: string; e
 export type ChatState = 'stopped' | 'idle' | 'working' | 'interaction' | 'error';
 export interface HubListItem { sessionId: string | null; pendingId: string | null; cwd: string; workspaceName: string; title: string; lastActivity: number; archived: boolean; state: ChatState }
 export interface TabInfo { label: string; active: boolean; column: number | undefined }
+export type MessageLevel = 'info' | 'warning' | 'error';
+export interface Showing { sessionId?: string; pendingId?: string }
+export interface HubSnapshot { items: HubListItem[]; showing: Showing; opening: string | null; ready: boolean; vsCode: boolean }
+export type OpenOutcome = 'opened' | 'refused';
+/** actions: the labels of the message's own buttons; 'OK' is drawn by the overlay. */
+export interface MessageView { id: number; level: MessageLevel; text: string; actions: string[] }
