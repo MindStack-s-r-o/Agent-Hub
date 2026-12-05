@@ -8,6 +8,8 @@ const fake = () => {
     bounds: [] as Rect[], visible: [] as boolean[], sent: [] as { content: { kind: string; menuId?: number }; message: unknown }[], raised: 0, focused: 0,
     setBounds: (r: Rect) => v.bounds.push(r), setVisible: (x: boolean) => v.visible.push(x), raise: () => { v.raised++; },
     send: (content: { kind: string; menuId?: number }, message: unknown) => v.sent.push({ content, message }), focus: () => { v.focused++; },
+    hasFocus: () => v.focusedNow && v.visible.at(-1) !== false, // like Electron: a hidden view reports no focus
+    focusedNow: false,
   };
   return v;
 };
@@ -18,18 +20,27 @@ const make = (size = { width: 1000, height: 700 }, refocus = () => {}) => {
 const menuIdOf = (v: ReturnType<typeof fake>) => v.sent.at(-1)!.content.menuId!;
 
 describe('OverlayManager', () => {
-  it('a menu takes the full window only after the page says it drew, and raises the view first', () => {
+  it('a menu is shown only after the page says it drew, and raises the view first; the view is already window-sized while hidden', () => {
     const { view: v, o } = make();
     o.showMenu({ x: 10, y: 10 }, [{ id: 'open', label: 'Open' }], () => {});
-    expect(v.raised).toBe(1); expect(v.bounds).toEqual([]);
+    // The page measures the menu against its own size when the content arrives, so the size must be right by then.
+    expect(v.raised).toBe(1); expect(v.bounds).toEqual([{ x: 0, y: 0, width: 1000, height: 700 }]); expect(v.visible).toEqual([]);
     o.drawn({ width: 0, height: 0 });
     expect(v.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 1000, height: 700 }); expect(v.visible.at(-1)).toBe(true); expect(v.focused).toBe(1);
   });
 
-  it('a picker also waits for drawn, then goes full-window and takes focus once', () => {
+  it('a menu opened over a message that shows in its corner box takes the window size at once', () => {
+    const { view: v, messages: m, o } = make();
+    m.show('error', 'boom'); o.drawn({ width: 440, height: 80 });
+    expect(v.bounds.at(-1)).toEqual({ x: 544, y: 604, width: 440, height: 80 });
+    o.showMenu({ x: 10, y: 600 }, [{ id: 'open', label: 'Open' }], () => {});
+    expect(v.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
+  });
+
+  it('a picker also waits for drawn, then takes focus once', () => {
     const { view: v, o } = make();
     o.showPicker('picker-new', [{ cwd: 'C:\\a', lastActivity: 1 }]);
-    expect(v.raised).toBe(1); expect(v.bounds).toEqual([]); expect(v.sent.at(-1)!.content).toEqual({ kind: 'picker-new', folders: [{ cwd: 'C:\\a', lastActivity: 1 }] });
+    expect(v.raised).toBe(1); expect(v.visible).toEqual([]); expect(v.sent.at(-1)!.content).toEqual({ kind: 'picker-new', folders: [{ cwd: 'C:\\a', lastActivity: 1 }] });
     o.drawn({ width: 5, height: 5 }); o.drawn({ width: 5, height: 5 });
     expect(v.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 1000, height: 700 }); expect(v.focused).toBe(1); expect(o.isOpen()).toBe(true);
   });
@@ -123,6 +134,19 @@ describe('OverlayManager', () => {
     expect(view.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 300, height: 200 });
     size = { width: 1000, height: 700 }; o.relayout();
     expect(view.bounds.at(-1)).toEqual({ x: 1000 - 440 - 16, y: 700 - 500 - 16, width: 440, height: 500 });
+  });
+
+  it('closing a message hands the keyboard back when the hidden view would keep it; not otherwise', () => {
+    let refocused = 0;
+    const { view: v, messages: m, o } = make(undefined, () => { refocused++; });
+    m.show('error', 'boom'); o.drawn({ width: 440, height: 90 });
+    m.close(m.current()!.id); expect(refocused).toBe(0); // the view never had the focus
+    m.show('error', 'again'); o.drawn({ width: 440, height: 90 });
+    v.focusedNow = true; // the user clicked OK in it
+    m.close(m.current()!.id); expect(refocused).toBe(1);
+    // A menu open meanwhile owns the focus handling: closing the message under it must not steal it.
+    m.show('error', 'third'); o.showMenu({ x: 0, y: 0 }, [{ id: 'open', label: 'Open' }], () => {}); o.drawn({ width: 440, height: 90 });
+    m.close(m.current()!.id); expect(refocused).toBe(1);
   });
 
   it('a crash with a menu open hands focus back; with nothing open it does not', () => {

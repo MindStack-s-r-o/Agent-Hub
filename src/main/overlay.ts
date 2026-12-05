@@ -8,6 +8,8 @@ import type { Messages } from './messages.js';
 export interface OverlayView {
   setBounds(r: Rect): void; setVisible(v: boolean): void; raise(): void;
   send(content: OverlayContent, message: MessageView | null): void; focus(): void;
+  /** Whether the overlay page holds the keyboard (a click on a message button gives it that). */
+  hasFocus(): boolean;
 }
 
 const MARGIN = 16;
@@ -25,7 +27,13 @@ export class OverlayManager {
   private needsFocus = false;
 
   constructor(private readonly o: { view: OverlayView; content: () => { width: number; height: number }; messages: Messages; refocus: () => void }) {
-    o.messages.on('changed', (m: MessageView | null) => { if (m) o.view.raise(); this.send(); this.apply(); });
+    o.messages.on('changed', (m: MessageView | null) => {
+      // Asked before the view hides (a hidden view no longer reports focus): a message closed from its own button leaves the keyboard in it.
+      const keyboardLost = !m && !this.isOpen() && o.view.hasFocus();
+      if (m) o.view.raise();
+      this.send(); this.apply();
+      if (keyboardLost) o.refocus();
+    });
   }
 
   showMenu(anchor: { x: number; y: number }, entries: MenuEntry[], run: (id: ActionId) => void, bar?: BarZones): void {
@@ -84,6 +92,8 @@ export class OverlayManager {
     if (this.isOpen()) this.o.view.send({ kind: 'none' }, this.o.messages.current()); // resets a same-kind picker's filter
     this.content = content; this.entries = []; this.run = undefined;
     this.box = null; this.needsFocus = true; // wait for the page to draw the new content
+    // Window-sized before the page gets the content: it places a menu by its own size, which a hidden or corner-sized view gets wrong.
+    this.o.view.setBounds({ x: 0, y: 0, ...this.o.content() });
     this.o.view.raise();
     this.send();
   }

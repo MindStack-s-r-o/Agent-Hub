@@ -1,5 +1,5 @@
 import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { titleBarColors } from '../../scripts/theme.mjs';
@@ -9,14 +9,15 @@ import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, s
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
-import type { HubSession, HubSnapshot, MessageLevel, OpenOutcome, RunningSession } from '../shared/types.js';
+import type { HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { writeMachineSettings } from './embeddedSetup.js';
 import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
-import { Hub, listItem } from './hub.js';
+import { Hub, listItem, pendingItem } from './hub.js';
+import type { PendingChat } from './newChatCapture.js';
 import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { TOP, clampZoom, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
@@ -68,6 +69,7 @@ let browsed: string | null = null; // last folder picked with Browse: the only f
 let hubReadyResolve!: (h: Hub) => void;
 const hubReady = new Promise<Hub>((r) => { hubReadyResolve = r; });
 let queued: { id: string } | null = null; // the one session click made before the hub existed (the last one wins)
+let queuedNew: PendingChat[] = []; // New Sessions asked for before the hub existed: pending rows meanwhile
 
 const confirm = async (message: string, buttons: string[]): Promise<number> => {
   const opts = { type: 'question' as const, message, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true };
@@ -115,7 +117,8 @@ async function snapshot(): Promise<HubSnapshot> {
   if (hub) return { items: await hub.list(), ...hub.view(), ...base };
   // Before the hub exists: the saved chats, stopped (or needing you where the saved flag says so).
   const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await index.meta(s.sessionId, s.cwd), s.attention ? 'interaction' : 'stopped', false)));
-  return { items, showing: {}, opening: queued?.id ?? null, stopping: [], ...base };
+  items.push(...queuedNew.map(pendingItem));
+  return { items, showing: {}, opening: queuedNew.at(-1)?.pendingId ?? queued?.id ?? null, stopping: [], ...base };
 }
 
 /** A click on a session: before the hub exists it is remembered and run once the hub is there; only the last one counts. */
@@ -141,7 +144,9 @@ const sessionOf = (id: unknown): HubSession => {
 async function knownFolder(folder: unknown): Promise<string> {
   if (typeof folder !== 'string') throw new Error('Invalid folder');
   const key = folderKey(folder);
-  const held = state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
+  // A new chat's folder counts too, so its top-bar "Open Folder in VS Code" works for a Browse-picked folder.
+  const pending = [...(hub?.pendingFolders() ?? []), ...queuedNew.map((p) => p.folder)];
+  const held = state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? pending.find((f) => folderKey(f) === key) ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
   if (!held) throw new Error('Unknown folder');
   return held;
 }
@@ -149,7 +154,14 @@ async function knownFolder(folder: unknown): Promise<string> {
 async function startNew(folder: unknown, extra: { cwd: string }[] = []): Promise<void> {
   const f = allowedFolder(folder, [...await index.recentWorkspaces(), ...extra], browsed);
   if (!isDir(f)) throw new Error(`Folder not found: ${f}`);
-  await (await hubReady).newSession(f);
+  if (hub) { await hub.newSession(f); return; }
+  // Before the hub exists: the click shows as a pending row now and starts once the hub is there.
+  const mine: PendingChat = { pendingId: randomUUID(), folder: f, requestedAt: Date.now() };
+  queuedNew.push(mine);
+  changed();
+  const h = await hubReady;
+  queuedNew = queuedNew.filter((x) => x !== mine);
+  await h.newSession(f);
 }
 
 const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
@@ -202,7 +214,7 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
         const title = (await index.meta(s.sessionId, s.cwd))?.title ?? 'Untitled chat';
         if (await confirm(`Detach '${title}' from the hub? The chat stays on disk.`, ['Detach', 'Cancel']) !== 0) return;
       }
-      await h.detach(s.sessionId);
+      await h.detach(s.sessionId, t.confirm === true); // the Detach question above was the one to ask
       return;
     }
     case 'openFolder':
@@ -358,7 +370,7 @@ function createWindow(): void {
   const dark = () => nativeTheme.shouldUseDarkColors;
   const background = () => (dark() ? colors.dark : colors.light).background;
   const win = new BaseWindow({
-    width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: background(),
+    width: 1400, height: 900, title: 'MindStack Agent Hub', icon: path.join(appDir, 'assets', 'icon.ico'), backgroundColor: background(),
     titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors(colors, dark()), height: topHeight() },
   });
   nativeTheme.on('updated', () => {
@@ -392,9 +404,18 @@ function createWindow(): void {
       if (!ov.webContents.isDestroyed() && !ov.webContents.isLoading()) ov.webContents.send('overlay:show', content, message);
     },
     focus: () => { if (!ov.webContents.isDestroyed()) ov.webContents.focus(); },
+    hasFocus: () => !ov.webContents.isDestroyed() && ov.webContents.isFocused(),
   };
   overlay = new OverlayManager({ view: adapter, content: () => { const r = contentRect(); return { width: r.width, height: r.height }; }, messages, refocus });
-  ov.webContents.on('render-process-gone', () => overlay?.crashed());
+  // A message does not take the keyboard, but clicking its button does: remember where to give it back when the message closes.
+  messages.on('changed', (m: MessageView | null) => { if (m && !ov.webContents.isFocused()) captureFocus(); });
+  ov.webContents.on('render-process-gone', () => {
+    overlay?.crashed();
+    if (ov.webContents.isDestroyed() || quitting) return;
+    // Menus, pickers and messages (the error channel) are dead until the page is back; it must not replay the menu that was open.
+    lastSent = [{ kind: 'none' }, messages.current()];
+    ov.webContents.reload();
+  });
   ov.webContents.on('unresponsive', () => overlay?.crashed());
 
   window = win;

@@ -49,6 +49,14 @@ export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState,
   };
 }
 
+/** The list row of a new chat that has no session id yet. */
+export function pendingItem(p: PendingChat): HubListItem {
+  return {
+    sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
+    lastActivity: p.requestedAt, archived: false, state: 'idle', live: false,
+  };
+}
+
 export class Hub extends EventEmitter {
   private pending: PendingChat[] = [];
   private detached = new Set<string>(); // detached while still running: refresh must not re-adopt them
@@ -77,17 +85,15 @@ export class Hub extends EventEmitter {
       const m = await this.d.index.meta(s.sessionId, s.cwd);
       return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, s.attention === true), this.live.has(s.sessionId));
     }));
-    for (const p of this.pending) {
-      items.push({
-        sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
-        lastActivity: p.requestedAt, archived: false, state: 'idle', live: false,
-      });
-    }
+    for (const p of this.pending) items.push(pendingItem(p));
     return items;
   }
 
   /** What is on screen and which chat the last click is still opening. */
   view(): { showing: Showing; opening: string | null; stopping: string[] } { return { showing: { ...this.showing }, opening: this.opening, stopping: [...this.stoppingNow] }; }
+
+  /** The folders of the new chats still waiting for a session id. */
+  pendingFolders(): string[] { return this.pending.map((p) => p.folder); }
 
   /** Whether the last capture saw this chat running in the hub editor. */
   isLive(sessionId: string): boolean { return this.live.has(sessionId); }
@@ -179,6 +185,7 @@ export class Hub extends EventEmitter {
     this.opening = sessionId;
     this.emit('changed');
     return this.serial(EMBEDDED, async (): Promise<OpenOutcome> => {
+      if (this.openSeq !== token) return 'refused'; // a later click replaced this one while it waited: opening it would only flash it
       const running = await this.d.index.running();
       // Not running anywhere (the usual case): skip the process listing.
       const hubPids = running.some((r) => r.sessionId === sessionId) ? await this.d.hubPids(running) : new Set<number>();
@@ -201,12 +208,13 @@ export class Hub extends EventEmitter {
   newSession(folder: string): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
     this.userPicked = true;
+    // The row and the mark come with the click, not when the editor queue gets to it: the click may wait seconds.
+    const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
+    this.pending.push(p);
+    const token = ++this.openSeq;
+    this.opening = p.pendingId;
+    this.emit('changed');
     return this.serial(EMBEDDED, async () => {
-      const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
-      this.pending.push(p);
-      const token = ++this.openSeq;
-      this.opening = p.pendingId;
-      this.emit('changed');
       try {
         await this.inEmbedded((c) => c.call('new', { folder }));
         this.showing = { pendingId: p.pendingId };
@@ -284,21 +292,21 @@ export class Hub extends EventEmitter {
 
   /**
    * Stops a chat that runs in the hub editor by closing its panel (the chat stays in the list and can be opened again).
-   * 'none': it was not running here; 'cancelled': it was busy and the user said no. ask: the question for a busy chat.
+   * 'none': it was not running here; 'cancelled': it was busy and the user said no. ask: the question for a busy chat (null: no question).
    */
-  async close(sessionId: string, ask: { text: string; buttons: [string, string] } = { text: 'This chat is still working. Stopping it ends what it is doing.', buttons: ['Stop', 'Cancel'] }): Promise<'closed' | 'none' | 'cancelled'> {
+  async close(sessionId: string, ask: { text: string; buttons: [string, string] } | null = { text: 'This chat is still working. Stopping it ends what it is doing.', buttons: ['Stop', 'Cancel'] }): Promise<'closed' | 'none' | 'cancelled'> {
     this.session(sessionId);
     return this.serial(EMBEDDED, () => this.stop(sessionId, ask));
   }
 
   /** close() inside the editor queue. */
-  private async stop(sessionId: string, ask: { text: string; buttons: [string, string] }): Promise<'closed' | 'none' | 'cancelled'> {
+  private async stop(sessionId: string, ask: { text: string; buttons: [string, string] } | null): Promise<'closed' | 'none' | 'cancelled'> {
     const s = this.session(sessionId);
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
     const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
     if (!mine.length) return 'none';
-    if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
+    if (ask && mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
     this.stopping.add(sessionId);
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
@@ -316,8 +324,9 @@ export class Hub extends EventEmitter {
     return 'closed';
   }
 
-  async detach(sessionId: string): Promise<void> {
-    if (await this.close(sessionId) === 'cancelled') return; // a chat running here would otherwise stay alive, out of sight
+  /** confirmed: the user already said yes to detaching, so a busy chat is stopped without asking again. */
+  async detach(sessionId: string, confirmed = false): Promise<void> {
+    if (await this.close(sessionId, confirmed ? null : undefined) === 'cancelled') return; // a chat running here would otherwise stay alive, out of sight
     return this.serial(this.folderLock(this.session(sessionId).cwd), async () => {
       this.session(sessionId);
       this.detached.add(sessionId);

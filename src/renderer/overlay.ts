@@ -28,6 +28,7 @@ function scrollbar(e: HTMLElement) {
 let content: OverlayContent = { kind: 'none' };
 let gen = 0; // bumped on every content change: late attachCandidates() answers for an older picker are ignored
 let onKey: ((e: KeyboardEvent) => void) | null = null;
+let place: (() => void) | null = null; // puts the open menu inside the window again when the view changes size
 
 // ---------- menu ----------
 /** Transparent boxes over the top bar's names while a File / View / Help menu is open: the chrome page under this view gets no pointer events. */
@@ -82,10 +83,14 @@ function showMenu(c: Extract<OverlayContent, { kind: 'menu' }>): void {
   });
   scrim.hidden = false;
   scrim.replaceChildren(...barZones(c), menu);
-  // Measured once it is in the page, then moved so it stays inside the window.
-  const at = clampToWindow(c.anchor, { w: menu.offsetWidth, h: menu.offsetHeight }, { w: innerWidth, h: innerHeight });
-  menu.style.left = `${at.x}px`;
-  menu.style.top = `${at.y}px`;
+  // Measured once it is in the page, then moved so it stays inside the window. The view may still be changing size
+  // when the menu arrives (main sizes it just before sending), so this runs again on every resize.
+  place = () => {
+    const at = clampToWindow(c.anchor, { w: menu.offsetWidth, h: menu.offsetHeight }, { w: innerWidth, h: innerHeight });
+    menu.style.left = `${at.x}px`;
+    menu.style.top = `${at.y}px`;
+  };
+  place();
   menu.focus();
   const go = (m: Parameters<typeof nextSelectable>[2]) => mark(nextSelectable(rows.map(Boolean), cur, m));
   onKey = (e) => {
@@ -285,7 +290,7 @@ function reportDrawn(): void {
 
 function showContent(c: OverlayContent): void {
   gen++;
-  onKey = null;
+  onKey = null; place = null;
   document.body.classList.toggle('full', c.kind !== 'none');
   if (c.kind === 'none') { scrim.hidden = true; scrim.replaceChildren(); return; }
   if (c.kind === 'menu') showMenu(c);
@@ -301,6 +306,9 @@ overlay.onShow((c, m) => {
   showMessage(m);
   reportDrawn();
 });
+
+// The view got another size (the window or the zoom changed, or main sized it for this content): re-place the menu and re-measure the message.
+addEventListener('resize', () => { place?.(); reportDrawn(); });
 
 scrim.addEventListener('click', (e) => { if (e.target === scrim) overlay.dismiss(); });
 scrim.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target === scrim) overlay.dismiss(); });

@@ -639,6 +639,16 @@ describe('close', () => {
     expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
   });
 
+  it('detach that the user already confirmed stops a busy chat without a second question', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    await hub.detach(S, true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(state.state.sessions).toEqual([]);
+    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+  });
+
   it('detach of a chat that is not running only detaches', async () => {
     await hub.detach(S);
     expect(state.state.sessions).toEqual([]);
@@ -652,8 +662,53 @@ it('opening and starting chats run in click order across folders', async () => {
   embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
     await new Promise((r) => setTimeout(r, n++ === 0 ? 30 : 1)); embedded!.calls.push([c, a]);
   });
-  await Promise.all([hub.selectSession(S), hub.selectSession(S2), hub.newSession('E:/Third')]);
-  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['open', { sessionId: S2, folder: 'D:/Other' }], ['new', { folder: 'E:/Third' }]]);
+  const first = hub.selectSession(S);
+  await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled()); // S is already opening when the next clicks come
+  await Promise.all([first, hub.selectSession(S2), hub.newSession('E:/Third')]);
+  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['new', { folder: 'E:/Third' }]]);
+});
+
+describe('a click that a later click replaced', () => {
+  it('is refused without opening anything (the last click wins, the earlier chat does not flash)', async () => {
+    state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached' });
+    const [a, b] = await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
+    expect([a, b]).toEqual(['refused', 'opened']);
+    expect(embedded!.calls).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
+    expect(hub.view().opening).toBeNull();
+  });
+});
+
+describe('New Session feedback', () => {
+  it('shows the pending row and the opening mark at once, while the editor queue is busy', async () => {
+    let release!: () => void;
+    embedded!.call.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); });
+    const busy = hub.selectSession(S); // holds the editor queue
+    await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled());
+    const changed = vi.fn(); hub.on('changed', changed);
+    const created = hub.newSession('E:/Third');
+    const pending = (await hub.list()).find((i) => i.pendingId);
+    expect(pending).toMatchObject({ cwd: 'E:/Third', title: 'New chat' });
+    expect(hub.view().opening).toBe(pending!.pendingId);
+    expect(changed).toHaveBeenCalled();
+    expect(embedded!.calls).toEqual([]); // the editor has not been asked yet
+    release(); await busy;
+    expect(await created).toBe(pending!.pendingId);
+    expect(hub.view().opening).toBeNull();
+  });
+
+  it('a failed start takes the row away again', async () => {
+    embedded = undefined;
+    const created = hub.newSession('E:/Third');
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(true);
+    await expect(created).rejects.toThrow(/did not connect/);
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
+    expect(hub.view().opening).toBeNull();
+  });
+
+  it('lists the folders of pending chats', async () => {
+    void hub.newSession('E:/Third');
+    expect(hub.pendingFolders()).toEqual(['E:/Third']);
+  });
 });
 
 describe('reloadEditor', () => {
