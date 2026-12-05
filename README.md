@@ -17,9 +17,9 @@ get everything the extension does: streaming, thinking, slash commands, settings
 
 ## What it is, and what it is not
 
-Agent Hub started as a reaction to VS Code's Agents window, which in its author's daily use lost messages,
-did not show Claude's output as it streams the way the Claude extension and the terminal do, and misreported
-whether a session was working or waiting. So the hub doesn't reimplement any of that: the chat you see is the
+I made Agent Hub as a reaction to VS Code's Agents window, which in my daily use lost messages, did not show
+Claude's output as it streams the way the Claude extension and the terminal do, and misreported whether a session
+was working or waiting. So the hub doesn't reimplement any of that: the chat you see is the
 Claude extension itself, and a session's state comes from Claude Code's own files.
 
 - **Deliberately simple.** Agent Hub has no agent features of its own, unlike agent tools built into editors
