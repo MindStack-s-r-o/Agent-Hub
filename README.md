@@ -124,8 +124,9 @@ There is no update check: the extension version is pinned in `vendor.json`.
   redacted from logs and the status line. The helper channel rejects connections that carry a browser
   `Origin` header and requires mutual authentication.
 - Child processes get an environment rebuilt from the registry, not the hub's own, and are started
-  without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*`,
-  `CLAUDE*`, `ELECTRON_*` and `NODE_*` variable.
+  without a shell. The editor server (and its extension host) additionally loses every `VSCODE_*` and
+  `ELECTRON_*` variable plus `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT` (markers of a parent
+  session); your own `NODE_*` (for example `NODE_EXTRA_CA_CERTS`) and `CLAUDE_CODE_*` settings stay.
 - Workspace trust is off in the embedded VS Code (D19): the hub only opens folders you picked, and Claude
   keeps its own trust prompt. Don't point the hub at a repo you don't trust.
 - The hub's data files are in your user profile; it does not tighten their permissions beyond that.

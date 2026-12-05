@@ -55,7 +55,7 @@ no way to open a chat from inside the editor, SDK-written chats resume).
 
 - Shells launched from a Claude Code session carry `ELECTRON_RUN_AS_NODE=1` and `CLAUDE*` variables;
   `npm start` drops `ELECTRON_RUN_AS_NODE` when it launches Electron. The app rebuilds a clean env for
-  its children and strips `VSCODE_*`, `CLAUDE*`, `ELECTRON_*`, `NODE_*` from the editor server's.
+  its children and strips `VSCODE_*`, `ELECTRON_*`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT` from the editor server's.
 - Run vitest from a cwd spelled `C:/Repos/Agent-Hub` (uppercase drive); `c:` makes every file fail.
 - `vendor/` is git-ignored and rebuilt by `npm run vendor` when `vendor/stamp.json` doesn't match (pins,
   helper build, patch code, patched `extension.js`). Downloads are cached in `vendor\downloads`.

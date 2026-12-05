@@ -189,6 +189,11 @@ behind the hub's back. The main frame may load only the empty-window URL (`ew=tr
 navigation with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn
 it into a folder window. Chat frames: D16. Browser storage is a new partition (`persist:agent-hub-codium`),
 so VSCodium never reads state VS Code 1.149 wrote.
+**Deviation from spec B3 (final review M2):** the server data dir stays `%APPDATA%Agent Hubserver` (spec: a new
+dir). VSCodium 1.143 therefore reads what 1.149 left in `dataUserglobalStorage`, `workspaceStorage` and
+`CachedProfilesData`; it ran on the owner's data without trouble, and a new dir would lose the machine settings and
+extension state for nothing. The unstamped `serverextensions` of the old hub (Marketplace Claude, old helper) is removed on
+start, best effort, like the old stamps. The old `persist:agent-hub` partition and `prefs.licenseAccepted` stay as they are.
 **Rejected:** keeping one window per folder (memory, start time); keeping Microsoft's server downloaded at
 run time (not deterministic, needs VS Code).
 
@@ -233,7 +238,10 @@ D17. An older bridge left in your VS Code is removed once by hand:
 
 ### D26. Editor server process — build
 Loopback and token as D13. The server and, through it, the extension host get the hub's registry-built
-environment minus `VSCODE_*`, `CLAUDE*`, `ELECTRON_*` and `NODE_*` (spike 3a saw them leak in); the bridge's
+environment minus `VSCODE_*`, `ELECTRON_*`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT`
+(spike 3a saw such markers leak in from the shell that launched it; the base env is already rebuilt from the registry, so only a
+variable you set yourself could be lost). `NODE_*` and the other `CLAUDE_CODE_*` variables (`NODE_EXTRA_CA_CERTS` behind a
+TLS-inspecting proxy, `CLAUDE_CODE_GIT_BASH_PATH`, Bedrock/Vertex switches) are kept (final review M3); the bridge's
 connection details (port, token) and the no-folder path travel in that environment, not in a file. It runs
 with `--reconnection-grace-time 300` (default 3 h) so a closed window leaves no zombie host. It is always
 force-stopped with `taskkill /T /F` (a plain stop is refused by the windowless `node.exe`), so Claude's

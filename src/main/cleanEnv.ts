@@ -44,9 +44,10 @@ export function buildCleanEnv(): Record<string, string> {
   return env;
 }
 
-// What the vendored server and its extension host must not inherit: they would pick up another editor's, Claude's or
-// Electron's settings (spike 3a saw VSCODE_* and CLAUDE_CODE_* leak into the extension host). Case-insensitive like Windows.
-const SERVER_DROP = /^(VSCODE_|CLAUDE|ELECTRON_|NODE_)/i;
+// What the vendored server and its extension host must not inherit: the markers of a parent editor, Claude session or
+// Electron app. The user's own NODE_* (NODE_EXTRA_CA_CERTS, NODE_OPTIONS) and CLAUDE_CODE_* configuration (git-bash path,
+// Bedrock/Vertex switches) stay. Case-insensitive like Windows.
+const SERVER_DROP = /^(VSCODE_|ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$)/i;
 export function dropServerVars(env: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([k]) => !SERVER_DROP.test(k)));
 }

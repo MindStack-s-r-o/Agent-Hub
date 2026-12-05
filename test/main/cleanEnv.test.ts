@@ -26,12 +26,16 @@ describe.runIf(process.platform === 'win32')('buildCleanEnv', () => {
 });
 
 describe('dropServerVars', () => {
-  it('drops VSCODE_*, CLAUDE*, ELECTRON_* and NODE_* in any case and keeps the rest', () => {
-    const env = {
+  it('drops the markers of a parent session in any case and keeps your own NODE_* and CLAUDE_CODE_* settings', () => {
+    const keep = {
       Path: 'C:/x', USERPROFILE: 'C:/u', NODEJS_HOME: 'keep', NODE: 'keep',
-      VSCODE_PID: '1', vscode_ipc_hook: '1', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'x', Claude_Config: 'x',
-      ELECTRON_RUN_AS_NODE: '1', Electron_Foo: '1', NODE_OPTIONS: '--require x', node_path: 'C:/n',
+      NODE_EXTRA_CA_CERTS: 'C:/ca.pem', NODE_OPTIONS: '--max-old-space-size=4096', node_path: 'C:/n',
+      CLAUDE_CODE_GIT_BASH_PATH: 'C:/git/bash.exe', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_ENTRYPOINT_X: 'keep',
     };
-    expect(dropServerVars(env)).toEqual({ Path: 'C:/x', USERPROFILE: 'C:/u', NODEJS_HOME: 'keep', NODE: 'keep' });
+    const drop = {
+      VSCODE_PID: '1', vscode_ipc_hook: '1', CLAUDECODE: '1', claudecode: '1', CLAUDE_CODE_ENTRYPOINT: 'x', Claude_Code_Sse_Port: '1',
+      ELECTRON_RUN_AS_NODE: '1', Electron_Foo: '1',
+    };
+    expect(dropServerVars({ ...keep, ...drop })).toEqual(keep);
   });
 });

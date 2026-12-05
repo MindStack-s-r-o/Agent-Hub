@@ -25,9 +25,10 @@ export async function prepareExtensionsDir(vendorDir: string, dataDir: string, r
     await fs.rename(partial, dir);
   }
 
-  // Old stamps (and leftovers of a failed copy). A folder that is still locked stays; it is retried next start.
+  // Old stamps (and leftovers of a failed copy), and the unstamped `extensions` of the VS Code based hub (Marketplace Claude, old
+  // helper; the VSCodium server never reads it). A folder that is still locked stays; it is retried next start.
   for (const old of await fs.readdir(serverDir)) {
-    if (!old.startsWith(PREFIX) || old === name) continue;
+    if (!(old.startsWith(PREFIX) || old === 'extensions') || old === name) continue;
     try { await rm(path.join(serverDir, old), { recursive: true, force: true }); } catch (e) {
       console.warn(`could not remove old extensions folder ${old}:`, (e as Error).message);
     }

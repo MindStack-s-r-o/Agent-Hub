@@ -32,12 +32,22 @@ describe('prepareExtensionsDir', () => {
     expect(fs.readdirSync(path.join(data, 'server'))).toEqual(['extensions-abc123def456']); // no half-copied leftovers
   });
 
-  it('removes extensions folders of other stamps and leaves everything else alone', async () => {
+  it('removes extensions folders of other stamps and the old unstamped one, and leaves everything else alone', async () => {
     write(path.join(data, 'server', 'extensions-000000000000', 'old.txt'), 'old');
     write(path.join(data, 'server', 'extensions', 'legacy.txt'), 'from the VS Code based hub');
     write(path.join(data, 'server', 'data', 'Machine', 'settings.json'), '{}');
     const dir = await prepareExtensionsDir(vendor, data);
-    expect(fs.readdirSync(path.join(data, 'server')).sort()).toEqual(['data', 'extensions', path.basename(dir)]);
+    expect(fs.readdirSync(path.join(data, 'server')).sort()).toEqual(['data', path.basename(dir)]); // the unstamped `extensions` of the old hub goes too
+  });
+
+  it('keeps going when the old unstamped extensions folder cannot be deleted', async () => {
+    write(path.join(data, 'server', 'extensions', 'claude.exe'), 'locked');
+    const rm = vi.fn(async () => { throw Object.assign(new Error('resource busy'), { code: 'EBUSY' }); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await prepareExtensionsDir(vendor, data, rm as never);
+    expect(rm).toHaveBeenCalledWith(path.join(data, 'server', 'extensions'), expect.anything());
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('keeps going when an old extensions folder cannot be deleted', async () => {
