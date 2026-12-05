@@ -54,6 +54,11 @@ export function mapCdnRequest(url: string): CdnRequest {
   return { kind: 'file', name, headers };
 }
 
+/** The seed view only writes settings into IndexedDB: its websocket to the server is cancelled so it never gets an extension host. */
+export function shouldCancelSocket(webContentsId: number | undefined, seedId: number | null): boolean {
+  return seedId !== null && webContentsId === seedId;
+}
+
 // about:blank/srcdoc and blob: frames inherit the origin of the (already vetted) frame that created them.
 export function isAllowedSubframe(url: string, origin: string): boolean {
   if (url === 'about:blank' || url === 'about:srcdoc') return true;

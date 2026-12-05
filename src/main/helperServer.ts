@@ -59,8 +59,8 @@ export class HelperServer extends EventEmitter {
   }
 
   /**
-   * Hellos are refused until the real editor view starts loading: the hidden seed view's extension host
-   * (or a lingering one) must never become the connection the hub drives.
+   * Hellos are refused until the real editor view starts loading. This only covers hellos made before then: the seed
+   * view gets no extension host at all because ViewManager blocks its websocket; this is the second line of defence.
    */
   arm(): void { this.armed = true; }
 
@@ -149,6 +149,7 @@ export class HelperServer extends EventEmitter {
         clearTimeout(p.timer);
         return m.ok ? p.resolve(m.value) : p.reject(new Error(typeof m.error === 'string' ? m.error : 'helper command failed'));
       }
+      if (this.current !== conn) return; // a replaced connection (or one that outlived the newest) is not heard any more
       if (m.type === 'tabsChanged' && validTabs(m.tabs)) {
         return void this.emit('tabsChanged', conn, m.tabs.map((t) => ({ label: t.label, active: t.active, column: t.column ?? undefined })));
       }

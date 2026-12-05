@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, viewUrl } from '../../src/main/viewSecurity.js';
+import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from '../../src/main/viewSecurity.js';
 
 const O = 'http://127.0.0.1:8123';
 
@@ -33,6 +33,16 @@ describe('classifyNavigation', () => {
   it('denies everything that is not http(s)', () => {
     for (const u of ['file:///C:/x', 'javascript:alert(1)', 'data:text/html,hi', 'about:blank', 'vscode://x', 'nonsense'])
       expect(classifyNavigation(u, O)).toEqual({ action: 'deny' });
+  });
+});
+
+describe('shouldCancelSocket', () => {
+  it('cancels only the seed views sockets, and nothing while there is no seed view', () => {
+    expect(shouldCancelSocket(7, 7)).toBe(true);
+    expect(shouldCancelSocket(8, 7)).toBe(false);
+    expect(shouldCancelSocket(undefined, 7)).toBe(false);
+    expect(shouldCancelSocket(7, null)).toBe(false);
+    expect(shouldCancelSocket(undefined, null)).toBe(false);
   });
 });
 

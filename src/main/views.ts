@@ -2,7 +2,7 @@ import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electr
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mergeUserSettings } from './embeddedSetup.js';
-import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, viewUrl } from './viewSecurity.js';
+import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
 const PARTITION = 'persist:agent-hub-codium';
@@ -36,6 +36,7 @@ const writeOp = (json: string) => `async (store, call) => { await call(store.put
 export class ViewManager {
   private view: WebContentsView | null = null;
   private seeded: Promise<void> | null = null;
+  private seedId: number | null = null; // the seed view's webContents id while it exists
   // The view stays hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
   private loading = false;
 
@@ -53,6 +54,8 @@ export class ViewManager {
       }
       return new Response('not found', { status: 404 });
     });
+    // ws/wss only: https (the vscode-cdn answers above) must not be touched by a webRequest rule.
+    ses.webRequest.onBeforeRequest({ urls: ['ws://*/*', 'wss://*/*'] }, (d, cb) => cb({ cancel: shouldCancelSocket(d.webContentsId, this.seedId) }));
     ses.setPermissionRequestHandler((_wc, permission, cb, details) => cb(allowPermission(permission, details.requestingUrl, o.origin)));
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermission(permission, requestingOrigin, o.origin));
     // Electron shows its native save dialog when only dialog options are set; setting the path asynchronously would be too late.
@@ -96,6 +99,7 @@ export class ViewManager {
     this.seeded ??= (async () => {
       const view = this.newView({ backgroundThrottling: false }); // never attached to the window
       this.guardView(view.webContents, false);
+      this.seedId = view.webContents.id;
       let timer: NodeJS.Timeout | undefined;
       try {
         const wc = view.webContents;
@@ -113,6 +117,7 @@ export class ViewManager {
         console.warn('settings seeding failed:', redact(String(err))); // best effort: the view still loads
       } finally {
         clearTimeout(timer);
+        this.seedId = null;
         if (!view.webContents.isDestroyed()) view.webContents.close();
       }
     })();

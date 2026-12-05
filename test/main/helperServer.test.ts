@@ -107,6 +107,30 @@ describe('HelperServer', () => {
     expect(ws1.readyState).toBe(WebSocket.OPEN);
   });
 
+  it('hears nothing from a replaced connection or one that outlived the newest', async () => {
+    const events: string[] = [];
+    server.on('strayPanel', () => events.push('stray'));
+    server.on('tabsChanged', () => events.push('tabs'));
+    const h1 = onceHello();
+    const ws1 = await connect('w1');
+    await h1;
+    const h2 = onceHello();
+    const ws2 = await connect('w2');
+    await h2;
+    ws1.send(JSON.stringify({ type: 'strayPanel' }));
+    ws1.send(JSON.stringify({ type: 'tabsChanged', tabs: [] }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual([]);
+    ws2.send(JSON.stringify({ type: 'strayPanel' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual(['stray']);
+    ws2.close();
+    await closed(ws2);
+    ws1.send(JSON.stringify({ type: 'strayPanel' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual(['stray']);
+  });
+
   it('calls in flight on a replaced connection reject, and so do later ones', async () => {
     const h1 = onceHello();
     await connect('w1');
