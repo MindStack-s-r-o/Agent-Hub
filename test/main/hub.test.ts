@@ -27,7 +27,7 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; notice: string; shown: number; revealed: number };
+let d: HubDeps & { opened: string[]; notes: string[]; notice: string; shown: number; revealed: number; reloaded: number };
 let connected: boolean;
 let hub: Hub;
 let nowMs: number;
@@ -46,12 +46,12 @@ beforeEach(async () => {
       waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
       get: () => (connected ? embedded : undefined) as unknown as HelperConn | undefined,
     },
-    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; } },
+    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, reload: () => { d.reloaded++; } },
     openFolder: async (f) => { opened.push(f); },
     hubPids: async () => new Set([10]),
     ui: { notify: (m) => { notes.push(m); d.notice = m; }, clear: (m) => { if (d.notice === m) d.notice = ''; }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50,
-    opened, notes, notice: '', shown: 0, revealed: 0,
+    opened, notes, notice: '', shown: 0, revealed: 0, reloaded: 0,
   };
   hub = new Hub(d);
 });
@@ -345,6 +345,50 @@ it('opening and starting chats run in click order across folders', async () => {
   });
   await Promise.all([hub.selectSession(S), hub.selectSession(S2), hub.newSession('E:/Third')]);
   expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['open', { sessionId: S2, folder: 'D:/Other' }], ['new', { folder: 'E:/Third' }]]);
+});
+
+describe('reloadEditor', () => {
+  it('reloads the editor at once when no chat is busy', async () => {
+    registry = [run(10, S, CWD)];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    expect(await hub.reloadEditor()).toBe('reloaded');
+    expect(d.reloaded).toBe(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('asks before reloading over busy chats, and Cancel keeps the editor', async () => {
+    registry = [run(10, S, CWD, 'busy'), run(10, S2, CWD, 'busy')];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    expect(await hub.reloadEditor()).toBe('cancelled');
+    expect(confirm).toHaveBeenCalledWith('2 chats are still working. Reloading the editor stops them.', ['Reload', 'Cancel']);
+    expect(d.reloaded).toBe(0);
+    confirm.mockResolvedValueOnce(0);
+    expect(await hub.reloadEditor()).toBe('reloaded');
+    expect(d.reloaded).toBe(1);
+  });
+
+  it('uses the singular for one busy chat', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    await hub.reloadEditor();
+    expect(confirm).toHaveBeenCalledWith('1 chat is still working. Reloading the editor stops it.', ['Reload', 'Cancel']);
+  });
+
+  it('waits for an open in flight before reloading', async () => {
+    let release!: () => void;
+    embedded!.call.mockImplementation(async () => { await new Promise<void>((r) => { release = r; }); });
+    const opening = hub.selectSession(S);
+    await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled());
+    const reloading = hub.reloadEditor();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(d.reloaded).toBe(0);
+    release();
+    await Promise.all([opening, reloading]);
+    expect(d.reloaded).toBe(1);
+  });
 });
 
 describe('what reopenShowing re-opens', () => {

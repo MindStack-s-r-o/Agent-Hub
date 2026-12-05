@@ -74,6 +74,10 @@ export class ViewManager {
     if (this.loading && this.view) { this.loading = false; this.view.setVisible(true); }
   }
 
+  reload(): void {
+    if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.reload();
+  }
+
   destroy(): void {
     if (this.view) this.destroyView(this.view);
     this.view = null;

@@ -104,6 +104,8 @@ function registerIpc(): void {
       ...(vsCode ? [{ label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) }] : []),
       { type: 'separator' },
       { label: 'Copy session ID', click: () => clipboard.writeText(id) },
+      { type: 'separator' },
+      { label: 'Reload editor', click: act(() => h.reloadEditor()) },
     ]).popup({ window });
   });
   handle('hub:getTheme', 'system', () => toThemePref(state.state.prefs.theme));
@@ -117,7 +119,7 @@ function registerIpc(): void {
   });
 }
 
-// editor.background of the bundled Dark / Light 2026 themes (written by the build).
+// editor.background of the bundled Dark+ / Light+ themes (written by the build).
 function windowColors(): { dark: string; light: string } {
   try { return JSON.parse(fs.readFileSync(path.join(appDir, 'dist', 'theme.json'), 'utf8')); } catch (e) {
     console.warn('theme.json unreadable, using fallback window colors:', errText(e));

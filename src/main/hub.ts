@@ -11,7 +11,7 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'waitFor' | 'get'>;
-  views: { show(): void; reveal(): void };
+  views: { show(): void; reveal(): void; reload(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
   hubPids(): Promise<Set<number>>;
@@ -221,6 +221,16 @@ export class Hub extends EventEmitter {
     const hubPids = await this.d.hubPids();
     const busy = (r: RunningSession) => r.status === 'busy' && hubPids.has(r.pid);
     return [...new Set((await this.d.index.running()).filter(busy).map((r) => r.sessionId))];
+  }
+
+  /** Reloads the editor page (the command palette's Reload Window is switched off). Queued behind any open in flight. */
+  reloadEditor(): Promise<'reloaded' | 'cancelled'> {
+    return this.serial(EMBEDDED, async () => {
+      const n = (await this.busySessions()).length;
+      if (n && await this.d.ui.confirm(`${n} chat${n === 1 ? ' is' : 's are'} still working. Reloading the editor stops ${n === 1 ? 'it' : 'them'}.`, ['Reload', 'Cancel']) !== 0) return 'cancelled';
+      this.d.views.reload();
+      return 'reloaded';
+    });
   }
 
   private session(sessionId: string) {
