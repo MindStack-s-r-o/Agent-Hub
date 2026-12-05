@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isUuid } from '../shared/protocol.js';
+import type { RunningSession } from '../shared/types.js';
 import { toThemePref } from '../shared/theme.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
@@ -12,7 +13,7 @@ import { HelperServer } from './helperServer.js';
 import { Hub } from './hub.js';
 import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { claudeDir, hubDataDir } from './paths.js';
-import { descendants, listProcesses } from './processTree.js';
+import { descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
 import { StateStore } from './state.js';
@@ -140,7 +141,17 @@ function createWindow(): void {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('did-finish-load', send);
   win.contentView.addChildView(view);
-  const layout = () => view.setBounds({ x: 0, y: 0, width: LEFT_WIDTH, height: win.getContentBounds().height });
+  // The engraved logo where the editor goes, until the first chat reveals the editor on top of it (added later, so stacked above).
+  const backdrop = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  backdrop.setBackgroundColor('#00000000'); // the window's own background shows until the page paints
+  backdrop.webContents.on('will-navigate', (e) => e.preventDefault());
+  backdrop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.contentView.addChildView(backdrop);
+  const layout = () => {
+    const { width, height } = win.getContentBounds();
+    view.setBounds({ x: 0, y: 0, width: LEFT_WIDTH, height });
+    backdrop.setBounds({ x: LEFT_WIDTH, y: 0, width: Math.max(0, width - LEFT_WIDTH), height });
+  };
   layout();
   win.on('resize', layout);
   // Closing goes through before-quit so the busy-chat warning always applies.
@@ -148,6 +159,7 @@ function createWindow(): void {
   window = win;
   left = view;
   void wc.loadFile(path.join(appDir, 'dist', 'renderer', 'left.html'));
+  void backdrop.webContents.loadFile(path.join(appDir, 'dist', 'renderer', 'backdrop.html'));
 }
 
 async function start(): Promise<void> {
@@ -197,22 +209,16 @@ async function start(): Promise<void> {
   const vm = new ViewManager({ window: window!, origin, serverDir, token, left: LEFT_WIDTH, beforeLoad: () => helperServer.arm() });
   views = vm;
 
-  // listProcesses spawns PowerShell: share one result for a couple of seconds.
-  let pids: { at: number; p: Promise<Set<number>> } | undefined;
-  const hubPids = () => {
-    if (!pids || Date.now() - pids.at > 2000) {
-      const entry = { at: Date.now(), p: listProcesses(env).then((procs) => (sw.pid === undefined ? new Set<number>() : descendants(procs, sw.pid))) };
-      entry.p.catch(() => { if (pids === entry) pids = undefined; });
-      pids = entry;
-    }
-    return pids.p;
-  };
+  // listProcesses spawns PowerShell (~1.3 s). Callers only ask about the registry's chats, and whether a running chat is
+  // the hub's does not change: list again only when that set changes.
+  const listHubPids = memoLast(() => listProcesses(env).then((procs) => (sw.pid === undefined ? new Set<number>() : descendants(procs, sw.pid))));
+  const hubPids = (running: RunningSession[]) => listHubPids(running.map((r) => `${r.pid}:${r.sessionId}`).sort().join());
 
   const h = new Hub({
     state, index, helpers: helperServer, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
     ui: { notify: (msg) => status(msg), clear: (msg) => { if (notice === msg) status(''); }, confirm },
-    now: Date.now, embeddedHelperTimeoutMs: 45_000,
+    now: Date.now, embeddedHelperTimeoutMs: 45_000, focused: () => !!window && !window.isDestroyed() && window.isFocused(),
   });
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
   h.on('changed', () => { if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:changed'); });
@@ -220,10 +226,11 @@ async function start(): Promise<void> {
   helperServer.on('hello', (_c, replaced: boolean) => { if (replaced) h.reopenShowing().catch((e) => status(errText(e))); });
   helperServer.on('strayPanel', () => h.strayPanel());
   hub = h;
+  h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh
   unwatch = index.watch(refresh);
+  vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   await refresh();
   status('');
-  vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
 }
 

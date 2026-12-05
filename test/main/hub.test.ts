@@ -31,13 +31,14 @@ let d: HubDeps & { opened: string[]; notes: string[]; notice: string; shown: num
 let connected: boolean;
 let hub: Hub;
 let nowMs: number;
+let focusedFlag: boolean;
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
-  nowMs = 1000; registry = []; connected = true;
+  nowMs = 1000; registry = []; connected = true; focusedFlag = true;
   const opened: string[] = [], notes: string[] = [];
   d = {
     state,
@@ -50,7 +51,7 @@ beforeEach(async () => {
     openFolder: async (f) => { opened.push(f); },
     hubPids: async () => new Set([10]),
     ui: { notify: (m) => { notes.push(m); d.notice = m; }, clear: (m) => { if (d.notice === m) d.notice = ''; }, confirm: async () => 0 },
-    now: () => nowMs, embeddedHelperTimeoutMs: 50,
+    now: () => nowMs, embeddedHelperTimeoutMs: 50, focused: () => focusedFlag,
     opened, notes, notice: '', shown: 0, revealed: 0, reloaded: 0,
   };
   hub = new Hub(d);
@@ -303,6 +304,7 @@ describe('chat state', () => {
 
   it('derives the state from hub registry entries and the transcript', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    await hub.selectSession(S); // shown and focused: its end of work raises no attention flag here
     registry = [run(10, S, CWD, 'busy'), run(99, S2, CWD, 'busy')]; // S2 runs outside the hub
     await hub.refresh();
     expect(await st()).toEqual({ [S]: 'working', [S2]: 'stopped' });
@@ -334,6 +336,66 @@ describe('chat state', () => {
   });
 });
 
+describe('attention', () => {
+  const s0 = () => state.state.sessions[0]!;
+  const workThenIdle = async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    registry = [run(10, S, CWD, 'idle')]; await hub.refresh();
+  };
+
+  it('flags a chat that stops working while another chat is shown', async () => {
+    await workThenIdle();
+    expect(s0().attention).toBe(true);
+    expect((await hub.list())[0]!.state).toBe('interaction');
+  });
+
+  it('lets ERROR win over the flag', async () => {
+    await workThenIdle();
+    d.index.meta = async () => ({ apiError: true }) as SessionMeta;
+    expect((await hub.list())[0]!.state).toBe('error');
+  });
+
+  it('does not flag the shown chat while the window is focused, but does when it is not', async () => {
+    await hub.selectSession(S);
+    await workThenIdle();
+    expect(s0().attention).toBeFalsy();
+    focusedFlag = false;
+    await workThenIdle();
+    expect(s0().attention).toBe(true);
+    focusedFlag = true;
+    await hub.onWindowFocus();
+    expect(s0().attention).toBe(false);
+  });
+
+  it('selecting a chat clears its flag and records lastShown', async () => {
+    state.update(S, { attention: true });
+    await hub.selectSession(S);
+    expect(s0().attention).toBe(false);
+    expect(state.state.lastShown).toBe(S);
+  });
+
+  it('does not flag a busy chat the user stops', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    await hub.close(S);
+    registry = []; await hub.refresh();
+    expect(s0().attention).toBeFalsy();
+  });
+
+  it('does not flag busy chats a reload stops', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    await hub.reloadEditor();
+    registry = []; await hub.refresh();
+    expect(s0().attention).toBeFalsy();
+  });
+
+  it('persists open and working from each capture', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    expect(s0()).toMatchObject({ open: true, working: true });
+    registry = []; await hub.refresh();
+    expect(s0()).toMatchObject({ open: false, working: false });
+  });
+});
+
 describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];
@@ -355,7 +417,7 @@ describe('close', () => {
     const confirm = vi.fn(async () => 1);
     d.ui.confirm = confirm;
     expect(await hub.close(S)).toBe('cancelled');
-    expect(confirm).toHaveBeenCalledWith('This chat is still working. Closing it stops it.', ['Close', 'Cancel']);
+    expect(confirm).toHaveBeenCalledWith('This chat is still working. Stopping it ends what it is doing.', ['Stop', 'Cancel']);
     expect(embedded!.calls).toEqual([]);
     confirm.mockResolvedValueOnce(0);
     expect(await hub.close(S)).toBe('closed');

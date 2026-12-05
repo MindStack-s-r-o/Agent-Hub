@@ -28,6 +28,18 @@ describe('StateStore', () => {
     expect(s.state.sessions).toHaveLength(0);
   });
 
+  it('round-trips the per-chat open/working/attention flags and lastShown', async () => {
+    const f = tmp + '\\state.json';
+    const s = await StateStore.load(f);
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created' });
+    s.update('a', { open: true, working: false, attention: true });
+    s.state.lastShown = 'a';
+    await s.save();
+    const r = (await StateStore.load(f)).state;
+    expect(r.sessions[0]).toMatchObject({ open: true, working: false, attention: true });
+    expect(r.lastShown).toBe('a');
+  });
+
   it('corrupt file gives defaults and is kept as .bad-<n>', async () => {
     const f = tmp + '\\state.json';
     await fs.writeFile(f, '{nope');

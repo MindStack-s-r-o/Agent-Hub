@@ -19,6 +19,8 @@ export interface HubDeps {
   /** clear(msg): empty the notice only if it still shows msg. */
   ui: { notify(msg: string): void; clear(msg: string): void; confirm(msg: string, buttons: string[]): Promise<number> };
   now(): number; embeddedHelperTimeoutMs: number;
+  /** Whether the hub window has OS focus: a chat on screen in an unfocused window still counts as unseen. */
+  focused(): boolean;
 }
 
 // A pending chat that never got a session (e.g. closed unused) stops costing a jsonl scan per refresh.
@@ -41,6 +43,7 @@ export class Hub extends EventEmitter {
   private showing: { sessionId?: string; pendingId?: string } = {};
   // sessionId -> registry status of chats running in the hub editor, as of the last capture (the only writer).
   private live = new Map<string, string>();
+  private stopping = new Set<string>(); // chats the hub itself is stopping: their end of work is no news to the user
 
   constructor(private d: HubDeps) { super(); }
 
@@ -51,7 +54,7 @@ export class Hub extends EventEmitter {
       return {
         sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: name(s.cwd),
         title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt),
-        archived: s.archived, state: this.chatState(s.sessionId, m?.apiError === true),
+        archived: s.archived, state: this.chatState(s.sessionId, m?.apiError === true, s.attention === true),
       };
     }));
     for (const p of this.pending) {
@@ -66,12 +69,26 @@ export class Hub extends EventEmitter {
   /** Whether the last capture saw this chat running in the hub editor. */
   isLive(sessionId: string): boolean { return this.live.has(sessionId); }
 
-  private chatState(sessionId: string, apiError: boolean): ChatState {
+  private chatState(sessionId: string, apiError: boolean, attention: boolean): ChatState {
     const status = this.live.get(sessionId);
     if (status === 'busy') return 'working';
     if (status === 'waiting') return 'interaction';
     if (apiError) return 'error';
+    if (attention) return 'interaction';
     return status === undefined ? 'stopped' : 'idle';
+  }
+
+  /** The hub window got focus: the chat on screen has now been seen. */
+  async onWindowFocus(): Promise<void> {
+    const id = this.showing.sessionId;
+    if (!id || !this.d.state.state.sessions.some((s) => s.sessionId === id && s.attention)) return;
+    this.d.state.update(id, { attention: false });
+    await this.commit();
+  }
+
+  private setShowing(sessionId: string): void {
+    this.showing = { sessionId };
+    this.d.state.state.lastShown = sessionId;
   }
 
   async selectSession(sessionId: string): Promise<void> {
@@ -86,7 +103,9 @@ export class Hub extends EventEmitter {
       // An archived chat never opens as archived: opening it unarchives it.
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
-      this.showing = { sessionId };
+      this.setShowing(sessionId);
+      this.d.state.update(sessionId, { attention: false });
+      await this.commit();
     });
   }
 
@@ -149,9 +168,11 @@ export class Hub extends EventEmitter {
       const hubPids = await this.d.hubPids(running);
       const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
       if (!mine.length) return 'none';
-      if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm('This chat is still working. Closing it stops it.', ['Close', 'Cancel']) !== 0) return 'cancelled';
+      if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm('This chat is still working. Stopping it ends what it is doing.', ['Stop', 'Cancel']) !== 0) return 'cancelled';
+      this.stopping.add(sessionId);
       await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
       if (this.showing.sessionId === sessionId) this.showing = {};
+      this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
       return 'closed';
     });
   }
@@ -214,13 +235,28 @@ export class Hub extends EventEmitter {
       }
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
-    this.live = new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.sessionId, r.status]));
+    this.track(new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.sessionId, r.status])));
     this.warnDualOpen(running, hubPids);
     await this.commit();
   }
 
+  /** Takes a capture's live chats: flags chats that stopped working unseen, and records open/working for the restore. */
+  private track(next: Map<string, string>): void {
+    for (const s of this.d.state.state.sessions) {
+      const id = s.sessionId, was = this.live.get(id), now = next.get(id);
+      const viewed = this.showing.sessionId === id && this.d.focused();
+      if (was === 'busy' && now !== 'busy' && !viewed && !this.stopping.has(id)) s.attention = true;
+      s.open = now !== undefined;
+      s.working = now === 'busy';
+    }
+    for (const id of this.stopping) if (!next.has(id)) this.stopping.delete(id);
+    this.live = next;
+  }
+
+  private refreshSoon(): void { this.refresh().catch((e) => console.error('refresh failed:', e)); }
+
   private promote(pendingId: string, sessionId: string): void {
-    if (this.showing.pendingId === pendingId) this.showing = { sessionId };
+    if (this.showing.pendingId === pendingId) this.setShowing(sessionId);
   }
 
   private warnDualOpen(running: RunningSession[], hubPids: Set<number>): void {
@@ -248,7 +284,9 @@ export class Hub extends EventEmitter {
     return this.serial(EMBEDDED, async () => {
       const n = (await this.busySessions()).length;
       if (n && await this.d.ui.confirm(`${n} chat${n === 1 ? ' is' : 's are'} still working. Reloading the editor stops ${n === 1 ? 'it' : 'them'}.`, ['Reload', 'Cancel']) !== 0) return 'cancelled';
+      for (const id of this.live.keys()) this.stopping.add(id);
       this.d.views.reload();
+      this.refreshSoon();
       return 'reloaded';
     });
   }
