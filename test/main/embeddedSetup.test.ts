@@ -14,6 +14,10 @@ describe('writeMachineSettings', () => {
     expect(MACHINE_SETTINGS['workbench.editor.showTabs']).toBe('none');
   });
 
+  it('hides the editor-title buttons (Close would remove the chat past the key filter)', () => {
+    expect(MACHINE_SETTINGS['workbench.editor.editorActionsLocation']).toBe('hidden');
+  });
+
   it('keeps other keys and adds the chat-only settings', async () => {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
     fs.writeFileSync(file(), '{"editor.fontSize": 15}');

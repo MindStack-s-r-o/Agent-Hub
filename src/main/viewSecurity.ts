@@ -23,10 +23,10 @@ export function classifyNavigation(url: string, origin: string): NavAction {
   return { action: 'allow' };
 }
 
-/** Ctrl+W / Ctrl+F4 would close the editor holding the chat; the hub list is the only way to switch chats. */
+/** Ctrl+W / Ctrl+F4 would close the editor holding the chat; Ctrl+N opens an untitled editor beside it and Ctrl+Shift+N a new window; the hub list is the only way to switch chats. */
 // `code` is the physical key, so other keyboard layouts are covered; AltGr is Ctrl+Alt on Windows (Czech AltGr+W types '|'), so `alt` lets it through.
 export function isBlockedKey(input: { type: string; control: boolean; alt: boolean; shift: boolean; code: string }): boolean {
-  return input.type === 'keyDown' && input.control && !input.alt && (input.code === 'KeyW' || input.code === 'F4');
+  return input.type === 'keyDown' && input.control && !input.alt && (input.code === 'KeyW' || input.code === 'F4' || input.code === 'KeyN');
 }
 
 /** `https://<single-label>.vscode-cdn.net`, default port, no credentials. */

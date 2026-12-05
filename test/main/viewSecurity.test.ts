@@ -54,12 +54,19 @@ describe('isBlockedKey', () => {
     expect(isBlockedKey(key('KeyW', { shift: true }))).toBe(true);
     expect(isBlockedKey(key('F4'))).toBe(true);
   });
+  it('blocks Ctrl+N (new untitled editor) and Ctrl+Shift+N (New Window, bound in the bundled workbench)', () => {
+    expect(isBlockedKey(key('KeyN'))).toBe(true);
+    expect(isBlockedKey(key('KeyN', { shift: true }))).toBe(true);
+  });
   it('lets other keys, AltGr (Ctrl+Alt) and every keyUp through', () => {
     expect(isBlockedKey(key('KeyC'))).toBe(false);
     expect(isBlockedKey(key('KeyW', { control: false }))).toBe(false);
     expect(isBlockedKey(key('KeyW', { alt: true }))).toBe(false);
     expect(isBlockedKey(key('KeyW', { type: 'keyUp' }))).toBe(false);
     expect(isBlockedKey(key('F4', { type: 'keyUp' }))).toBe(false);
+    expect(isBlockedKey(key('KeyN', { control: false }))).toBe(false);
+    expect(isBlockedKey(key('KeyN', { alt: true }))).toBe(false); // AltGr+N types a character
+    expect(isBlockedKey(key('KeyN', { type: 'keyUp' }))).toBe(false);
   });
 });
 
