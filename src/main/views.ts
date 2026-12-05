@@ -1,4 +1,4 @@
-import { BaseWindow, WebContents, WebContentsView, net, session, shell } from 'electron';
+import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mergeUserSettings } from './embeddedSetup.js';
@@ -49,7 +49,7 @@ export class ViewManager {
     const preDir = path.join(o.serverDir, 'out', 'vs', 'workbench', 'contrib', 'webview', 'browser', 'pre');
     ses.protocol.handle('https', async (req) => {
       const r = mapCdnRequest(req.url);
-      if (r.kind === 'other') return net.fetch(req, { bypassCustomProtocolHandlers: true });
+      if (r.kind === 'other') return ses.fetch(req, { bypassCustomProtocolHandlers: true }); // the partition's own session: net.fetch would use the default one's cookies and cache
       if (r.kind === 'file') {
         try { return new Response(await fs.readFile(path.join(preDir, r.name)), { headers: r.headers }); } catch { /* missing file: 404 */ }
       }

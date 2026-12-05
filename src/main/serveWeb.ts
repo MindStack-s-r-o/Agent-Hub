@@ -6,7 +6,6 @@ import path from 'node:path';
 import { runCapture } from './exec.js';
 
 const START_TIMEOUT_MS = 120_000;
-const GRACE_WAIT_MS = 5_000;
 const STOP_WAIT_MS = 10_000;
 // Seconds the server keeps an editor window's extension host after the window is gone (default 3 h): no zombie hosts.
 const RECONNECTION_GRACE_S = '300';
@@ -89,24 +88,18 @@ export class ServeWeb extends EventEmitter {
     });
   }
 
-  // Graceful first: a forced kill leaves Claude's ~\.claude\ide\*.lock files behind. A windowless console process refuses
-  // a plain taskkill (observed), so in practice this falls through to the forced kill at once; /T takes the children too.
+  // No graceful stop: a plain taskkill is refused by the windowless node.exe (observed), so the whole tree is killed (/T takes
+  // the children too). Claude's stale ~\.claude\ide\*.lock files are a known consequence; the hub does not touch them.
   async stop(): Promise<void> {
     const child = this.child;
     if (!child || this.exited) return;
-    const kill = (force: boolean) => runCapture(TASKKILL, ['/T', ...(force ? ['/F'] : []), '/PID', String(child.pid)], this.o.env);
-    const exitedWithin = async (ms: number) => {
-      let timer: NodeJS.Timeout;
-      const res = await Promise.race([this.exitedP.then(() => true), new Promise<false>((r) => { timer = setTimeout(() => r(false), ms); })]);
-      clearTimeout(timer!);
-      return res;
-    };
-    const soft = await kill(false);
-    if (soft.code === 0 && await exitedWithin(GRACE_WAIT_MS)) return;
-    if (this.exited) return;
-    const { code, stderr } = await kill(true);
+    const { code, stderr } = await runCapture(TASKKILL, ['/T', '/F', '/PID', String(child.pid)], this.o.env);
     // 128: no such process, fine if it exited by itself meanwhile.
     if (code !== 0 && !(code === 128 && this.exited)) throw new Error(`taskkill exited with ${code}: ${stderr.trim().slice(-500)}`);
-    if (!(await exitedWithin(STOP_WAIT_MS))) throw new Error(`The editor server still running ${STOP_WAIT_MS} ms after taskkill`);
+    let timer: NodeJS.Timeout;
+    const timedOut = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), STOP_WAIT_MS); });
+    const res = await Promise.race([this.exitedP, timedOut]);
+    clearTimeout(timer!);
+    if (res === 'timeout') throw new Error(`The editor server still running ${STOP_WAIT_MS} ms after taskkill`);
   }
 }

@@ -384,7 +384,7 @@ So the hub answers those requests itself. On the editor partition's session, `se
   `<server>/out/vs/workbench/contrib/webview/browser/pre/<name>` as `text/html` or `text/javascript`, and
   `service-worker.js` also gets `Service-Worker-Allowed: /`;
 - every other vscode-cdn path answers 404 and never reaches the network;
-- other https requests go on with `net.fetch(req, { bypassCustomProtocolHandlers: true })`.
+- other https requests go on with the partition session's `ses.fetch(req, { bypassCustomProtocolHandlers: true })` (not `net.fetch`, which would use the default session's cookies, cache and proxy).
 
 No `webRequest` rule may cancel `*.vscode-cdn.net` before the handler (it runs first and kills the chat). The request to
 file mapping is a pure function (`mapCdnRequest`, `viewSecurity.ts`), unit-tested for traversal, other hosts and other

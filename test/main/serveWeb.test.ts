@@ -109,6 +109,23 @@ describe.runIf(process.platform === 'win32')('ServeWeb with a fake server', () =
     expect(alive(pid)).toBe(false);
     await sw.stop(); // second stop resolves
   });
+
+  it('stop() kills the whole tree at once, children included', async () => {
+    const sw = fake(`
+      const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      console.log('CHILD ' + c.pid);
+      console.log('Web UI available at http://localhost:4243?tkn=x');
+      setInterval(() => {}, 1000);`);
+    await sw.start();
+    const pid = sw.pid!;
+    const child = Number(/CHILD (\d+)/.exec(fs.readFileSync(logFile, 'utf8'))![1]);
+    expect(alive(child)).toBe(true);
+    const t = Date.now();
+    await sw.stop();
+    expect(Date.now() - t).toBeLessThan(5000); // no grace wait
+    expect(alive(pid)).toBe(false);
+    expect(alive(child)).toBe(false);
+  });
 });
 
 const vendorServer = path.resolve('vendor', 'server');

@@ -102,7 +102,7 @@ Views load only the server origin; chat iframes only from `https://<label>.vscod
 answers those itself: on the editor partition (`persist:agent-hub-codium`), `session.protocol.handle('https')`
 serves `…/webview/browser/pre/<name>.html|js` from the vendored server's own `out\…\pre\` folder (the CDN's
 copy has a different service-worker version than VSCodium and leaves chats blank), 404s every other
-vscode-cdn path and passes other https requests to the network. No `webRequest` rule may cancel vscode-cdn
+vscode-cdn path and passes other https requests on through the partition session's own `fetch` (never `net.fetch`: that is the default session). No `webRequest` rule may cancel vscode-cdn
 requests before that handler. Folder values
 in URLs must be plain drive paths (a crafted link in chat output could otherwise feed junk to the hub);
 external http(s) links open in your browser; clipboard read only for the server origin. Seeding the
