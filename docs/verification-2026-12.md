@@ -86,6 +86,11 @@ Setup for the whole run:
 
     Re-run 2026-12-05 (Task 9b, after blocking Ctrl+N / Ctrl+Shift+N in the key filter and setting `workbench.editor.editorActionsLocation: hidden`): pass. (a) Real OS Ctrl+N with focus in the chat input: title, editor groups and webview count unchanged, no new Untitled editor; the key filter prevents Ctrl+N and Ctrl+Shift+N and lets AltGr+N through (emitted `before-input-event`; the real OS Ctrl+Shift+N was refused by Windows with "Access is denied", as in the first run). (b) The editor-title area shows no action labels at all (no Close, Split, Unlock Group, More Actions). Shots 100-chat-no-toolbar, 101-after-ctrl-n; log `.temp/smoke/r20.out`. The old scratch data dir still held the Untitled editors from the first run (hot exit); none was added.
 
+    Re-run 2026-12-05 (Task 7, automated run, Playwright, committed HEAD 12fe2bc, scratch data), the part that needs no chat: pass for
+    F1 (see check 20: nothing opens, the key is stopped by the key filter). The editor-title buttons are already covered by the earlier re-run. Owner-only —
+    needs a chat: the chat panel's own buttons, the message menu, `/` menu, Ctrl+N and Ctrl+Shift+T with focus in the chat, AltGr typing, F1 listing in a
+    palette that is now off (D30, so "lists none of the Claude commands" no longer applies).
+
     Step added after the final review (M1), not yet run: Ctrl+K, then W (Close All Editors in Group), and Ctrl+K, then U (Close
     Unmodified Editors), with focus in the chat and with a chat busy: the chat stays open and nothing is interrupted
     (superseded by D30: the key allow list drops Ctrl+K, so the chord never reaches the editor; the keybindings seed that unbound
@@ -96,7 +101,15 @@ Setup for the whole run:
 11. Reload the editor (right-click a chat > Reload editor; if a chat is working it asks first; Ctrl+R and F1 do nothing in this app), then select the chats from check 1 again: each re-opens in
     its own folder. After a reload with a chat showing, the hub puts that chat back on its own.
 
-    Result: pass — 2026-12-05, smoke run, Playwright, with one wording defect (the step has since changed again, to the Reload editor menu item: D30, not yet run). Ctrl+R (real OS key event, hub window focused) started no page load, so it is not a reload in this app; the view was reloaded with `webContents.reload()`. ~45 s later chat A was back on screen without a click (the hub re-opened it), the helper channel still showed exactly one established connection (also exactly one on a normal start), and selecting B then A re-opened each in its own folder (shots 90, 91). Fix the checklist step or add a reload accelerator.
+    Result (Task 7, Reload editor item): partly pass — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc, scratch data. One listed
+    scratch row (a made-up session id in the scratch `state.json`, never opened; no chat was started). A DOM `contextmenu` on the row ran the real
+    `hub:contextMenu` handler (native popup stubbed to capture the template): items were Archive, Close, Detach, Open in VS Code, separator, Copy session
+    ID, separator, **Reload editor**. Calling the item's real click handler (no busy chat, so no question) reloaded the editor view (2 `did-start-loading`;
+    a marker set in the page before was gone; the workbench was back within 40 s, still Light+, menu bar still absent). Owner-only — needs a chat: the
+    busy-chat question and Cancel, selecting the chats again afterwards, "the hub puts that chat back on its own", exactly one helper connection after
+    the reload, Ctrl+R doing nothing (not tried). F1 does nothing: see check 20.
+
+    Earlier result for the old wording: pass — 2026-12-05, smoke run, Playwright, with one wording defect (the step has since changed again, to the Reload editor menu item: D30). Ctrl+R (real OS key event, hub window focused) started no page load, so it is not a reload in this app; the view was reloaded with `webContents.reload()`. ~45 s later chat A was back on screen without a click (the hub re-opened it), the helper channel still showed exactly one established connection (also exactly one on a normal start), and selecting B then A re-opened each in its own folder (shots 90, 91). Fix the checklist step or add a reload accelerator.
 
     Re-run 2026-12-05 (Task 9b, step reworded to F1 > "Developer: Reload Window"): pass. The palette lists "Developer: Reload Window"; Enter started page loads in the view (10 `did-start-loading` events incl. frames); ~40 s later chat A was back without a click (projA and hello-smoke text present), exactly one established connection to the helper port, and selecting B then A re-opened each in its own folder (shots 102-palette-reload, 103-after-reload, 104-A-again; log `.temp/smoke/r20.out`).
 
@@ -152,6 +165,9 @@ Setup for the whole run:
     open chat closes it first (same question when busy). Quitting with a working chat still asks, also for one you detached.
     The command palette is off (D30), so there is no other way to close a panel.
 
+    Re-run 2026-12-05 (Task 7, automated run, Playwright, committed HEAD 12fe2bc, scratch data): only the "no other way" sentence could be checked
+    without a chat: F1 and the other palette keys open nothing (check 20). Close, reopen, the busy question and Detach are owner-only — need a chat.
+
     Result: pass (Close, reopen, second Close) - 2026-12-05, final-fix run, Playwright (`.temp/smoke/close1.mjs`, scratch data dir, the
     native menu stubbed to capture its template and then calling the real Close handler). One scratch chat: after select one `claude.exe`
     under the hub's Electron main process; after Close none; after selecting it again a new one; after the second Close none; the list
@@ -162,24 +178,53 @@ Setup for the whole run:
 20. The palette keys do nothing: F1, Ctrl+Shift+P, Ctrl+P, Ctrl+Shift+X, Ctrl+Shift+C (no palette, no Quick Open, no
     Extensions view, no terminal), with focus in the chat and with focus outside it. **On bump.**
 
-    Result: not yet run.
+    Result: pass (focus outside the chat; with focus in the chat owner-only — needs a chat) — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc,
+    scratch data. Editor view made visible, focused, window restored. `webContents.sendInputEvent` DOES go through `before-input-event` (a listener
+    attached in the run saw all 6 keyDowns, `defaultPrevented` true for each). Layer 1, key filter: F1, Ctrl+Shift+P, Ctrl+P, Ctrl+Shift+X, Ctrl+Shift+C and
+    Ctrl+` were all stopped; afterwards no `.quick-input-widget`, Extensions viewlet or terminal was visible, panel and sidebar still hidden. Layer 2, command
+    filter alone: all `before-input-event` listeners removed from the editor view so the keys reached the page (a capture `keydown` listener in the page logged
+    every one), same six keys: still no quick input, Extensions view or terminal. Positive control: in the same state Ctrl+Shift+M and Ctrl+Shift+U (not
+    filtered) opened the panel with Problems / Output and Ctrl+N opened an Untitled editor, so synthetic keys do run workbench commands. (Those control
+    effects are visible in `shots/editor-*.png`; they exist only because the key filter was removed for the control.) Evidence: scratch `shots/` and
+    `r1.out.txt` under `...\scratchpad\task7`. Not run: the real OS keyboard (synthetic input only), and the chat-focused variant.
 
 21. The theme button in the panel header cycles System, Light, Dark. The left panel, the editor and the window background
     follow live, with no restart, and the choice is still there after a restart. In System, switching Windows' app mode
     (Settings > Personalization > Colors) flips all three too.
 
-    Result: not yet run.
+    Result: pass, except the Windows app-mode flip (not run) — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc, scratch data. Windows' app
+    mode was Dark. Start: label "Theme: System", glyph ◐, `nativeTheme.themeSource` system. Clicking `#theme` in the panel cycled System, Light, Dark,
+    System (labels, glyphs ◐ ☀ ☾), and each state, ~2.5 s after the click and without a restart:
+    System (OS dark): panel `--vscode-sideBar-background` #252526, window background #1E1E1E, workbench `vs-dark` + `dark_plus`;
+    Light: #F3F3F3, #FFFFFF, `vs` + `light_plus`; Dark: #252526, #1E1E1E, `vs-dark` + `dark_plus`. `nativeTheme.themeSource` followed
+    (system, light, dark, system). This also answers Task 7 step 2: the machine-file theme keys DO take effect (the workbench switched live between Dark+
+    and Light+ with no user-settings entry for them), so nothing moves to `USER_SETTINGS_SEED`. Persistence: chose Light, state.json
+    `prefs.theme: "light"`, quit, started again with the same data dir: label "Theme: Light", themeSource light, panel #F3F3F3, window #FFFFFF, workbench
+    `vs` + `light_plus`. Not run: switching Windows' app mode (it would flip the owner's live desktop theme): owner-only.
+    Test-tool trap: Playwright's `_electron` forces `prefers-color-scheme: light` in every page it attaches to, so with a plain launch the panel and editor
+    stayed light whatever `nativeTheme` said (window background did follow). The run cleared it with `page.emulateMedia({ colorScheme: null })`; this is
+    not an app defect. Visual (shots `panel-Dark.png`, `panel-Light.png`, `panel-cycle-1.png` for System, `editor-Dark.png`, `editor-Light.png`,
+    `panel-*-dialog.png`): the three glyphs render as plain monochrome text glyphs, not color emoji; the theme button keeps the same 28 px box and place in
+    all three states. Dialog and footer text are readable in both themes; measured contrast (alpha ignored): dark 9.5:1 for text and about 6.5:1 for the 0.7
+    alpha time/footer text; light 5.6:1 for titles and 5.05:1 for buttons, but the light footer, empty-list text and time stamps
+    (`descriptionForeground` #717171 on #F3F3F3, 11-13 px) are 4.4:1, just under WCAG AA 4.5:1 (a note, not a failure of this check). In dark, the
+    button background (#2A2D2E) is barely distinguishable from the panel (#252526), so the buttons are mostly seen by their text.
+    Also from this run: the seeded user settings in the workbench's IndexedDB (`/User/settings.json`) hold `window.menuBarVisibility: "hidden"`,
+    `extensions.ignoreRecommendations: true` and `commands.filters` with 70 `off` entries; no `.menubar` element is displayed (display none, height 0),
+    also after the editor reload.
 
 22. Typing in the chat still works: Czech characters including AltGr `@`, `{` and `€`, Ctrl+D dictation, copy and paste
     (Ctrl+C, Ctrl+V), Shift+Enter and Alt+Enter for a newline.
 
-    Result: not yet run.
+    Result: owner-only — needs a chat (Czech and AltGr typing, Ctrl+D dictation with a microphone, clipboard) — not run, 2026-12-05, automated run.
+    The key filter's unit test covers the allow list; nothing was typed into a chat.
 
 23. Claude's settings buttons (the ones that call "open settings") do nothing. Note whether an error toast shows.
 
-    Result: not yet run.
+    Result: owner-only — needs a chat (Claude's own settings buttons live in the chat panel) — not run, 2026-12-05, automated run.
 
 24. Claude's auto-mode setup opens a terminal. Its toolbar has no working new, split or profile button; closing the
     terminal leaves the chat as it was.
 
-    Result: not yet run.
+    Result: owner-only — needs a chat (the auto-mode setup is triggered from Claude's own panel) — not run, 2026-12-05, automated run. Task 7
+    step 3 (terminal toolbar, right-click on the empty editor area with a chat) is therefore still open.
