@@ -1,8 +1,8 @@
 # Manual verification, December 2026
 
 Run `npm start` and go through each check. Record the result and a note. Checks marked **on bump** are
-repeated after every change to a pin in `vendor.json` (README, "Bumping a pin"). All results are
-`pending`: they are filled in by one smoke run after the rename to "MindStack Agent Hub".
+repeated after every change to a pin in `vendor.json` (README, "Bumping a pin"). Results below are from one smoke run on
+2026-12-05 (Playwright, scratch data dir), after the rename to "MindStack Agent Hub".
 
 Setup for the whole run:
 
@@ -28,47 +28,47 @@ Setup for the whole run:
    between): in each, ask Claude to run `pwd`. It shows that chat's own folder (a `/c/...` spelling of the drive path counts), and the history loads.
    **On bump.**
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. Scratch chats in projA and projB (new sessions): `pwd` answered `/c/Repos/Agent-Hub/.temp/smoke/projA` and `.../projB`; selecting A again after B showed A's full history and a second `pwd` still gave projA (shots 11, 70, 71). Driven by real clicks in the list; prompts typed with Playwright keyboard. (Not run on the owner's real chats: the brief forbids prompts there.)
 
 2. First open after a cold start (nothing selected since the hub started) works: the chat shows its history
    without a second click.
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. Fresh data dir, Attach dialog (real clicks), then the first and only click on the sdk-ts chat after a cold start showed its history within ~25 s, no second click (shot 03).
 
 3. An `sdk-ts` chat (a transcript written by the SDK, not by the extension) resumes with its history, in
    its own folder.
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. `a4126a98` (sdk-ts, c:\Repos\ArguMentor) resumed with its history (its own transcript-dir text is in it; shot 03). Only opened, no prompt sent.
 
 4. New session in a scratch folder: the new chat's transcript lands under that folder's project directory
    (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title, and the first
    message streams.
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. New session in projA (Browse stubbed with a fixed folder): transcript landed in `~\.claude\projects\C--Repos-Agent-Hub--temp-smoke-projA\`; the list row went from "New chat" to the AI title ("Browser automation instructions" for A, "Shell pwd command" for B); the reply streamed (check 6). Real clicks.
 
 5. The trust prompt: Claude's own trust question names that chat's folder (not the hub's, not the home
    folder), once per folder. No VS Code "Restricted Mode" prompt appears.
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. Claude's trust dialog (a workbench modal, not inside the chat iframe) named `C:\Repos\Agent-Hub\.temp\smoke\projA` and noted it is part of the repo at C:\Repos\Agent-Hub (shot 10-projA-trust, taken in an earlier run's flow; text in smoke-report). After trusting, projB (same repo) did not ask again. Workbench text had no Restricted Mode / workspace-trust prompt.
 
 6. Streaming and dictation. Replies stream while they are written (not all at once at the end); the mic
    button is visible and Ctrl+D dictation of a Czech plus an English sentence lands in the input.
    **On bump.**
 
-   Result: pending — notes:
+   Result: owner-only (partly passed) — 2026-12-05, smoke run, Playwright. Streaming passed: a 250-word reply grew in 13 separate steps over ~9 s (shot 20). The mic button is visible (26x26 px). Ctrl+D dictation of Czech and English needs a real microphone and voice: not run.
 
 7. Copy a code block from a reply; paste it into the input (Ctrl+V) and into another app.
 
-   Result: pending — notes:
+   Result: owner-only — 2026-12-05, smoke run, Playwright. The "Copy code to clipboard" button is there, but this automation session has no usable clipboard: PowerShell `Set-Clipboard`/`Get-Clipboard` fail ("Requested Clipboard operation did not succeed"), Electron's main-process clipboard returns "" after a write, and a Chromium `navigator.clipboard.writeText` that reports success still pastes nothing with Ctrl+V. Not a verdict on the app; re-check by hand.
 
 8. Ask Claude to edit a file: the diff opens and you can get back to the chat (there is no tab bar, so
    select the chat in the hub's list again).
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. With the chat on "Manual" mode an edit request showed "Make this edit to ...a.txt?" and opened the diff in a second editor group beside the chat (shot 24-edit-accepted); selecting the chat in the hub's list again put it back on screen. (With the default Auto mode the edit is applied inline and no diff opens.)
 
 9. A second chat keeps running while you look at the first; the busy dot in the list is correct.
 
-   Result: pending — notes:
+   Result: pass — 2026-12-05, smoke run, Playwright. B and A each given a 3000-word essay request: while A was on screen the busy dot showed on B's row, then on both; the hub's own list agreed (shot 72-list-with-busy-dot).
 
 ## No way inside the editor opens a chat
 
@@ -82,14 +82,14 @@ Setup for the whole run:
     and the Sessions view do not exist; the editor-title buttons are gone. "Rewind code to here" and
     `/clear` still work. **On bump.**
 
-    Result: pending — notes:
+    Result: FAIL — 2026-12-05, smoke run, Playwright. Passed: New session and Session history exist in the DOM but are display:none; the Message actions menu has only "Rewind code to here" (no Fork); the slash menu lists no New session / Resume session / Open Claude in Terminal; Ctrl+Shift+T and Ctrl+Shift+Esc do nothing; Ctrl+W with a real OS key event in the chat input left the chat open and the key filter prevents Ctrl+W, Ctrl+Shift+W and Ctrl+F4 and lets Ctrl+Alt (AltGr) through; F1 lists none of the open/start commands (only Focus Input, Focus Last Message, Logout, Review Session Changes, Show Logs, Toggle Focus View); sidebar, activity bar, secondary sidebar and panel are 0x0 or hidden; /clear works. FAILED: (a) Ctrl+N opens an "Untitled-N" text editor beside the chat (starts no chat, but is not "does nothing"); (b) the editor-title toolbar still shows Split Editor Right, Unlock Group, **Close (Ctrl+F4)** and More Actions, and clicking Close removes the chat from the pane (select it in the list to get it back); this contradicts "no close button on the chat" (spec A1). Not exercised: real AltGr typing (owner-only), executing "Rewind code to here". Owners: `src/main/embeddedSetup.ts` (machine settings, e.g. hide editor actions) and `scripts/patches.mjs` / keybindings (Ctrl+N).
 
 ## Reload, quit, start
 
 11. Reload the editor (Ctrl+R in the view), then select the chats from check 1 again: each re-opens in
     its own folder. After a reload with a chat showing, the hub puts that chat back on its own.
 
-    Result: pending — notes:
+    Result: pass — 2026-12-05, smoke run, Playwright, with one wording defect. Ctrl+R (real OS key event, hub window focused) started no page load, so it is not a reload in this app; the view was reloaded with `webContents.reload()`. ~45 s later chat A was back on screen without a click (the hub re-opened it), the helper channel still showed exactly one established connection (also exactly one on a normal start), and selecting B then A re-opened each in its own folder (shots 90, 91). Fix the checklist step or add a reload accelerator.
 
 12. Quit with chats from several folders running: the busy-chat warning appears; after quitting, no
     `claude.exe` and no `node.exe` from `vendor\server` remain (`Get-Process claude -ErrorAction
@@ -97,18 +97,18 @@ Setup for the whole run:
     ExecutablePath -like '*vendor\server*'` both print nothing). Stale `~\.claude\ide\*.lock` files may remain (decisions.md D26); that is
     not a failure.
 
-    Result: pending — notes:
+    Result: pass — 2026-12-05, smoke run, Playwright. With chats in projA and projB working, Quit showed "2 chats are still working. Quit anyway?"; answering Cancel kept the hub running and the window visible; answering Quit exited in ~3.7 s; afterwards no `claude.exe` other than the two that were running before (18460, 25908: the owner's VS Code and this session) and no `node.exe` from `vendor\server` remained. Every other run ended the same way (also checked after each run).
 
 13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open in VS Code"
     menu item is simply missing.
 
-    Result: pending — notes:
+    Result: pass — 2026-12-05, smoke run, Playwright. Started with PATH stripped of VS Code, `LOCALAPPDATA`, `ProgramFiles`, `ProgramFiles(x86)` and `ProgramW6432` pointed at an empty folder (process-local): the hub started, the list rendered, a chat opened, and the context menu was Archive / Detach / Copy session ID with no "Open in VS Code".
 
 14. Attach an existing chat, including one from the other org: it opens with history and sending works
     under the current login. Archive, Unarchive and Detach behave. Restart the hub: the list, archive
     flags and port are unchanged, and no restored Claude tabs reappear uninvited.
 
-    Result: pending — notes:
+    Result: pass (partly not exercised) — 2026-12-05, smoke run, Playwright. Attach dialog (real clicks): attached a CTS chat from another folder, it opened with its history (no prompt sent in it). Archive, Unarchive and Detach worked through a real right-click (the native popup replaced by a stub that records the template; the real handlers ran). After a restart state.json had the same port (63599), the same sessions and the same archive flag, and the list was back within ~3 s (it reads "No chats yet" for the first ~2 s of startup); after the first click only that one chat's panel existed (no restored Claude tabs). Not exercised: a chat "from the other org" (none identifiable) and sending in an attached real chat (brief forbids); sending under the current login did work in the scratch chats.
 
 ## Your normal VS Code
 
@@ -117,22 +117,22 @@ Setup for the whole run:
     Code. Close it there, then select it again." and does not open it. A chat opened in both gets one
     "open in both" notification.
 
-    Result: pending — notes:
+    Result: pass (one part not exercised) — 2026-12-05, smoke run, Playwright. "Open in VS Code" on a projA chat opened "Welcome - projA - Visual Studio Code", the hub kept all 10 chats and its view, and no new session appeared in `~\.claude\sessions`. Selecting the owner's live VS Code chat (attached for this) showed "This chat is open in VS Code. Close it there, then select it again." and left the editor view unchanged. Not exercised: the "open in both" notification (needs a chat running in both). The projA VS Code window is still open on the owner's machine; I closed nothing.
 
 16. A bridge from an earlier run (`code --list-extensions` shows `mindstack.agent-hub-helper`) does not
     take over the hub's chats when a VS Code window opens. Remove it once:
     `code --uninstall-extension mindstack.agent-hub-helper`.
 
-    Result: pending — notes:
+    Result: skipped: not applicable on this machine — 2026-12-05, smoke run, Playwright. `code --list-extensions` shows anthropic.claude-code, mhutchie.git-graph, ms-dotnettools.csdevkit, ms-dotnettools.csharp, ms-dotnettools.vscode-dotnet-runtime, prisma.prisma: `mindstack.agent-hub-helper` is not installed, so there is nothing to take over and nothing to uninstall. Nothing was installed or removed.
 
 ## The bundle
 
 17. `npm run vendor` on a clean checkout (no `vendor/`) downloads both pins, passes the hash check and
     ends with a stamp; a second run prints "up to date". **On bump** (hashes and patches).
 
-    Result: pending — notes:
+    Result: skipped (second half seen) — 2026-12-05, smoke run, Playwright. Not re-run on a clean checkout (the brief says not to delete the existing vendor/; on bump). `node scripts/vendor.mjs` on the existing vendor/ printed "vendor/ is up to date (stamp b473b895...)".
 
 18. Task Manager while a chat runs: no VS Code agent host or `copilot-runtime.exe` under the hub's
     server.
 
-    Result: pending — notes:
+    Result: pass — 2026-12-05, smoke run, Playwright. Process tree under the hub's server node while a chat was open: conhost, one `node.exe` extension host with `claude.exe` (and its MCP children), and a fileWatch `node.exe`. No agent host and no `copilot-runtime.exe` under it (one copilot-runtime.exe exists on the machine, outside the hub's tree).
