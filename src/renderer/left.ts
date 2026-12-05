@@ -30,10 +30,10 @@ let archivedOpen = false;
 
 function itemRow(i: HubListItem): HTMLElement {
   const row = el('div', i.sessionId ? 'item' : 'item pending');
-  if (i.busy) row.append(el('span', 'dot'));
+  if (i.state === 'working') row.append(el('span', 'dot'));
   row.append(el('span', 'title', i.title));
   row.append(el('span', 'time', rel(i.lastActivity)));
-  row.title = i.cwd;
+  row.title = i.archived ? `${i.cwd}\nClick to unarchive and open` : i.cwd;
   const id = i.sessionId;
   if (id) {
     row.addEventListener('click', () => void hub.select(id));

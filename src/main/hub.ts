@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { HubListItem, RunningSession } from '../shared/types.js';
+import type { ChatState, HubListItem, RunningSession } from '../shared/types.js';
 import { isUuid } from '../shared/protocol.js';
 import { folderKey } from '../shared/paths.js';
 import type { StateStore } from './state.js';
@@ -14,7 +14,8 @@ export interface HubDeps {
   views: { show(): void; reveal(): void; reload(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
-  hubPids(): Promise<Set<number>>;
+  /** Which of these registry entries run in the hub editor. */
+  hubPids(running: RunningSession[]): Promise<Set<number>>;
   /** clear(msg): empty the notice only if it still shows msg. */
   ui: { notify(msg: string): void; clear(msg: string): void; confirm(msg: string, buttons: string[]): Promise<number> };
   now(): number; embeddedHelperTimeoutMs: number;
@@ -38,36 +39,52 @@ export class Hub extends EventEmitter {
   private warnedDual = new Set<string>(); // chats currently open in the hub and in VS Code that we already warned about
   // What the single editor window shows: the chat last opened successfully (a new chat is pending until the registry gives it an id).
   private showing: { sessionId?: string; pendingId?: string } = {};
+  // sessionId -> registry status of chats running in the hub editor, as of the last capture (the only writer).
+  private live = new Map<string, string>();
 
   constructor(private d: HubDeps) { super(); }
 
   async list(): Promise<HubListItem[]> {
-    const running = await this.d.index.running();
     const name = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
     const items = await Promise.all(this.d.state.state.sessions.map(async (s): Promise<HubListItem> => {
       const m = await this.d.index.meta(s.sessionId, s.cwd);
       return {
         sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: name(s.cwd),
         title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt),
-        archived: s.archived, busy: running.some((r) => r.sessionId === s.sessionId && r.status === 'busy'),
+        archived: s.archived, state: this.chatState(s.sessionId, m?.apiError === true),
       };
     }));
     for (const p of this.pending) {
       items.push({
         sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: name(p.folder), title: 'New chat',
-        lastActivity: p.requestedAt, archived: false, busy: false,
+        lastActivity: p.requestedAt, archived: false, state: 'idle',
       });
     }
     return items;
   }
 
+  /** Whether the last capture saw this chat running in the hub editor. */
+  isLive(sessionId: string): boolean { return this.live.has(sessionId); }
+
+  private chatState(sessionId: string, apiError: boolean): ChatState {
+    const status = this.live.get(sessionId);
+    if (status === 'busy') return 'working';
+    if (status === 'waiting') return 'interaction';
+    if (apiError) return 'error';
+    return status === undefined ? 'stopped' : 'idle';
+  }
+
   async selectSession(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
     return this.serial(EMBEDDED, async () => {
-      const hubPids = await this.d.hubPids();
-      const there = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
+      const running = await this.d.index.running();
+      // Not running anywhere (the usual case): skip the process listing.
+      const hubPids = running.some((r) => r.sessionId === sessionId) ? await this.d.hubPids(running) : new Set<number>();
+      const there = running.filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
       if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('This chat is open in VS Code. Close it there, then select it again.'); return; }
       if (there.length) this.d.ui.notify('This chat is running in a terminal; opening it here too may conflict.');
+      // An archived chat never opens as archived: opening it unarchives it.
+      if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
       this.showing = { sessionId };
     });
@@ -94,7 +111,7 @@ export class Hub extends EventEmitter {
   /** The editor window restarted its helper: put the chat the user was looking at back. */
   async reopenShowing(): Promise<void> {
     const id = this.showing.sessionId;
-    if (id && this.d.state.state.sessions.some((s) => s.sessionId === id)) await this.selectSession(id);
+    if (id && this.d.state.state.sessions.some((s) => s.sessionId === id && !s.archived)) await this.selectSession(id);
   }
 
   /** A chat panel opened without the hub asking for it (it has no project folder). */
@@ -128,8 +145,9 @@ export class Hub extends EventEmitter {
   async close(sessionId: string): Promise<'closed' | 'none' | 'cancelled'> {
     const s = this.session(sessionId);
     return this.serial(EMBEDDED, async () => {
-      const hubPids = await this.d.hubPids();
-      const mine = (await this.d.index.running()).filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
+      const running = await this.d.index.running();
+      const hubPids = await this.d.hubPids(running);
+      const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
       if (!mine.length) return 'none';
       if (mine.some((r) => r.status === 'busy') && await this.d.ui.confirm('This chat is still working. Closing it stops it.', ['Close', 'Cancel']) !== 0) return 'cancelled';
       await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
@@ -169,7 +187,7 @@ export class Hub extends EventEmitter {
     const now = this.d.now();
     this.pending = this.pending.filter((p) => now - p.requestedAt < PENDING_TTL_MS);
     const running = await this.d.index.running();
-    const hubPids = await this.d.hubPids();
+    const hubPids = await this.d.hubPids(running);
     const known = new Set(this.d.state.state.sessions.map((s) => s.sessionId));
     for (const id of this.detached) known.add(id);
     const matches = matchNewChats(this.pending, running, hubPids, known);
@@ -196,6 +214,7 @@ export class Hub extends EventEmitter {
       }
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
+    this.live = new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.sessionId, r.status]));
     this.warnDualOpen(running, hubPids);
     await this.commit();
   }
@@ -218,9 +237,10 @@ export class Hub extends EventEmitter {
 
   async busySessions(): Promise<string[]> {
     // Every busy chat in the hub editor, listed or not: a detached or not yet adopted chat dies on Quit just the same.
-    const hubPids = await this.d.hubPids();
+    const running = await this.d.index.running();
+    const hubPids = await this.d.hubPids(running);
     const busy = (r: RunningSession) => r.status === 'busy' && hubPids.has(r.pid);
-    return [...new Set((await this.d.index.running()).filter(busy).map((r) => r.sessionId))];
+    return [...new Set(running.filter(busy).map((r) => r.sessionId))];
   }
 
   /** Reloads the editor page (the command palette's Reload Window is switched off). Queued behind any open in flight. */

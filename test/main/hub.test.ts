@@ -8,7 +8,7 @@ import { Hub, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
-import type { RunningSession } from '../../src/shared/types.js';
+import type { RunningSession, SessionMeta } from '../../src/shared/types.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
@@ -286,7 +286,8 @@ describe('attach, archive, detach, list, busy', () => {
 
   it('reports busy chats from the registry, hub pids only for busySessions', async () => {
     registry = [run(10, S, CWD, 'busy'), run(99, S2, CWD, 'busy')];
-    expect((await hub.list())[0].busy).toBe(true);
+    await hub.refresh();
+    expect((await hub.list())[0]!.state).toBe('working');
     expect(await hub.busySessions()).toEqual([S]);
   });
 
@@ -294,6 +295,42 @@ describe('attach, archive, detach, list, busy', () => {
     registry = [run(10, S, CWD, 'busy')];
     state.remove(S);
     expect(await hub.busySessions()).toEqual([S]);
+  });
+});
+
+describe('chat state', () => {
+  const st = async () => Object.fromEntries((await hub.list()).map((i) => [i.sessionId, i.state]));
+
+  it('derives the state from hub registry entries and the transcript', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    registry = [run(10, S, CWD, 'busy'), run(99, S2, CWD, 'busy')]; // S2 runs outside the hub
+    await hub.refresh();
+    expect(await st()).toEqual({ [S]: 'working', [S2]: 'stopped' });
+    registry = [run(10, S, CWD, 'waiting')]; await hub.refresh();
+    expect((await st())[S]).toBe('interaction');
+    registry = [run(10, S, CWD, 'idle')]; await hub.refresh();
+    expect((await st())[S]).toBe('idle');
+    d.index.meta = async (id) => (id === S2 ? { apiError: true } as SessionMeta : null);
+    expect((await st())[S2]).toBe('error');
+  });
+
+  it('lets WORKING and waiting win over ERROR', async () => {
+    d.index.meta = async () => ({ apiError: true }) as SessionMeta;
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    expect((await st())[S]).toBe('working');
+    registry = [run(10, S, CWD, 'waiting')]; await hub.refresh();
+    expect((await st())[S]).toBe('interaction');
+    registry = [run(10, S, CWD, 'idle')]; await hub.refresh();
+    expect((await st())[S]).toBe('error');
+  });
+
+  it('isLive follows the last capture only', async () => {
+    registry = [run(10, S, CWD)];
+    expect(hub.isLive(S)).toBe(false);
+    await hub.refresh();
+    expect(hub.isLive(S)).toBe(true);
+    registry = []; await hub.refresh();
+    expect(hub.isLive(S)).toBe(false);
   });
 });
 
