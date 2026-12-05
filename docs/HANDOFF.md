@@ -12,7 +12,7 @@ the repo) and handoff 2 (the first build, 2026-12-04; superseded by this file, i
   `docs/superpowers/plans/2026-12-05-embedded-editor-rework.md`, design
   `docs/superpowers/specs/2026-12-05-single-window-design.md`, decisions D20–D27): **one embedded window
   for all chats**, a **version-locked VSCodium + Claude extension bundle patched at build time**, and your
-  normal VS Code optional (only "Open in VS Code", which opens the folder and nothing else).
+  normal VS Code optional (only "Open Folder in VS Code", which opens the folder and nothing else).
 - Read first: `docs/overview.md` (what/why), `docs/decisions.md` (D1–D27; D6, D8, D9 replaced, D17
   rewritten), `README.md` (run, bump a pin, data, patches).
 
@@ -76,7 +76,7 @@ no way to open a chat from inside the editor, SDK-written chats resume).
   a bump of the extension pin may need `scripts/patches.mjs` re-fitted (the build then fails by itself).
 - Memory: one editor window plus ≈250 MB per running chat.
 - Two Claude processes can still write one session file if you resume a chat in VS Code while the hub
-  shows it ("Open in VS Code" closes nothing); the hub warns once (D17).
+  shows it ("Open Folder in VS Code" closes nothing); the hub warns once (D17).
 - A chat that is open in VS Code is detected from the registry: after a hub crash the orphaned server's `claude.exe`
   processes (entrypoint `claude-vscode`, no longer under the new server) can be reported as "open in VS Code" until they
   exit; the orphaned server `node.exe` stays and can be ended by hand.

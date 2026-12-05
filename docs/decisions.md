@@ -259,7 +259,7 @@ deleted by hand while the hub is closed.
 Settings are seeded through a hidden view that loads the workbench once and writes the user settings into
 IndexedDB; its websockets are cancelled so it never gets an extension host, and the bridge channel is
 armed only when the real view loads. One bridge connection at a time, the newest wins; a replacing hello
-means the editor reloaded ("Reload editor" in the chat menu, D30) and the hub re-opens the chat that was showing (after "Reload editor": every chat that was running, the shown one last). Handshake: D15 (v2).
+means the editor reloaded ("Reload Editor" in the View menu, D32) and the hub re-opens the chat that was showing (after "Reload Editor": every chat that was running, the shown one last). Handshake: D15 (v2).
 
 ### D28. The app calls itself MindStack Agent Hub — owner
 The display name is now "MindStack Agent Hub": window title, left panel title, dialogs, status and notify
@@ -274,7 +274,7 @@ Owner report: the first chat click after a start seemed to hang. The view was cr
 waited for the seed, the workbench, the extension host and the helper's hello behind a hidden pane: about 6 s, and
 about 26 s on the first start after a bundle update (fresh extension copy, scanned on first read). Now `start()` calls
 `views.show()` once the list is up; the view stays hidden until the first open. Measured on scratch data, a click 10 s
-after start shows the chat in 1.5-1.7 s (3 runs). A click before the editor is up shows "Starting the editor..." until
+after start shows the chat in 1.5-1.7 s (3 runs). A click before the editor is up shows "Starting the editor…" until
 the helper connects (cleared only if the line still says so). Cost: the extension host runs even in a session where no
 chat is opened. `backgroundThrottling` stays on for the hidden view: turning it off made no measurable difference.
 Supersedes "created on first use" in the 2026-12-04 design.
@@ -291,7 +291,7 @@ A System / Light / Dark choice (a panel button here; View > Theme since D32) set
 `nativeTheme.themeSource`; that drives `prefers-color-scheme` in both views, so the editor, the panel and the window
 background follow live, and the choice is saved in `state.json`. **Lockdown:** three layers (hidden chrome, a key allow
 list in place of the old block list, and VS Code's own `commands.filters` setting that refuses listed command ids from
-every route). The palette could disable or uninstall the hub's extensions and leave the hub on "Starting the editor...",
+every route). The palette could disable or uninstall the hub's extensions and leave the hub on "Starting the editor…",
 so the controls are removed instead of self-healing that. **Reload editor:** with the palette gone (it was the way to
 reload), the right-click menu on a chat gets "Reload editor" (View > Reload Editor since D32); like Quit, it first asks if any chat is busy, because a
 reload ends every `claude.exe`. It exists only in the chat menu: with an empty list there is nothing to be stuck on.
@@ -323,7 +323,7 @@ as a side view of our helper (rejected: it undoes D21 and D30, and the list woul
 What was built:
 - The window is frameless with Windows' own caption buttons (`titleBarOverlay`, coloured from the theme). One chrome
   view covers the window and draws the top bar, the hub's own File / View / Help menu bar, the sessions sidebar and the
-  MindStack mark (or "Starting the editor...") behind the panel. The editor view is the panel: 36 px from the top, 8 px
+  MindStack mark (or "Starting the editor…") behind the panel. The editor view is the panel: 36 px from the top, 8 px
   from the right and bottom, 8 px after the 300 px sidebar, rounded by 8 px (`src/main/layout.ts`).
 - A third, transparent overlay view holds menus, pickers (New Session, Attach Existing Chats) and messages. It is
   hidden unless one is showing and is re-added on top each time it opens, because the editor view is created later.
@@ -355,7 +355,7 @@ accident; no activity bar, status bar, search, sidebar toggle or message history
 Before, Archive only set a flag, so an archived chat could keep running in the hub. The owner decided on 2026-12-05 that Archive either just moves a chat down or stops its
 Claude first and then moves it. A chat not running in the hub moves into Archived at once. A running chat is stopped
 through the same path as Stop (`Hub.close`); a working chat asks first ("This chat is still working. Archiving stops it.",
-Archive / Cancel) and its row says "Stopping..." until the stop settles. If it was on screen, nothing is on screen
+Archive / Cancel) and its row says "Stopping…" until the stop settles. If it was on screen, nothing is on screen
 afterwards. Archive never opens a chat. Archived rows are therefore always stopped, so their only hover button is
 Unarchive, and Unarchive only moves the row back (a click on an archived row still unarchives and opens it, as before).
 "Archive Stopped Sessions" on a folder archives only stopped chats, so it never stops anything. Detach is unchanged: it

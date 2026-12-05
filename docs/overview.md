@@ -13,7 +13,7 @@ all your local workspaces and both of your Claude accounts, into one window:
   hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside
   the app, in a rounded panel (36 px below the top, 8 px margins) and reduced to a chat-only look. Every chat runs in
   that one window, each in its own folder. Where the panel goes, the area shows the MindStack mark until the first chat
-  opens, or "Starting the editor..." while the editor starts.
+  opens, or "Starting the editor…" while the editor starts.
 
 The hub has no chat logic of its own. What you read and type is Anthropic's extension, working on the same
 session files (`~\.claude\projects\…\<id>.jsonl`) as VS Code and the CLI, so a chat is the same chat

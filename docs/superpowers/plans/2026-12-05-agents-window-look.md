@@ -53,7 +53,7 @@ Code's codicon font from `vendor/`.
   multiplied by the zoom factor.
 - Copy (exact):
   - Archive confirm: `This chat is still working. Archiving stops it.`, buttons `['Archive', 'Cancel']`.
-  - Delete-key confirm: `Detach "<title>" from the hub? The chat stays on disk.`, buttons `['Detach', 'Cancel']`.
+  - Delete-key confirm: `Detach '<title>' from the hub? The chat stays on disk.`, buttons `['Detach', 'Cancel']`.
   - Empty sidebar: `No sessions in the hub yet.`
   - Start text: `Starting the editor…`
   - New picker placeholder: `Pick a folder for the new session`.

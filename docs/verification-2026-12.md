@@ -42,11 +42,11 @@ Setup for the whole run:
 
    Result: pass — 2026-12-05, smoke run, Playwright. `a4126a98` (sdk-ts, c:\Repos\ArguMentor) resumed with its history (its own transcript-dir text is in it; shot 03). Only opened, no prompt sent.
 
-4. New session in a scratch folder: the new chat's transcript lands under that folder's project directory
+4. New Session in a scratch folder: the new chat's transcript lands under that folder's project directory
    (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title, and the first
    message streams.
 
-   Result: pass — 2026-12-05, smoke run, Playwright. New session in projA (Browse stubbed with a fixed folder): transcript landed in `~\.claude\projects\C--Repos-Agent-Hub--temp-smoke-projA\`; the list row went from "New chat" to the AI title ("Browser automation instructions" for A, "Shell pwd command" for B); the reply streamed (check 6). Real clicks.
+   Result: pass — 2026-12-05, smoke run, Playwright. New Session in projA (Browse stubbed with a fixed folder): transcript landed in `~\.claude\projects\C--Repos-Agent-Hub--temp-smoke-projA\`; the list row went from "New chat" to the AI title ("Browser automation instructions" for A, "Shell pwd command" for B); the reply streamed (check 6). Real clicks.
 
 5. The trust prompt: Claude's own trust question names that chat's folder (not the hub's, not the home
    folder), once per folder. No VS Code "Restricted Mode" prompt appears.
@@ -193,7 +193,7 @@ Setup for the whole run:
 
 21. View > Theme switches System, Light, Dark. The sidebar, the top bar, the editor and the window background
     follow live, with no restart, and the choice is still there after a restart. In System, switching Windows' app mode
-    (Settings > Personalization > Colors) flips all three too.
+    (Settings > Personalization > Colors) flips all four too.
 
     Result: pass, except the Windows app-mode flip (not run) — 2026-12-05, automated run, Playwright, committed HEAD 12fe2bc, scratch data. Windows' app
     mode was Dark. Start: label "Theme: System", glyph ◐, `nativeTheme.themeSource` system. Clicking `#theme` in the panel cycled System, Light, Dark,
@@ -250,12 +250,12 @@ V3. Zoom in and out (Ctrl+= and Ctrl+-, then Ctrl+0), also with a menu open. The
     The zoom is still there after a restart.
 
 V4. Archive on a working chat (asks "This chat is still working. Archiving stops it."; Cancel changes nothing; Archive
-    shows "Stopping..." and then moves it, and nothing is on screen if it was showing), an idle chat in the hub (stopped, then
+    shows "Stopping…" and then moves it, and nothing is on screen if it was showing), an idle chat in the hub (stopped, then
     moved) and a stopped chat (moves at once, no spinner). The archived chat is not opened. Unarchive moves it back without
     opening it; a click on an archived row unarchives and opens it.
 
-V5. A click during start: start the hub and click a saved session at once. The row spins ("Opening..."), the panel area says
-    "Starting the editor...", and the chat opens when the editor is ready, once. Clicking a second row meanwhile opens only
+V5. A click during start: start the hub and click a saved session at once. The row spins ("Opening…"), the panel area says
+    "Starting the editor…", and the chat opens when the editor is ready, once. Clicking a second row meanwhile opens only
     the second.
 
 V6. A 200-character title and a long folder path: the row, the folder row and the top bar cut them with an ellipsis, and the

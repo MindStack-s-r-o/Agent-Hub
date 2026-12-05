@@ -90,15 +90,16 @@ extension's.
 - **Sessions** are grouped by folder, newest first. Each row shows the chat's state (Working, Needs you,
   Error, Idle, Stopped) and the time of its last activity. Click a row to show the chat. Chats you switch
   away from keep running. The filter button next to **Sessions** shows All Sessions, Needs You or Working.
-  Folder rows collapse and expand; **Archived** is the collapsed group at the end.
+  Folder rows collapse and expand (**Collapse All** and **Expand All** are in the sidebar's **More Actions…** menu;
+  **Collapse All** is also in the menu of a right-click on empty sidebar space); **Archived** is the collapsed group at the end.
 - Hover a row for **Stop** (only while the chat runs in the hub) and **Archive**. Right-click a row (or press
   Shift+F10) for the full menu: **Open**, **Stop** (ends the chat's `claude.exe`; it asks first when the chat is
   working; the chat stays in the list and opens again with a click), **Archive**, **Open Folder in VS Code**,
   **Copy Session ID**, **Detach** (also the Delete key, which asks first). A folder row's menu has **New Session
   in <folder>**, **Open Folder in VS Code**, **Copy Path** and **Archive Stopped Sessions**.
 - **Archive** stops a running chat first (it asks when the chat is working), then moves it into Archived. It
-  never opens the chat. **Unarchive** moves it back without opening it; a click on an archived row unarchives
-  and opens it. **Detach** removes the chat from the list, closing it first when it runs in the hub.
+  never opens the chat. **Unarchive** moves it back without opening it; **Unarchive and Open** (Enter, or a click on an
+  archived row) unarchives and opens it. **Detach** removes the chat from the list, closing it first when it runs in the hub.
 - Menu bar: **File** (New Session, Attach Existing Chats, Exit), **View** (Theme: System / Light / Dark, Zoom In,
   Zoom Out, Reset Zoom, **Reload Editor**, which asks first when a chat is working) and **Help** (Toggle Developer
   Tools). The theme sets the whole app; System follows Windows.
@@ -108,7 +109,7 @@ extension's.
 - The editor has no tabs, no menus, no command palette and no other VS Code controls (the hub switches them off, D30). If
   the editor gets stuck, choose **View > Reload Editor**.
 - Errors and warnings appear as a message at the bottom right, with the button that fixes them where there is
-  one. Progress ("Starting the editor...") shows in the sidebar and in the panel area, not as a message.
+  one. Progress ("Starting the editor…") shows in the sidebar and in the panel area, not as a message.
 - **Open Folder in VS Code** (next to the folder name in the top bar, and in the row menus; only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
   nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
   processes write one session file: close it in one of them. The hub warns once when a chat is open in
