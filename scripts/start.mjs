@@ -1,10 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-// Run from the repo root: the helper .vsix must exist before the app can install it into the embedded VS Code.
+// Run from the repo root. vendor.mjs also builds the helper .vsix; it is idempotent and only rebuilds vendor/ when its stamp is stale.
 const node = process.execPath;
-if (!existsSync('helper/dist/agent-hub-helper.vsix')) execFileSync(node, ['helper/build.mjs'], { stdio: 'inherit' });
+execFileSync(node, ['scripts/vendor.mjs'], { stdio: 'inherit' });
 execFileSync(node, ['scripts/build.mjs'], { stdio: 'inherit' });
 
 // ELECTRON_RUN_AS_NODE (set by some parent shells) would make Electron behave as plain node.

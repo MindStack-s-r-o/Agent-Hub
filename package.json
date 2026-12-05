@@ -8,7 +8,8 @@
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "start": "node scripts/start.mjs",
-    "build:helper": "node helper/build.mjs"
+    "build:helper": "node helper/build.mjs",
+    "vendor": "node scripts/vendor.mjs"
   },
   "dependencies": {
     "electron": "^45.6.1",
