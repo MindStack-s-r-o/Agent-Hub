@@ -1,0 +1,94 @@
+import type { ActionId, MenuEntry } from '../shared/menus.js';
+import type { OverlayContent } from '../shared/overlay.js';
+import type { MessageView } from '../shared/types.js';
+import type { Rect } from './layout.js';
+import type { Messages } from './messages.js';
+
+/** The slice of WebContentsView this class uses; raise = window.contentView.addChildView(view). */
+export interface OverlayView {
+  setBounds(r: Rect): void; setVisible(v: boolean): void; raise(): void;
+  send(content: OverlayContent, message: MessageView | null): void; focus(): void;
+}
+
+const MARGIN = 16;
+
+/**
+ * Decides where the overlay view is, whether it shows, and who has focus. The page only answers with indexes,
+ * which are checked against the menu main sent. Sizes are window DIPs; the zoom conversion of the page's CSS px is the caller's.
+ */
+export class OverlayManager {
+  private content: OverlayContent = { kind: 'none' };
+  private entries: MenuEntry[] = [];
+  private run: ((id: ActionId) => void) | undefined;
+  private lastMenuId = 0;
+  private box: { width: number; height: number } | null = null;
+  private needsFocus = false;
+
+  constructor(private readonly o: { view: OverlayView; content: () => { width: number; height: number }; messages: Messages; refocus: () => void }) {
+    o.messages.on('changed', (m: MessageView | null) => { if (m) o.view.raise(); this.send(); this.apply(); });
+  }
+
+  showMenu(anchor: { x: number; y: number }, entries: MenuEntry[], run: (id: ActionId) => void): void {
+    this.open({ kind: 'menu', menuId: ++this.lastMenuId, anchor, entries });
+    this.entries = entries; this.run = run;
+  }
+
+  showPicker(kind: 'picker-new' | 'picker-attach', folders: { cwd: string; lastActivity: number }[] = []): void {
+    this.open(kind === 'picker-new' ? { kind, folders } : { kind });
+  }
+
+  close(): void {
+    const wasOpen = this.isOpen();
+    this.reset();
+    this.send(); this.apply();
+    if (wasOpen) this.o.refocus();
+  }
+
+  pick(menuId: number, index: number): void {
+    if (this.content.kind !== 'menu' || this.content.menuId !== menuId) return;
+    const entry = Number.isInteger(index) ? this.entries[index] : undefined;
+    if (!entry || !('id' in entry)) return;
+    const run = this.run;
+    this.close();
+    run?.(entry.id);
+  }
+
+  drawn(box: { width: number; height: number }): void { this.box = box; this.apply(); }
+
+  /** render-process-gone / unresponsive: hide and forget everything the dead page showed. */
+  crashed(): void { this.reset(); this.o.view.setVisible(false); }
+
+  isOpen(): boolean { return this.content.kind !== 'none'; }
+
+  private open(content: OverlayContent): void {
+    if (this.isOpen()) this.o.view.send({ kind: 'none' }, this.o.messages.current()); // resets a same-kind picker's filter
+    this.content = content; this.entries = []; this.run = undefined;
+    this.box = null; this.needsFocus = true; // wait for the page to draw the new content
+    this.o.view.raise();
+    this.send();
+  }
+
+  private reset(): void {
+    this.content = { kind: 'none' }; this.entries = []; this.run = undefined;
+    this.box = null; this.needsFocus = false;
+  }
+
+  private send(): void { this.o.view.send(this.content, this.o.messages.current()); }
+
+  private apply(): void {
+    const { view, content, messages } = this.o;
+    if (this.isOpen()) {
+      if (!this.box) return; // not drawn yet: stay as is, so nothing flashes unpainted
+      view.setBounds({ x: 0, y: 0, ...content() });
+      view.setVisible(true);
+      if (this.needsFocus) { this.needsFocus = false; view.focus(); }
+    } else if (messages.current() && this.box) {
+      const win = content();
+      view.setBounds({ x: win.width - this.box.width - MARGIN, y: win.height - this.box.height - MARGIN, ...this.box });
+      view.setVisible(true);
+    } else {
+      this.box = null;
+      view.setVisible(false);
+    }
+  }
+}
