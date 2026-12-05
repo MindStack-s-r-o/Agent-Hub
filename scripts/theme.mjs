@@ -6,7 +6,7 @@ export const THEME_TOKENS = [
   'sideBar.background', 'sideBar.foreground', 'descriptionForeground', 'sideBar.border', 'list.hoverBackground',
   'button.secondaryBackground', 'button.secondaryForeground', 'button.secondaryHoverBackground', 'button.border',
   'button.background', 'button.foreground', 'button.hoverBackground',
-  'charts.green', 'quickInput.background', 'widget.border', 'widget.shadow', 'focusBorder', 'editor.background',
+  'charts.green', 'charts.blue', 'charts.orange', 'charts.red', 'quickInput.background', 'widget.border', 'widget.shadow', 'focusBorder', 'editor.background',
 ];
 
 // Dark+/Light+ leave most of these to VS Code's color registry; these are its defaults, read from vendor/server/out/vs/code/browser/workbench/workbench.js
@@ -17,6 +17,7 @@ export const FALLBACKS = {
     'list.hoverBackground': '#2A2D2E', 'button.secondaryBackground': '#2A2D2E', 'button.secondaryForeground': '#CCCCCC',
     'button.secondaryHoverBackground': '#323637', 'button.border': 'transparent', 'button.background': '#0E639C',
     'button.foreground': '#FFFFFF', 'button.hoverBackground': '#1177BB', 'charts.green': '#89D185', 'quickInput.background': '#252526',
+    'charts.blue': '#59A4F9', 'charts.orange': '#D18616', 'charts.red': '#F14C4C',
     'widget.shadow': '#0000005C', 'focusBorder': '#007FD4',
   },
   light: {
@@ -24,6 +25,7 @@ export const FALLBACKS = {
     'button.secondaryBackground': '#E8E8E8', 'button.secondaryForeground': '#616161', 'button.secondaryHoverBackground': '#FFFFFF',
     'button.border': 'transparent', 'button.background': '#007ACC', 'button.foreground': '#FFFFFF', 'button.hoverBackground': '#0062A3',
     'charts.green': '#388A34', 'quickInput.background': '#F3F3F3', 'widget.shadow': '#00000029', 'focusBorder': '#0090F1',
+    'charts.blue': '#0063D3', 'charts.orange': '#D18616', 'charts.red': '#E51400',
   },
 };
 

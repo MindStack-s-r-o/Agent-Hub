@@ -18,7 +18,14 @@ summary { cursor: pointer; }
 .item.pending { opacity: .7; cursor: default; }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .time { color: var(--vscode-descriptionForeground); font-size: 11px; flex: none; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vscode-charts-green); flex: none; }
+/* Chat state marks: a fixed 10px box so titles line up. */
+.mark { width: 10px; height: 10px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; line-height: 1; }
+.mark-idle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--vscode-charts-blue); }
+.mark-working::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 2px solid var(--vscode-charts-blue); border-top-color: transparent; animation: spin .8s linear infinite; }
+.mark-interaction { color: var(--vscode-charts-orange); }
+.mark-error { color: var(--vscode-charts-red); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mark-working::before { animation: none; } }
 .tag { font-size: 10px; padding: 0 4px; border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; color: var(--vscode-descriptionForeground); flex: none; }
 .empty { padding: 12px 10px; color: var(--vscode-descriptionForeground); }
 footer { min-height: 24px; padding: 4px 10px; border-top: 1px solid var(--vscode-sideBar-border); color: var(--vscode-descriptionForeground); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

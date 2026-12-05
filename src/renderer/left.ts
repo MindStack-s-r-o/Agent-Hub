@@ -25,12 +25,28 @@ function rel(ts: number): string {
 }
 const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 
+// A stopped chat has no mark. Dot and spinner are drawn by CSS; the other two are text glyphs.
+const MARKS: Record<HubListItem['state'], { label: string; glyph: string } | null> = {
+  stopped: null,
+  idle: { label: 'Idle', glyph: '' },
+  working: { label: 'Working', glyph: '' },
+  interaction: { label: 'Needs you', glyph: '!' },
+  error: { label: 'Error', glyph: '✕' },
+};
+
 let items: HubListItem[] = [];
 let archivedOpen = false;
 
 function itemRow(i: HubListItem): HTMLElement {
   const row = el('div', i.sessionId ? 'item' : 'item pending');
-  if (i.state === 'working') row.append(el('span', 'dot'));
+  const mark = MARKS[i.state];
+  const m = el('span', `mark mark-${i.state}`, mark?.glyph ?? '');
+  if (mark) {
+    m.setAttribute('role', 'img');
+    m.setAttribute('aria-label', mark.label);
+    m.title = mark.label;
+  } else m.setAttribute('aria-hidden', 'true'); // empty box: keeps titles aligned
+  row.append(m);
   row.append(el('span', 'title', i.title));
   row.append(el('span', 'time', rel(i.lastActivity)));
   row.title = i.archived ? `${i.cwd}\nClick to unarchive and open` : i.cwd;
