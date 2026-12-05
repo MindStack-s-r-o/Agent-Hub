@@ -21,7 +21,8 @@ async function until<T>(what: string, ms: number, fn: () => Promise<T | false | 
 }
 
 // A hub that dies without its quit path (crash, Task Manager) must not leave its editor server or any chat running.
-describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, 'vendor', 'server', 'node.exe')))('app crash', () => {
+// Not on CI: it needs a recent workspace in ~/.claude/projects and a claude.exe start, which a fresh runner does not have.
+describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, 'vendor', 'server', 'node.exe')) || !!process.env.CI)('app crash', () => {
   fs.mkdirSync(path.join(root, '.temp'), { recursive: true });
   const dataDir = fs.mkdtempSync(path.join(root, '.temp', 'agent-hub-crash-'));
   let app: ElectronApplication | undefined;

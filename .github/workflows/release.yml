@@ -1,0 +1,45 @@
+name: Release
+
+# A pushed tag vX.Y.Z builds the installer, smoke-tests the packaged app and uploads it to a draft release.
+# A person checks the draft and publishes it; installed apps only see published releases.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: vendor/downloads
+          key: vendor-${{ hashFiles('vendor.json') }}
+      - name: Tag matches package.json
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match package.json version $v" }
+      - run: npm ci
+      - run: npm run vendor
+      - run: npm run build
+      - name: Package (unpacked)
+        run: npx electron-builder --win --dir --publish never
+      - run: node scripts/checkPackage.mjs
+      - name: Smoke test the packaged app
+        run: |
+          $env:HUB_EXE = "$PWD\release\win-unpacked\MindStack Agent Hub.exe"
+          npx vitest run test/e2e/smoke.test.ts
+      - name: Build the installer from the tested app and upload a draft release
+        run: npx electron-builder --win --prepackaged release/win-unpacked --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
