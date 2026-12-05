@@ -509,7 +509,7 @@ async function start(): Promise<void> {
   // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
   helperServer.on('hello', (_c, replaced: boolean) => { changed(); if (replaced) h.reopenShowing().catch(fail); });
   helperServer.on('strayPanel', () => h.strayPanel());
-  helperServer.on('openFile', (f: string, p: string, l: number | undefined) => void h.openFile(f, p, l));
+  helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
   hub = h;
   hubReadyResolve(h);
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh

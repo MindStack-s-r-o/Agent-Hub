@@ -20,6 +20,9 @@ const OPEN_FILE_DEF = /async openFile\((\w+),(\w+),(\w+)\)\{/g;
 const OPEN_FILE_PATH = /(\w+)=\w+\.resolve\(\1\);let \w+=\w+\.Uri\.file\(\1\)/;
 const OPEN_FILE_EDITOR = /let (\w+);try\{\1=this\.panelTab\?\.viewColumn\}catch\{\}/;
 const OPEN_FILE_DONE = 'globalThis.__agentHubOpenFile?.(';
+// The panel's session, so the hub knows which chat a link came from: only when the panel holds exactly one chat.
+// Guarded: if `channels` (base class Is) is renamed, the hub gets no id and falls back, the click still works.
+const OPEN_FILE_SID = '(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]])';
 const OPEN_FILE_WINDOW = 1500; // shortcut: the editor part sits ~1000 chars into openFile (2.1.337); the version pin makes a window enough
 
 // The panel lists only transcripts of the interactive entrypoints unless this getter says otherwise; chats written by the SDK
@@ -51,18 +54,19 @@ function patchFolder(src) {
 }
 
 function patchOpenFile(src) {
-  if (src.includes(OPEN_FILE_DONE) && src.includes('{agentHub:!0}')) return src;
+  if (src.includes(OPEN_FILE_DONE) && src.includes(OPEN_FILE_SID)) return src;
+  if (!src.includes('channels=new Map')) return null;
   const calls = [...src.matchAll(OPEN_FILE_CALL)];
   const defs = [...src.matchAll(OPEN_FILE_DEF)];
   if (calls.length !== 1 || defs.length !== 1) return null;
-  const [, , loc, opts] = defs[0]; // openFile(path, location, options)
+  const [, raw, loc, opts] = defs[0]; // openFile(path, location, options); path is never reassigned, so it stays the link as sent
   const start = defs[0].index + defs[0][0].length;
   const body = src.slice(start, start + OPEN_FILE_WINDOW);
   const file = OPEN_FILE_PATH.exec(body)?.[1];
   const editor = OPEN_FILE_EDITOR.exec(body);
   if (!file || !editor) return null;
   const at = start + editor.index;
-  const out = src.slice(0, at) + `if(${opts}?.agentHub){${OPEN_FILE_DONE}${file},${loc}?.startLine,this.cwd);return}` + src.slice(at);
+  const out = src.slice(0, at) + `if(${opts}?.agentHub){${OPEN_FILE_DONE}${file},${loc}?.startLine,this.cwd,${raw},${OPEN_FILE_SID});return}` + src.slice(at);
   const [call, s, r] = calls[0];
   return out.replace(call, () => `else this.openFile(${s},${r},{agentHub:!0});return{type:"open_file_response"}`);
 }

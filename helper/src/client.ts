@@ -1,7 +1,7 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
-import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
+import { helloMac, isUuid, MAX_RAW, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 import { isDriveDir } from './paths.js';
 
@@ -16,7 +16,7 @@ export interface HelperClientOptions {
 }
 
 export function createHelperClient(o: HelperClientOptions): {
-  stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void; openFile(folder: unknown, file: unknown, line: unknown): void;
+  stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
 } {
   let stopped = false;
   let delay = 1000;
@@ -113,13 +113,16 @@ export function createHelperClient(o: HelperClientOptions): {
       if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'strayPanel', ...(isUuid(sessionId) ? { sessionId } : {}) } satisfies HelperToHub));
     },
     // Values come from the patched Claude extension: a line the hub would reject is dropped, not sent.
-    openFile(folder, file, line) {
+    openFile(folder, file, line, raw, sessionId) {
       if (typeof folder !== 'string' || !folder || typeof file !== 'string' || !file || !ready || ws?.readyState !== WebSocket.OPEN) {
         console.warn('agent-hub-helper: file link not sent', { folder, file, connected: ready });
         return;
       }
       const l = typeof line === 'number' && Number.isInteger(line) && line > 0 ? { line } : {};
-      ws.send(JSON.stringify({ type: 'openFile', folder, path: file, ...l } satisfies HelperToHub));
+      // A raw path or id the hub would reject is left out rather than sent: a bad message closes the connection.
+      const r = typeof raw === 'string' && raw && raw.length <= MAX_RAW ? { raw } : {};
+      const s = isUuid(sessionId) ? { sessionId } : {};
+      ws.send(JSON.stringify({ type: 'openFile', folder, path: file, ...l, ...r, ...s } satisfies HelperToHub));
     },
   };
 }

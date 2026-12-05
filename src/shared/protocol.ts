@@ -11,13 +11,15 @@ export type HelperToHub =
   | { type: 'tabsChanged'; tabs: TabInfo[] }
   | { type: 'strayPanel'; sessionId?: string }
   // A file link clicked in a chat: the hub opens it in desktop VS Code (patched open_file request).
-  | { type: 'openFile'; folder: string; path: string; line?: number };
+  // raw: the link as the chat page sent it, before the extension resolved it; sessionId: the panel's chat, when known.
+  | { type: 'openFile'; folder: string; path: string; line?: number; raw?: string; sessionId?: string };
 export type HubToHelper =
   | { type: 'challengeReply'; mac: string; nonce: string }
   | { type: 'cmd'; id: number; cmd: Command; args?: CmdArgs };
 
 export const HELLO_TIMEOUT_MS = 2000;
 export const MAX_PAYLOAD = 64 * 1024;
+export const MAX_RAW = 4096; // longest raw link path an openFile message may carry
 
 export function mac(token: string, nonce: string): string {
   return createHmac('sha256', token).update(nonce).digest('hex');

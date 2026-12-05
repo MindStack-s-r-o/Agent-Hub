@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Hub, listItem, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
+import { makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta } from '../../src/shared/types.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
@@ -158,6 +160,88 @@ describe('openFile', () => {
   it('rejects ids that are not UUIDs or not in the hub', async () => {
     await expect(hub.openInVsCode('x')).rejects.toThrow();
     await expect(hub.openInVsCode(S2)).rejects.toThrow();
+  });
+});
+
+describe('a chat in a worktree', () => {
+  const S3 = '33333333-3333-4333-8333-333333333333';
+  let r: Awaited<ReturnType<typeof makeRepo>>;
+  beforeEach(async () => {
+    r = await makeRepo(realpathSync.native(dir)); // long names: the hub opens worktrees by their real path
+    await fs.mkdir(path.join(r.repo, 'pkg'));
+    state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached' });
+    state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached' });
+    const file = path.join(dir, 'in-worktree.jsonl');
+    await fs.writeFile(file, JSON.stringify({ type: 'worktree-state', worktreeSession: { worktreePath: r.wt } }) + '\n');
+    d.index.meta = async (id) => (id === S2 || id === S3 ? { file } as SessionMeta : null);
+  });
+  const main = () => path.join(r.repo, 'src', 'a.ts'), inWt = () => path.join(r.wt, 'src', 'a.ts');
+  const only = (p: string) => (q: string) => q === p;
+
+  it('Open in VS Code opens the worktree, and the folder again once the worktree is removed', async () => {
+    await hub.openInVsCode(S2);
+    await fs.rm(r.entry, { recursive: true });
+    await hub.openInVsCode(S2);
+    expect(d.opened).toEqual([r.wt, r.repo]);
+  });
+
+  it('a relative link resolves in the worktree, even for a file that exists only there', async () => {
+    await hub.openFile(r.repo, main(), 3, only(inWt()), { raw: 'src/a.ts', sessionId: S2 });
+    expect(fileOpens).toEqual([[r.wt, inWt(), 3]]);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('a relative link missing from the worktree is refused, not opened from the main folder', async () => {
+    await hub.openFile(r.repo, main(), 3, only(main()), { raw: 'src/a.ts', sessionId: S2 });
+    expect(fileOpens).toEqual([]);
+    expect(d.notes).toEqual(["Couldn't open a.ts."]);
+  });
+
+  it("a chat in a repository subfolder also finds the link in the worktree's same subfolder", async () => {
+    const inSub = path.join(r.wt, 'pkg', 'src', 'a.ts');
+    await hub.openFile(path.join(r.repo, 'pkg'), path.join(r.repo, 'pkg', 'src', 'a.ts'), 1, only(inSub), { raw: 'src/a.ts', sessionId: S3 });
+    expect(fileOpens).toEqual([[r.wt, inSub, 1]]);
+  });
+
+  it('an absolute link opens as written, in the window of the worktree it lies in or else the folder', async () => {
+    await hub.openFile(r.repo, main(), 1, () => true, { raw: main().replaceAll('\\', '/'), sessionId: S2 });
+    await hub.openFile(r.repo, inWt(), 2, () => true, { raw: inWt() }); // no session needed
+    expect(fileOpens).toEqual([[r.repo, main(), 1], [r.wt, inWt(), 2]]);
+  });
+
+  it("takes the chat from the patch's session id, else the chat on screen; another repository's worktree is not used", async () => {
+    const other = await makeRepo(path.join(realpathSync.native(dir), 'other'));
+    const otherFile = path.join(dir, 'other.jsonl');
+    await fs.writeFile(otherFile, JSON.stringify({ type: 'worktree-state', worktreeSession: { worktreePath: other.wt } }) + '\n');
+    d.index.meta = async (id) => (id === S ? { file: otherFile } as SessionMeta : id === S2 ? { file: path.join(dir, 'in-worktree.jsonl') } as SessionMeta : null);
+    await hub.selectSession(S); // on screen: a chat in a worktree of another repository
+    await hub.openFile(r.repo, main(), 1, () => true, { raw: 'src/a.ts' });
+    await hub.openFile(r.repo, main(), 2, () => true, { raw: 'src/a.ts', sessionId: S2 });
+    await hub.openFile(r.repo, main(), 3, () => true, { raw: 'src/a.ts', sessionId: S });
+    await hub.selectSession(S2);
+    await hub.openFile(r.repo, main(), 4, () => true, { raw: 'src/a.ts' });
+    expect(fileOpens).toEqual([[r.repo, main(), 1], [r.wt, inWt(), 2], [r.repo, main(), 3], [r.wt, inWt(), 4]]);
+  });
+
+  it('follows a chat that /clear gave a new id, captured with the worktree as its folder', async () => {
+    const S4 = '44444444-4444-4444-8444-444444444444';
+    state.addSession({ sessionId: S4, cwd: r.wt, origin: 'created' });
+    d.index.meta = async () => ({ file: path.join(dir, 'in-worktree.jsonl') }) as SessionMeta;
+    await hub.openFile(r.repo, main(), 1, () => true, { raw: 'src/a.ts', sessionId: S4 });
+    expect(fileOpens).toEqual([[r.wt, inWt(), 1]]);
+  });
+
+  it('a folder link that exists only in the worktree does nothing', async () => {
+    await fs.mkdir(path.join(r.wt, 'newdir'));
+    await hub.openFile(r.repo, path.join(r.repo, 'newdir'), undefined, () => false, { raw: 'newdir/', sessionId: S2 });
+    expect(fileOpens).toEqual([]);
+    expect(d.notes).toEqual([]);
+  });
+
+  it("keeps the extension's resolution without a raw path (older patch) or for a rooted one", async () => {
+    await hub.openFile(r.repo, main(), 1, () => true);
+    await hub.openFile(r.repo, main(), 2, () => true, { raw: '/home/user/repo/src/a.ts', sessionId: S2 });
+    expect(fileOpens).toEqual([[r.repo, main(), 1], [r.repo, main(), 2]]);
   });
 });
 
