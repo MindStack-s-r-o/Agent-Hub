@@ -188,8 +188,8 @@ and Ctrl+F4 by key code (also from inside a chat frame; AltGr passes), and the s
 the Ctrl+K close chords (W, U, Ctrl+W, Ctrl+Shift+W), so a keystroke can't close a chat behind the hub's back.
 The hub itself closes a chat on request: "Close" in the context menu opens the chat and closes the active Claude
 tab (`closeActive`), which ends its `claude.exe`; Detach does the same first, and Quit counts every busy chat in
-the hub editor, listed or not. The palette (F1) stays usable by design: "View: Close Editor" still closes a panel
-(recoverable by selecting the chat). The main frame may load only the empty-window URL (`ew=true`); any same-origin
+the hub editor, listed or not. ~~The palette (F1) stays usable by design: "View: Close Editor" still closes a panel
+(recoverable by selecting the chat).~~ Superseded by D30: the palette is switched off. The main frame may load only the empty-window URL (`ew=true`); any same-origin
 navigation with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn
 it into a folder window. Chat frames: D16. Browser storage is a new partition (`persist:agent-hub-codium`),
 so VSCodium never reads state VS Code 1.149 wrote.
@@ -257,7 +257,7 @@ deleted by hand while the hub is closed.
 Settings are seeded through a hidden view that loads the workbench once and writes the user settings into
 IndexedDB; its websockets are cancelled so it never gets an extension host, and the bridge channel is
 armed only when the real view loads. One bridge connection at a time, the newest wins; a replacing hello
-means the editor reloaded (Ctrl+R) and the hub re-opens the chat that was showing. Handshake: D15 (v2).
+means the editor reloaded ("Reload editor" in the chat menu, D30) and the hub re-opens the chat that was showing. Handshake: D15 (v2).
 
 ### D28. The app calls itself MindStack Agent Hub — owner
 The display name is now "MindStack Agent Hub": window title, left panel title, dialogs, status and notify
@@ -276,6 +276,25 @@ after start shows the chat in 1.5-1.7 s (3 runs). A click before the editor is u
 the helper connects (cleared only if the line still says so). Cost: the extension host runs even in a session where no
 chat is opened. `backgroundThrottling` stays on for the hidden view: turning it off made no measurable difference.
 Supersedes "created on first use" in the 2026-12-04 design.
+
+## Theme and lockdown (2026-12-05)
+
+### D30. One look, no editor controls — owner
+The embedded VSCodium is only the surface the chat lives on, so it gets one look and no controls. **Look:** the editor is
+pinned to Dark 2026 and Light 2026 (machine settings). The left panel does not pick its own colors: `scripts/build.mjs`
+copies the tokens it uses from those two theme files into `theme.css` and fails the build if one is missing, so a bundle
+update can't drop a color silently. A System / Light / Dark button in the panel header sets Electron's
+`nativeTheme.themeSource`; that drives `prefers-color-scheme` in both views, so the editor, the panel and the window
+background follow live, and the choice is saved in `state.json`. **Lockdown:** three layers (hidden chrome, a key allow
+list in place of the old block list, and VS Code's own `commands.filters` setting that refuses listed command ids from
+every route). The palette could disable or uninstall the hub's extensions and leave the hub on "Starting the editor...",
+so the controls are removed instead of self-healing that. **Reload editor:** with the palette gone (it was the way to
+reload), the right-click menu on a chat gets "Reload editor"; like Quit, it first asks if any chat is busy, because a
+reload ends every `claude.exe`. It exists only in the chat menu: with an empty list there is nothing to be stuck on.
+Accepted costs: Claude's settings buttons do nothing; Claude's auto-mode setup still opens a terminal through the API; the
+command filter lives in the best-effort seed, so one run after a failed first seed has no filter. Everything that is off,
+with where it lives and how to get it back, is in [lockdown.md](lockdown.md); the design and its two reviews are in the
+[spec](superpowers/specs/2026-12-05-theme-and-lockdown-design.md).
 
 ## Open items
 

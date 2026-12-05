@@ -109,7 +109,8 @@ export function checkSelectors(webviewJs, selectors) {
 export const chatCss = (selectors) => `\n${selectors.join(',\n')}{display:none!important}\n`;
 
 const KEYBINDINGS_REMOVED = ['editor.open', 'newConversation', 'reopenClosedSession', 'focus', 'insertAtMention'];
-const HIDDEN_COMMANDS = ['editor.open', 'editor.openLast', 'primaryEditor.open', 'window.open', 'sidebar.open', 'terminal.open', 'newConversation', 'reopenClosedSession', 'sessionsView.newSession', 'insertAtMention', 'openWalkthrough'];
+/** Short names of the extension commands hidden from the palette; the full id is `claude-vscode.<name>`. */
+export const HIDDEN_COMMANDS = ['editor.open', 'editor.openLast', 'primaryEditor.open', 'window.open', 'sidebar.open', 'terminal.open', 'newConversation', 'reopenClosedSession', 'sessionsView.newSession', 'insertAtMention', 'openWalkthrough'];
 const EDITOR_TITLE_REMOVED = ['editor.openLast', 'terminal.open']; // the toolbar buttons that open Claude in a new editor tab
 // Views that show or open a chat: the Sessions list, and the sidebar chat (built from the workspace folders, so it bypasses the folder hook).
 const REMOVED_VIEWS = ['claudeVSCodeSessionsList', 'claudeVSCodeSidebar', 'claudeVSCodeSidebarSecondary'];

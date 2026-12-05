@@ -93,10 +93,10 @@ Setup for the whole run:
 
 ## Reload, quit, start
 
-11. Reload the editor (F1, type "Developer: Reload Window", Enter; Ctrl+R does nothing in this app), then select the chats from check 1 again: each re-opens in
+11. Reload the editor (right-click a chat > Reload editor; if a chat is working it asks first; Ctrl+R and F1 do nothing in this app), then select the chats from check 1 again: each re-opens in
     its own folder. After a reload with a chat showing, the hub puts that chat back on its own.
 
-    Result: pass — 2026-12-05, smoke run, Playwright, with one wording defect. Ctrl+R (real OS key event, hub window focused) started no page load, so it is not a reload in this app; the view was reloaded with `webContents.reload()`. ~45 s later chat A was back on screen without a click (the hub re-opened it), the helper channel still showed exactly one established connection (also exactly one on a normal start), and selecting B then A re-opened each in its own folder (shots 90, 91). Fix the checklist step or add a reload accelerator.
+    Result: pass — 2026-12-05, smoke run, Playwright, with one wording defect (the step has since changed again, to the Reload editor menu item: D30, not yet run). Ctrl+R (real OS key event, hub window focused) started no page load, so it is not a reload in this app; the view was reloaded with `webContents.reload()`. ~45 s later chat A was back on screen without a click (the hub re-opened it), the helper channel still showed exactly one established connection (also exactly one on a normal start), and selecting B then A re-opened each in its own folder (shots 90, 91). Fix the checklist step or add a reload accelerator.
 
     Re-run 2026-12-05 (Task 9b, step reworded to F1 > "Developer: Reload Window"): pass. The palette lists "Developer: Reload Window"; Enter started page loads in the view (10 `did-start-loading` events incl. frames); ~40 s later chat A was back without a click (projA and hello-smoke text present), exactly one established connection to the helper port, and selecting B then A re-opened each in its own folder (shots 102-palette-reload, 103-after-reload, 104-A-again; log `.temp/smoke/r20.out`).
 
@@ -150,10 +150,36 @@ Setup for the whole run:
     process tree under the hub's server node); the chat stays in the list and selecting it opens it again with its history.
     Close on a working chat asks "This chat is still working. Closing it stops it." first; Cancel leaves it running. Detach on an
     open chat closes it first (same question when busy). Quitting with a working chat still asks, also for one you detached.
-    The command palette (F1) still has "View: Close Editor", which closes a panel the same way; select the chat again to bring it
-    back (known, by design).
+    The command palette is off (D30), so there is no other way to close a panel.
 
     Result: pass (Close, reopen, second Close) - 2026-12-05, final-fix run, Playwright (`.temp/smoke/close1.mjs`, scratch data dir, the
     native menu stubbed to capture its template and then calling the real Close handler). One scratch chat: after select one `claude.exe`
     under the hub's Electron main process; after Close none; after selecting it again a new one; after the second Close none; the list
     kept all 10 rows; the app quit in ~3.6 s and left no `node.exe` of the hub's server (two other `claude.exe` on the machine belong to other sessions). Not run: the busy confirm, Detach and quit-with-detached.
+
+## Theme and lockdown (D30)
+
+20. The palette keys do nothing: F1, Ctrl+Shift+P, Ctrl+P, Ctrl+Shift+X, Ctrl+Shift+C (no palette, no Quick Open, no
+    Extensions view, no terminal), with focus in the chat and with focus outside it. **On bump.**
+
+    Result: not yet run.
+
+21. The theme button in the panel header cycles System, Light, Dark. The left panel, the editor and the window background
+    follow live, with no restart, and the choice is still there after a restart. In System, switching Windows' app mode
+    (Settings > Personalization > Colors) flips all three too.
+
+    Result: not yet run.
+
+22. Typing in the chat still works: Czech characters including AltGr `@`, `{` and `€`, Ctrl+D dictation, copy and paste
+    (Ctrl+C, Ctrl+V), Shift+Enter and Alt+Enter for a newline.
+
+    Result: not yet run.
+
+23. Claude's settings buttons (the ones that call "open settings") do nothing. Note whether an error toast shows.
+
+    Result: not yet run.
+
+24. Claude's auto-mode setup opens a terminal. Its toolbar has no working new, split or profile button; closing the
+    terminal leaves the chat as it was.
+
+    Result: not yet run.

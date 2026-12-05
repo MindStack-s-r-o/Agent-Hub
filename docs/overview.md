@@ -71,6 +71,7 @@ opened in the hub (and the other way round the hub warns): see decisions.md D17.
 - [Single-window design](superpowers/specs/2026-12-05-single-window-design.md) and
   [VSCodium spike](superpowers/specs/2026-12-05-vscodium-spike.md) — one window, the VSCodium bundle,
   the folder patch.
+- [lockdown.md](lockdown.md) — everything the hub switches off in the embedded editor, and why.
 - [verification-2026-12.md](verification-2026-12.md) — the manual checks.
 - [Implementation plan](superpowers/plans/2026-12-04-agent-hub.md) — the 12 build tasks.
 - `README.md` — requirements, running it, data locations, the extension patch.
