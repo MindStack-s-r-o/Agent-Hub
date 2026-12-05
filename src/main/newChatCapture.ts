@@ -1,0 +1,32 @@
+import { folderKey } from '../shared/paths.js';
+import type { RunningSession, SessionMeta } from '../shared/types.js';
+
+export interface PendingChat { pendingId: string; folder: string; requestedAt: number }
+
+/** Hub-owned running sessions not yet known: bound to the oldest pending chat of the same folder, else pendingId null. */
+export function matchNewChats(
+  pending: PendingChat[], running: RunningSession[], hubPids: Set<number>, known: Set<string>,
+): { pendingId: string | null; sessionId: string; cwd: string }[] {
+  const free = [...pending].sort((a, b) => a.requestedAt - b.requestedAt);
+  const out: { pendingId: string | null; sessionId: string; cwd: string }[] = [];
+  const seen = new Set<string>(); // a restarting chat can briefly list one sessionId under two pids
+  for (const r of running) {
+    if (!hubPids.has(r.pid) || known.has(r.sessionId) || seen.has(r.sessionId)) continue;
+    seen.add(r.sessionId);
+    const i = free.findIndex((p) => folderKey(p.folder) === folderKey(r.cwd));
+    out.push({ pendingId: i < 0 ? null : free.splice(i, 1)[0].pendingId, sessionId: r.sessionId, cwd: r.cwd });
+  }
+  return out;
+}
+
+/** Fallback when the registry misses: newest unknown claude-vscode session in the folder active since the request. */
+export function matchNewChatFromJsonl(p: PendingChat, metas: SessionMeta[], known: Set<string>): string | null {
+  const key = folderKey(p.folder);
+  let best: SessionMeta | null = null;
+  for (const m of metas) {
+    if (m.entrypoint !== 'claude-vscode' || known.has(m.sessionId) || m.lastActivity < p.requestedAt) continue;
+    if (m.cwd === null || folderKey(m.cwd) !== key) continue;
+    if (!best || m.lastActivity > best.lastActivity) best = m;
+  }
+  return best?.sessionId ?? null;
+}

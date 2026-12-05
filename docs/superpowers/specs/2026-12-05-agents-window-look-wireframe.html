@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent Hub: Agents-window feel, wireframes v11</title>
+<link rel="stylesheet" href="../../../vendor/server/extensions/simple-browser/media/codicon.css">
+<style>
+  :root {
+    --bg: #181818; --panel: #1f1f1f; --panelBorder: #2b2b2b; --fg: #cccccc; --fgStrong: #e7e7e7; --desc: #9d9d9d;
+    --hover: #ffffff0f; --sel: #ffffff1a; --focus: #0078d4; --border: #3c3c3c; --menu: #1f1f1f; --menuSel: #0078d4;
+    --blue: #3794ff; --orange: #e5a00d; --red: #f14c4c; --green: #6fc36f; --btn: #0078d4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: #e6e6e6; font: 13px "Segoe UI", system-ui, sans-serif; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 24px 24px 80px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 17px; font-weight: 600; margin: 40px 0 6px; }
+  p.sub, .note { color: #a8a8a8; max-width: 80ch; line-height: 1.5; margin: 4px 0 12px; }
+  .hint { display: inline-block; background: #242424; border: 1px solid #353535; border-radius: 4px; padding: 2px 8px; margin: 2px 4px 2px 0; color: #cfcfcf; font-size: 12px; }
+  .codicon.spin { animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .codicon.spin { animation: none; } .bar.on::after { animation: none !important; left: 0 !important; width: 100% !important; } }
+
+  /* ---------- window ---------- */
+  .win { position: relative; width: 1180px; height: 720px; border: 1px solid #000; display: grid; grid-template-rows: 36px 1fr; overflow: hidden; color: var(--fg); background: var(--bg); user-select: none; }
+  .titlebar { display: flex; align-items: center; font-size: 12px; gap: 2px; padding-left: 6px; }
+  .tb { width: 30px; height: 26px; display: grid; place-items: center; color: var(--fg); font-size: 16px; cursor: pointer; border-radius: 5px; }
+  .tb:hover { background: #ffffff14; }
+  .mb { height: 26px; padding: 0 8px; display: flex; align-items: center; border-radius: 5px; cursor: pointer; color: var(--fg); font-size: 12.5px; }
+  .mb:hover, .mb.on { background: #ffffff14; }
+  .menu .mi .sub { margin-left: auto; font-size: 14px; color: #cccccc99; }
+  .tcenter { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; color: var(--desc); }
+  .wc { display: flex; height: 36px; margin-left: 6px; }
+  .wc span { width: 46px; display: grid; place-items: center; color: #ccc; }
+  .body { display: grid; grid-template-columns: 290px 8px 1fr; min-height: 0; padding: 0 8px 8px 0; }
+  .body.nosb { grid-template-columns: 0 0 1fr; padding-left: 8px; }
+  .body.nosb .sidebar { display: none; }
+  .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 4px 8px 0 10px; position: relative; }
+  .sash { display: grid; place-items: center; color: #555; cursor: col-resize; }
+  .toprow { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; cursor: pointer; color: var(--fgStrong); font-weight: 600; font-size: 12.5px; }
+  .toprow:hover { background: var(--hover); }
+  .toprow .codicon { font-size: 16px; }
+  .kbd { margin-left: auto; display: flex; gap: 3px; align-items: center; color: var(--desc); font-weight: 400; font-size: 11px; }
+  .kbd b { font-weight: 600; border: 1px solid #ffffff26; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; color: #ccc; background: #ffffff0a; }
+  .shead { height: 30px; display: flex; align-items: center; padding: 0 4px 0 8px; margin-top: 10px; font-weight: 600; color: var(--fgStrong); font-size: 12.5px; }
+  .shead .t { flex: 1; }
+  .actions { display: flex; gap: 1px; }
+  .ab { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 5px; cursor: pointer; color: var(--fg); font-size: 16px; position: relative; }
+  .ab:hover { background: #ffffff14; }
+  .ab .dotb { position: absolute; right: 2px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--orange); border: 1px solid var(--bg); }
+  .bar { height: 2px; position: relative; overflow: hidden; border-radius: 1px; }
+  .bar.on::after { content: ""; position: absolute; top: 0; bottom: 0; width: 22%; background: var(--focus); animation: prog 1.4s ease-in-out infinite; }
+  @keyframes prog { from { left: -22%; } to { left: 100%; } }
+  .tree { overflow-y: auto; flex: 1; outline: none; padding-bottom: 8px; }
+  .grp { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 8px; cursor: pointer; border-radius: 6px; color: var(--fg); }
+  .grp .codicon { font-size: 15px; }
+  .grp .name { flex: 1; }
+  .grp .actions, .row .actions { display: none; }
+  .grp:hover .actions, .row:hover .actions { display: flex; }
+  .grp:hover { background: var(--hover); }
+  .row { display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; padding: 5px 6px 5px 12px; margin: 1px 0; border-radius: 6px; cursor: pointer; position: relative; }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--sel); }
+  .row.sel.kbfocus { outline: 1px solid var(--focus); outline-offset: -1px; }
+  .row .st { grid-row: 1; display: grid; place-items: center; font-size: 14px; height: 20px; }
+  .row .title { grid-row: 1; grid-column: 2; line-height: 20px; color: var(--fgStrong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .meta { grid-row: 2; grid-column: 2; color: var(--desc); font-size: 11.5px; display: flex; gap: 6px; align-items: center; line-height: 18px; }
+  .row .meta .codicon { font-size: 13px; }
+  .row .actions { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+  .row.busy { opacity: .8; }
+  .st .working { color: var(--blue); } .st .needs { color: var(--orange); } .st .err { color: var(--red); }
+  .st .idle { color: var(--blue); } .st .stopped { color: #6b6b6b; }
+  .meta .needs { color: var(--orange); } .meta .err { color: var(--red); } .meta .working { color: var(--blue); }
+  .done { margin-top: 2px; }
+  .grp.arch { padding-left: 20px; }
+  .grp.arch ~ .row { }
+  .tree .arch + .row, .tree .arch ~ .row { padding-left: 24px; }
+  .welcome { padding: 8px 8px; color: var(--fg); line-height: 1.5; }
+  .welcome .btn { display: block; text-align: center; background: var(--btn); color: #fff; padding: 5px; margin: 10px 0; border-radius: 4px; cursor: pointer; }
+  .welcome .btn.sec { background: #ffffff14; }
+  .main { position: relative; background: var(--panel); border: 1px solid var(--panelBorder); border-radius: 8px; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .main > .bar { position: absolute; left: 0; right: 0; top: 0; z-index: 2; }
+  .chathead { height: 36px; display: flex; align-items: center; padding: 0 8px 0 18px; font-size: 13px; color: var(--fgStrong); gap: 8px; }
+  .chathead .t { flex: 1; }
+  .msgs { flex: 1; padding: 14px 80px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .blk { background: #2a2a2a; border-radius: 4px; height: 13px; }
+  .blk.user { align-self: flex-end; background: #0e3a5e; height: 40px; width: 60%; border-radius: 6px; }
+  .input { margin: 0 auto 16px; width: calc(100% - 160px); height: 86px; border: 1px solid var(--focus); border-radius: 8px; background: #252526; color: #888; padding: 10px 12px; font-size: 13px; }
+  .tag { position: absolute; right: 14px; bottom: 112px; font-size: 11px; color: #7a7a7a; border: 1px dashed #555; padding: 3px 8px; border-radius: 3px; }
+  .ext { flex: 1; display: grid; place-items: center; color: #7a7a7a; font-size: 12px; background: repeating-linear-gradient(45deg, #1f1f1f 0 10px, #232323 10px 20px); }
+  .placeholder { flex: 1; display: grid; place-items: center; color: #8a8a8a; text-align: center; line-height: 1.6; }
+
+  /* VS Code scrollbar: 10px, no arrows, transparent track, square thumb shown on hover */
+  .tree, .qp, .menu { scrollbar-gutter: stable; }
+  .tree::-webkit-scrollbar, .qp::-webkit-scrollbar { width: 10px; height: 10px; }
+  .tree::-webkit-scrollbar-track, .qp::-webkit-scrollbar-track { background: transparent; }
+  .tree::-webkit-scrollbar-button, .qp::-webkit-scrollbar-button { display: none; }
+  .tree::-webkit-scrollbar-thumb, .qp::-webkit-scrollbar-thumb { background: #79797966; border-radius: 0; }
+  .tree::-webkit-scrollbar-thumb:hover, .qp::-webkit-scrollbar-thumb:hover { background: #646464b3; }
+  .tree::-webkit-scrollbar-thumb:active, .qp::-webkit-scrollbar-thumb:active { background: #bfbfbf66; }
+  .tree { margin-right: -8px; }
+  /* overlays: drawn above the editor (in the app, a small view stacked over the editor view) */
+  .overlay { position: absolute; z-index: 20; }
+  .menu { background: var(--menu); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px #000000b0; padding: 4px 0; min-width: 230px; font-size: 13px; }
+  .menu .mi { height: 26px; display: flex; align-items: center; padding: 0 12px 0 8px; margin: 0 4px; border-radius: 4px; cursor: pointer; }
+  .menu .mi:hover { background: var(--menuSel); color: #fff; }
+  .menu .mi .chk { width: 20px; font-size: 14px; }
+  .menu .mi .l { flex: 1; }
+  .menu .mi .k { color: #cccccc99; font-size: 12px; margin-left: 24px; }
+  .menu .mi.head { color: #cccccc88; height: 22px; font-size: 11px; cursor: default; }
+  .menu .mi.head:hover { background: none; color: #cccccc88; }
+  .menu .sep { height: 1px; background: #3c3c3c; margin: 4px 0; }
+  .qp { width: 600px; background: #222222; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #000000c0; padding: 6px; }
+  .qp input[type=text] { width: 100%; height: 28px; background: #313131; border: 1px solid var(--focus); color: #ccc; padding: 0 8px; font: inherit; border-radius: 4px; outline: none; }
+  .qp .bar { margin: 4px -6px 2px; }
+  .qp .it { height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 4px; cursor: pointer; }
+  .qp .it .d { color: #cccccc99; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qp .it .r { margin-left: auto; color: #cccccc99; font-size: 12px; flex: none; }
+  .qp .it.f { background: var(--menuSel); color: #fff; }
+  .qp .it:hover { background: #ffffff14; }
+  .qp .lab { color: #cccccc99; font-size: 11px; white-space: nowrap; }
+  .qp .grpl { border-top: 1px solid #3c3c3c; margin-top: 4px; padding-top: 4px; }
+  .qp .hd { display: flex; align-items: center; gap: 8px; }
+  .qp .ok { background: var(--btn); color: #fff; padding: 4px 14px; border-radius: 4px; cursor: pointer; }
+  .toast { width: 440px; background: #252526; border: 1px solid #3c3c3c; box-shadow: 0 4px 14px #00000090; border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+  .toast .top { display: flex; gap: 8px; align-items: flex-start; }
+  .toast .btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+  .toast .b { background: var(--btn); color: #fff; padding: 3px 10px; border-radius: 4px; cursor: pointer; }
+  .toast .b.sec { background: #ffffff14; }
+
+  /* ---------- static sections ---------- */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: #1b1b1b; border: 1px solid #303030; border-radius: 8px; padding: 14px; }
+  .card h3 { font-size: 13px; margin: 14px 0 8px; font-weight: 600; }
+  .card h3:first-child { margin-top: 0; }
+  .card .menu { display: inline-block; }
+  .mini { background: var(--bg); color: var(--fg); width: 270px; padding: 4px 6px; border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #303030; }
+  th { color: #a8a8a8; font-weight: 600; }
+  code { background: #262626; padding: 0 4px; border-radius: 3px; font-size: 12px; }
+  .choice { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .choice button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 10px; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>MindStack Agent Hub, modelled on the VS Code Agents window: wireframes v11</h1>
+  <p class="sub"><b>v11:</b> a menu bar drawn by the hub at the left of the top bar (File / View / Help), like VS Code's own top bar. It replaces Electron's default menu and the gear: Theme and Reload Editor are under View. Hover across the menu names while one is open to switch, as in VS Code.<br><b>v10:</b> the VS Code button sits right after the folder name in the middle of the top bar.<br><b>v8:</b> <b>Archive never opens a chat.</b> A stopped chat moves into Archived straight away. A running one is stopped first (the row says "Stopping…"; a working one asks first), then moves. Unarchive just moves it back. If the archived chat was on screen, the panel goes empty.<br><b>v7:</b> VS Code's scrollbar in the sidebar and the pickers: thin, no arrows, shows only while the pointer is over the list. To see it, open Archived so the list overflows.<br><b>v6:</b> no sidebar toggle (button and Ctrl+B gone); the sidebar is always shown.<br><b>v5:</b> back to <b>Archive / Unarchive</b> and an <b>Archived</b> group (still grouped by folder inside it), and <b>Detach</b> (takes the chat out of the hub altogether). Grouping is always by folder: no grouping choice.<br><b>v4:</b> the chat panel is not designed here: it is the Claude Code extension, shown as a hatched area. The hub only draws the frame around it (rounded corners, the progress line on its top edge) and what sits on top of it (pickers, menus, messages).<br><b>v3:</b> modelled on your Agents window screenshot instead of the editor. The top bar holds the hub's menus (File / View / Help), the chat's folder, "Open Folder in VS Code" and the window buttons.
+    The sidebar starts with "New Session" and "Attach Existing Chats" rows, then <b>Sessions</b> grouped by folder (two-line rows), then <b>Archived</b>. The chat sits in a rounded panel. There is no status bar and no activity bar, the same as the Agents window.
+    The right side stays the real Claude extension; everything around it is what the hub would draw.</p>
+  <div>
+    <span class="hint">Click a session: loading, then it opens</span>
+    <span class="hint">Hover a session or a folder: inline buttons</span>
+    <span class="hint">Right-click a session, a folder or the empty list: menus</span>
+    <span class="hint">New Session (Ctrl+N) and Attach: pickers</span>
+    <span class="hint"><i class="codicon codicon-filter"></i>: show only Working / Needs you</span>
+    <span class="hint">File / View / Help in the top bar: the hub's menus (theme is under View)</span>
+    <span class="hint">"Lag on npm run start…": the error message</span>
+  </div>
+  <div class="choice"><button id="toggleEmpty">Show the empty state</button><button id="toggleBoot">Show app start (editor still booting)</button></div>
+  <div style="margin-top:12px" id="mount"></div>
+
+  <h2>1. Session states</h2>
+  <p class="note">The Agents window marks a session with a small dot left of the title and puts the details on a second line. Same here: the icon says the state at a glance, the second line says it in words, then the time.</p>
+  <div class="grid3">
+    <div class="card"><div class="mini" id="legend"></div></div>
+    <div class="card"><h3>Where the counts go</h3>
+      <p class="note">With no status bar, the <i class="codicon codicon-filter"></i> filter in the Sessions header gets an orange dot when a session needs you. Its menu shows the counts: "Needs you (1)", "Working (2)". It's the same idea as the Agents window's Inbox filter, smaller.</p></div>
+    <div class="card"><h3>Hover text</h3>
+      <p class="note"><b>Agent Hub session states</b><br>c:\Repos\Agent-Hub<br>Working · last activity 2 min ago</p></div>
+  </div>
+
+  <h2>2. Loading: every click shows that something is happening</h2>
+  <p class="note">The rule: whatever you clicked reacts within 0.1 s (the row is selected, its icon spins, a button goes busy). A thin progress bar follows if the work takes longer than about 0.3 s, so quick actions don't flicker.
+    With no status bar, progress goes where you are looking: on the row and along the top edge of the chat panel. The panel's content is the extension's, so the hub writes nothing inside it; only before the editor has started is the area empty and the hub shows "Starting the editor…" there.</p>
+  <table>
+    <tr><th>You do</th><th>Instantly</th><th>While it takes</th><th>When it ends</th></tr>
+    <tr><td>Click a session</td><td>The row is selected; its icon spins; its second line says "Opening…"</td><td>Progress line along the top edge of the chat panel; the previous chat stays visible until the new one is ready</td><td>The chat shows. On failure: a message bottom-right (section 4), and the previous chat comes back</td></tr>
+    <tr><td>New Session (Ctrl+N), or <i class="codicon codicon-add"></i> on a folder</td><td>The folder picker opens (or, from a folder, no picker)</td><td>A "New session…" row with a spinner appears in that folder; progress line on the panel</td><td>The row gets its real title once Claude names it</td></tr>
+    <tr><td>Attach Existing Chats</td><td>The picker opens at once, empty</td><td>Progress bar under its input while the hub reads ~300 transcripts</td><td>The list fills in; typing filters it</td></tr>
+    <tr><td>Stop, Archive, Detach (menu or hover button)</td><td>Never opens the chat. Not running: Archive and Detach act at once. Running: the row says "Stopping…" with a spinner (a working chat asks first)</td><td>Nothing more</td><td>The row changes or moves; if it was on screen, the panel goes empty. On failure: a message bottom-right</td></tr>
+    <tr><td>App start</td><td>Saved sessions are listed immediately</td><td>Progress bar under the Sessions header; the empty panel says "Starting the editor…". A session clicked now spins and opens when the editor is ready</td><td>Bar goes away</td></tr>
+    <tr><td>Anything over ~10 s</td><td></td><td>A message bottom-right with a progress bar, so it isn't missed</td><td></td></tr>
+  </table>
+
+  <h2>3. Menus and buttons: what goes where</h2>
+  <p class="note">Like the Agents window: the most common actions are hover buttons, the rest is in the right-click menu, in groups, with the destructive one last.</p>
+  <div class="grid3">
+    <div class="card"><h3>Session row: hover buttons</h3>
+      <div class="mini"><div class="row" style="background:var(--hover)"><span class="st"><i class="codicon codicon-circle-filled idle"></i></span><span class="title">Frontend design skills</span><span class="meta">Idle · now</span><span class="actions" style="display:flex"><span class="ab"><i class="codicon codicon-debug-stop"></i></span><span class="ab"><i class="codicon codicon-check"></i></span></span></div></div>
+      <p class="note"><i class="codicon codicon-debug-stop"></i> Stop (only while it has a process) and <i class="codicon codicon-archive"></i> Archive (stops the chat first if it runs). In Archived it becomes <i class="codicon codicon-discard"></i> Unarchive.</p>
+      <h3>Session row: right-click</h3>
+      <div class="menu">
+        <div class="mi"><span class="l">Open</span><span class="k">Enter</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="l">Stop</span></div>
+        <div class="mi"><span class="l">Archive</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="l">Open Folder in VS Code</span></div>
+        <div class="mi"><span class="l">Copy Session ID</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="l">Detach</span><span class="k">Delete</span></div>
+      </div>
+    </div>
+    <div class="card"><h3>Folder: hover button</h3>
+      <div class="mini"><div class="grp" style="background:var(--hover)"><i class="codicon codicon-folder"></i><span class="name">Agent-Hub</span><span class="actions" style="display:flex"><span class="ab"><i class="codicon codicon-add"></i></span></span></div></div>
+      <p class="note"><i class="codicon codicon-add"></i> New Session in that folder, no picker (as in the Agents window).</p>
+      <h3>Folder: right-click</h3>
+      <div class="menu">
+        <div class="mi"><span class="l">New Session in Agent-Hub</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="l">Open Folder in VS Code</span></div>
+        <div class="mi"><span class="l">Copy Path</span></div>
+        <div class="sep"></div>
+        <div class="mi"><span class="l">Archive Stopped Sessions</span></div>
+      </div>
+      <p class="note">Copy Path and "Archive Stopped Sessions" are new. Detach takes the chat out of the hub altogether (the chat itself stays on disk and in VS Code).</p>
+    </div>
+    <div class="card"><h3>Sessions header</h3>
+      <div class="mini"><div class="shead" style="margin:0"><span class="t">Sessions</span><span class="actions"><span class="ab"><i class="codicon codicon-filter"></i><span class="dotb"></span></span><span class="ab"><i class="codicon codicon-ellipsis"></i></span></span></div></div>
+      <div class="menu">
+        <div class="mi head">SHOW</div>
+        <div class="mi"><span class="chk"><i class="codicon codicon-check"></i></span><span class="l">All Sessions</span></div>
+        <div class="mi"><span class="chk"></span><span class="l">Needs You (1)</span></div>
+        <div class="mi"><span class="chk"></span><span class="l">Working (2)</span></div>
+      </div>
+      <p class="note"><i class="codicon codicon-ellipsis"></i>: Collapse All, Expand All. Sessions are always grouped by folder.</p>
+      <h3>Top bar</h3>
+      <p class="note">Menus File / View / Help · folder of the open chat (plain text, not a search box) with <i class="codicon codicon-vscode"></i> Open Folder in VS Code right after it · window buttons.</p>
+    </div>
+  </div>
+
+  <h2>4. Messages bottom-right instead of the cut-off status line</h2>
+  <div class="grid2">
+    <div class="card"><h3>Today</h3><p class="note">Errors go into a one-line footer and get cut off: "This chat is open in VS Code. Close it there, then select i…"</p></div>
+    <div class="card"><h3>Proposed</h3>
+      <div class="toast" style="width:auto"><div class="top"><i class="codicon codicon-warning" style="color:var(--orange)"></i><span>"Agent Hub session states" is open in VS Code. Close it there, then select it again.</span></div><div class="btns"><span class="b sec">Open Folder in VS Code</span><span class="b">OK</span></div></div>
+      <p class="note">Same place and look as the Agents window's own messages (your screenshot), with the button that fixes it.</p></div>
+  </div>
+
+  <h2>5. What changes, item by item</h2>
+  <table>
+    <tr><th>Today</th><th>Proposed (v3)</th></tr>
+    <tr><td>Native Windows title bar</td><td>Top bar drawn by the hub: File / View / Help menus, the chat's folder, Open Folder in VS Code, Windows' own window buttons</td></tr>
+    <tr><td>"New session" and "Attach" buttons, theme toggle</td><td>"New Session Ctrl+N" and "Attach Existing Chats" rows at the top of the sidebar; theme under View</td></tr>
+    <tr><td>Workspace names as uppercase labels</td><td>Folder rows with a folder icon and hover <i class="codicon codicon-add"></i>; click to collapse</td></tr>
+    <tr><td>One-line rows, no mark for the chat on screen</td><td>Two-line rows (title; state · time), the open one highlighted with a rounded background</td></tr>
+    <tr><td>Green dot = busy</td><td>Five states (section 1), counts on the filter</td></tr>
+    <tr><td>"Archived (n)" at the end, flat list</td><td>A collapsed <b>Archived</b> group at the end, grouped by folder inside; Archive / Unarchive as today</td></tr>
+    <tr><td>Detach, Close</td><td>Detach (unchanged: out of the hub altogether), Stop</td></tr>
+    <tr><td>Modal dialogs inside the 300 px panel</td><td>Pickers at the top centre, with type-to-filter</td></tr>
+    <tr><td>Native Windows context menu</td><td>Menus drawn in the same style, with groups and key hints</td></tr>
+    <tr><td>Footer status line</td><td>No status bar. Progress on the row and the chat panel; errors as messages bottom-right</td></tr>
+    <tr><td>Chat fills the right side edge to edge</td><td>The extension's view sits in a rounded panel with a margin, like the Agents window. Its content is untouched</td></tr>
+  </table>
+</div>
+
+<template id="tpl">
+<div class="win" id="win">
+  <div class="titlebar">
+    <div style="width:4px"></div><i class="codicon codicon-comment-discussion" style="font-size:16px;margin:0 6px 0 4px;color:var(--blue)"></i>
+    <div class="mb" data-mb="file">File</div><div class="mb" data-mb="view">View</div><div class="mb" data-mb="help">Help</div>
+    <div class="tcenter" id="tcenter"></div>
+    <div class="wc"><span><i class="codicon codicon-chrome-minimize"></i></span><span><i class="codicon codicon-chrome-maximize"></i></span><span><i class="codicon codicon-chrome-close"></i></span></div>
+  </div>
+  <div class="body" id="body">
+    <div class="sidebar" id="side">
+      <div class="toprow" data-act="new"><i class="codicon codicon-add"></i>New Session<span class="kbd"><b>Ctrl</b>+<b>N</b></span></div>
+      <div class="toprow" data-act="attach"><i class="codicon codicon-plug"></i>Attach Existing Chats</div>
+      <div class="shead"><span class="t">Sessions</span><span class="actions">
+        <span class="ab" data-act="filter" title="Filter Sessions"><i class="codicon codicon-filter" id="filterIco"></i><span class="dotb" id="filterDot"></span></span>
+        <span class="ab" data-act="more" title="More Actions…"><i class="codicon codicon-ellipsis"></i></span></span></div>
+      <div class="bar" id="sidebar-bar"></div>
+      <div class="tree" id="tree" tabindex="0"></div>
+    </div>
+    <div class="sash"><i class="codicon codicon-gripper" style="font-size:12px"></i></div>
+    <div class="main" id="main"><div class="bar" id="main-bar"></div><div id="chat" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></div>
+  </div>
+</div>
+</template>
+
+<script>
+const data = [
+  { id: 1, ws: 'Agent-Hub', title: 'Agent Hub session states', state: 'working', t: '2 min' },
+  { id: 2, ws: 'Agent-Hub', title: 'Frontend design skills', state: 'idle', t: 'now' },
+  { id: 3, ws: 'Agent-Hub', title: 'Embedded VS Codium theming', state: 'needs', t: '5 min' },
+  { id: 4, ws: 'Agent-Hub', title: 'Lag on npm run start window load', state: 'stopped', t: '7 min', fails: true },
+  { id: 5, ws: 'Agent-Hub', title: 'Browser automation setup', state: 'stopped', t: '1 hr' },
+  { id: 6, ws: 'ArguMentor', title: 'Continue the argument map export', state: 'working', t: '11 min' },
+  { id: 7, ws: 'ArguMentor', title: 'What is the status', state: 'error', t: '11 hrs' },
+  { id: 8, ws: 'SberFaktur', title: 'Collector sources explained', state: 'stopped', t: '13 hrs' },
+];
+const done = [
+  { id: 20, ws: 'Agent-Hub', title: 'Agent Hub renaming to MindStack', state: 'stopped', t: '1 day' },
+  { id: 21, ws: 'CTS.CustodyWeb', title: 'Fix custody report dates', state: 'stopped', t: '3 days' },
+  { id: 22, ws: 'Agent-Hub', title: 'Archived chats auto-unarchiving on click', state: 'stopped', t: '2 days' },
+];
+const folders = [['Agent-Hub', 'c:\\Repos\\Agent-Hub', 'now'], ['ArguMentor', 'c:\\Repos\\ArguMentor', '11 hrs'], ['SberFaktur', 'c:\\Repos\\SberFaktur', '13 hrs'], ['CTS.TfsAgentGate', 'c:\\Repos\\CTS.TfsAgentGate', '11 hrs'], ['CTS.CustodyWeb', 'c:\\Repos\\CTS.CustodyWeb', '3 days']];
+const icon = {
+  working: '<i class="codicon codicon-loading spin working"></i>', needs: '<i class="codicon codicon-circle-filled needs"></i>',
+  error: '<i class="codicon codicon-error err"></i>', idle: '<i class="codicon codicon-circle-filled idle"></i>', stopped: '<i class="codicon codicon-circle-small-filled stopped"></i>',
+};
+const words = { working: '<span class="working">Working</span>', needs: '<span class="needs">Needs you</span>', error: '<span class="err">Error</span>', idle: 'Idle', stopped: 'Stopped' };
+let selected = 2, collapsed = new Set(), empty = false, booting = false, doneOpen = false, filter = 'all', sidebar = true;
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+document.getElementById('mount').append(document.getElementById('tpl').content.cloneNode(true));
+const $ = (id) => document.getElementById(id);
+const win = $('win');
+
+function rowHtml(c, inDone) {
+  const acts = inDone
+    ? `<span class="ab" data-act="restore" title="Unarchive"><i class="codicon codicon-discard"></i></span>`
+    : `${c.state !== 'stopped' ? '<span class="ab" data-act="stop" title="Stop"><i class="codicon codicon-debug-stop"></i></span>' : ''}<span class="ab" data-act="done" title="Archive"><i class="codicon codicon-archive"></i></span>`;
+  const st = c.pending ? '<i class="codicon codicon-loading spin working"></i>' : icon[c.state];
+  const meta = c.pending ? `<span class="working">${c.pending === true ? 'Opening…' : c.pending}</span>` : `${words[c.state]} · ${c.t}`;
+  return `<div class="row ${c.id === selected ? 'sel' : ''} ${c.pending ? 'busy' : ''}" data-id="${c.id}" title="${esc(c.title)}\nc:\\Repos\\${c.ws}\n${c.state} · last activity ${c.t} ago">
+    <span class="st">${st}</span><span class="title">${esc(c.title)}</span><span class="meta">${meta}</span><span class="actions">${acts}</span></div>`;
+}
+function render() {
+  $('body').classList.toggle('nosb', !sidebar);
+  const tree = $('tree');
+  if (empty) {
+    tree.innerHTML = `<div class="welcome">No sessions in the hub yet.<span class="btn" data-act="new">New Session</span><span class="btn sec" data-act="attach">Attach Existing Chats</span><span style="color:var(--desc)">Sessions you start here or attach show up in this list. Your other chats stay where they are.</span></div>`;
+  } else {
+    const shown = data.filter((c) => filter === 'all' || c.state === filter);
+    const ws = [...new Set(shown.map((c) => c.ws))];
+    tree.innerHTML = ws.map((w) => {
+      const items = shown.filter((c) => c.ws === w);
+      const open = !collapsed.has(w);
+      return `<div class="grp" data-ws="${w}"><i class="codicon codicon-${open ? 'folder-opened' : 'folder'}"></i><span class="name">${w}</span><span class="actions"><span class="ab" data-act="newHere" title="New Session in ${w}"><i class="codicon codicon-add"></i></span></span></div>` + (open ? items.map((c) => rowHtml(c)).join('') : '');
+    }).join('') + (filter === 'all' ? `<div class="grp done" data-act="doneToggle"><i class="codicon codicon-archive"></i><span class="name">Archived</span><span style="color:var(--desc);font-size:11px;margin-right:6px">${done.length}</span><i class="codicon codicon-chevron-${doneOpen ? 'down' : 'right'}"></i></div>${doneOpen ? [...new Set(done.map((c) => c.ws))].map((w) => `<div class="grp arch" data-aws="${w}"><i class="codicon codicon-folder"></i><span class="name">${w}</span></div>` + done.filter((c) => c.ws === w).map((c) => rowHtml(c, true)).join('')).join('') : ''}` : '')
+      + (shown.length === 0 ? `<div class="welcome" style="color:var(--desc)">No sessions match this filter.</div>` : '');
+  }
+  const sel = data.find((c) => c.id === selected);
+  const chat = $('chat');
+  $('tcenter').innerHTML = sel && !empty ? `<i class="codicon codicon-folder"></i> ${sel.ws}<span class="tb" data-act="vscode" title="Open Folder in VS Code" style="width:26px;height:24px;margin-left:2px"><i class="codicon codicon-vscode"></i></span>` : '';
+  const ext = (sub) => `<div class="ext"><div style="text-align:center;line-height:1.7">Claude Code extension: its own header, messages and input<br><span style="color:#5f5f5f">${sub}</span></div></div>`;
+  if (empty) chat.innerHTML = `<div class="placeholder">Start a session with <b>New Session</b> (Ctrl+N)<br>or bring in an existing chat with <b>Attach Existing Chats</b>.</div>`;
+  else if (booting) chat.innerHTML = `<div class="placeholder"><span><i class="codicon codicon-loading spin"></i> Starting the editor…</span></div>`;
+  else if (!sel) chat.innerHTML = `<div class="placeholder">No chat on screen. Select a session.</div>`;
+  else if (sel.pending === true) chat.innerHTML = ext(`still showing the previous chat until "${esc(sel.title)}" is ready`);
+  else chat.innerHTML = ext(`showing "${esc(sel.title)}" (not designed by the hub)`);
+  const needs = data.filter((c) => c.state === 'needs').length;
+  $('filterDot').style.display = needs ? '' : 'none';
+  $('filterIco').className = 'codicon codicon-' + (filter === 'all' ? 'filter' : 'filter-filled');
+  $('sidebar-bar').classList.toggle('on', booting);
+}
+
+let timer = null;
+function open(id) {
+  const c = data.find((x) => x.id === id);
+  if (!c || c.pending) return;
+  closeOverlays();
+  const prev = selected;
+  selected = id; c.pending = true; render();
+  $('main-bar').classList.add('on');
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    c.pending = false; c.isNew = false; $('main-bar').classList.remove('on');
+    if (c.fails) { selected = prev; toast(`"${c.title}" is open in VS Code. Close it there, then select it again.`); }
+    else if (c.state === 'stopped' || c.state === 'needs') c.state = 'idle';
+    if (c.title === 'New session…') c.title = 'Untitled session';
+    render();
+  }, booting ? 3500 : 1400);
+}
+
+const live = (c) => ['working', 'needs', 'idle'].includes(c.state);
+function moveToArchived(c) { data.splice(data.indexOf(c), 1); done.unshift(c); c.state = 'stopped'; c.pending = false; if (selected === c.id) selected = null; render(); }
+// Archive never opens the chat: a stopped one moves at once; a running one is stopped first (a working one asks first).
+function archive(c, confirmed) {
+  if (!live(c)) return moveToArchived(c);
+  if (c.state === 'working' && !confirmed) {
+    overlay(`<div class="toast" style="width:380px"><div class="top"><i class="codicon codicon-question" style="color:var(--blue)"></i><span>"${esc(c.title)}" is still working. Archiving stops it.</span></div><div class="btns"><span class="b sec" data-act="x">Cancel</span><span class="b" data-act="confirmArchive" data-id="${c.id}">Archive</span></div></div>`, { left: 'calc(50% - 190px)', top: '120px' });
+    return;
+  }
+  c.pending = 'Stopping…'; render();
+  setTimeout(() => moveToArchived(c), 900);
+}
+let openMb = null;
+const menus = {
+  file: () => [mi('New Session…', 'Ctrl+N', 'x'), mi('Attach Existing Chats…', '', 'x'), sep, mi('Exit', '', 'x')],
+  view: () => ['<div class="mi head">THEME</div>', chk(true, 'System', 'x'), chk(false, 'Light', 'x'), chk(false, 'Dark', 'x'), sep, mi('Zoom In', 'Ctrl+=', 'x'), mi('Zoom Out', 'Ctrl+-', 'x'), mi('Reset Zoom', 'Ctrl+0', 'x'), sep, mi('Reload Editor', '', 'x')],
+  help: () => [mi('Toggle Developer Tools', 'Ctrl+Shift+I', 'x')],
+};
+function showMb(name, el) {
+  const o = overlay(menuHtml(menus[name]()), below(el));   // overlay() closes the previous menu first
+  o.dataset.mb = name; openMb = name;
+  win.querySelectorAll('.mb').forEach((m) => m.classList.toggle('on', m === el));
+}
+function closeOverlays() { win.querySelectorAll('.overlay').forEach((o) => o.remove()); win.querySelectorAll('.mb.on').forEach((m) => m.classList.remove('on')); openMb = null; }
+function overlay(html, style) { closeOverlays(); const d = document.createElement('div'); d.className = 'overlay'; d.innerHTML = html; Object.assign(d.style, style || {}); win.append(d); return d; }
+function at(e) { const r = win.getBoundingClientRect(); return { left: Math.min(e.clientX - r.left, r.width - 250) + 'px', top: Math.min(e.clientY - r.top, r.height - 250) + 'px' }; }
+function below(el, alignRight) { const r = win.getBoundingClientRect(), b = el.getBoundingClientRect(); return alignRight ? { right: (r.right - b.right) + 'px', top: (b.bottom - r.top + 2) + 'px' } : { left: (b.left - r.left) + 'px', top: (b.bottom - r.top + 2) + 'px' }; }
+const mi = (l, k = '', act = '') => `<div class="mi" ${act ? `data-act="${act}"` : ''}><span class="l">${l}</span><span class="k">${k}</span></div>`;
+const chk = (on, l, act) => `<div class="mi" data-act="${act}"><span class="chk">${on ? '<i class="codicon codicon-check"></i>' : ''}</span><span class="l">${l}</span></div>`;
+const sep = '<div class="sep"></div>';
+const menuHtml = (items) => `<div class="menu">${items.join('')}</div>`;
+const sessionMenu = (c) => [mi('Open', 'Enter', 'x'), sep, ...(c.state !== 'stopped' ? [mi('Stop', '', 'x')] : []), mi('Archive', '', 'x'), sep, mi('Open Folder in VS Code', '', 'x'), mi('Copy Session ID', '', 'x'), sep, mi('Detach', 'Delete', 'x')];
+
+function toast(text) {
+  overlay(`<div class="toast"><div class="top"><i class="codicon codicon-warning" style="color:var(--orange)"></i><span>${esc(text)}</span><span style="margin-left:auto;cursor:pointer" data-act="x"><i class="codicon codicon-close"></i></span></div><div class="btns"><span class="b sec" data-act="x">Open Folder in VS Code</span><span class="b" data-act="x">OK</span></div></div>`, { right: '16px', bottom: '16px' });
+}
+const qpPos = { left: 'calc(50% - 300px + 145px)', top: '6px' };
+function quickNew() {
+  const items = folders.map(([n, p, t], i) => `<div class="it ${i === 0 ? 'f' : ''}" data-pick="${n}"><i class="codicon codicon-folder"></i><span>${n}</span><span class="d">${p}</span><span class="r">${t}</span></div>`).join('');
+  overlay(`<div class="qp"><input type="text" placeholder="Pick a folder for the new session"><div class="bar"></div><div style="color:#cccccc99;font-size:11px;padding:2px 8px">recent folders</div>${items}
+    <div class="grpl"><div class="it" data-act="x"><i class="codicon codicon-folder-opened"></i><span>Browse…</span><span class="r">any folder</span></div></div></div>`, qpPos);
+  win.querySelector('.qp input').focus();
+}
+function quickAttach() {
+  const o = overlay(`<div class="qp"><div class="hd"><input type="text" placeholder="Filter chats by title or folder"><span class="lab" id="nsel">0 selected</span><span class="ok" data-act="x">Attach</span></div>
+    <div class="bar on"></div><div id="qpl" style="color:#cccccc99;padding:6px 8px">Reading chats from ~\\.claude\\projects…</div></div>`, qpPos);
+  o.querySelector('input').focus();
+  setTimeout(() => {
+    if (!o.isConnected) return;
+    o.querySelector('.bar').classList.remove('on');
+    const rows = [['Counting sequence from 1 to 80', 'Agent-Hub', '10 min'], ['Embedded VS Code chat theming', 'Agent-Hub', '22 min'], ['Shell pwd command', 'projA', '10 hrs'], ['Checklist item 2', 'CTS.TfsAgentGate', '11 hrs'], ['continue', 'SberFaktur', '13 hrs'], ['Chrome browser automation', 'ArguMentor', '14 hrs']];
+    o.querySelector('#qpl').outerHTML = rows.map(([t, w, a]) => `<label class="it"><input type="checkbox" style="margin:0 2px 0 0"><span>${t}</span><span class="d">${w}</span><span class="r">${a}</span></label>`).join('');
+    o.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.addEventListener('change', () => { o.querySelector('#nsel').textContent = o.querySelectorAll('input:checked').length + ' selected'; }));
+  }, 1300);
+}
+
+win.addEventListener('mouseover', (e) => { const m = e.target.closest('.mb'); if (m && openMb && openMb !== m.dataset.mb) showMb(m.dataset.mb, m); });
+win.addEventListener('click', (e) => {
+  const mbEl = e.target.closest('.mb');
+  if (mbEl) { e.stopPropagation(); if (openMb === mbEl.dataset.mb) closeOverlays(); else showMb(mbEl.dataset.mb, mbEl); return; }
+  const pick = e.target.closest('[data-pick]');
+  if (pick) { closeOverlays(); const id = Date.now(); data.unshift({ id, ws: pick.dataset.pick, title: 'New session…', state: 'idle', t: 'now', isNew: true }); collapsed.delete(pick.dataset.pick); open(id); return; }
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    e.stopPropagation();
+    const act = a.dataset.act;
+    if (act === 'new') return quickNew();
+    if (act === 'attach') return quickAttach();
+    if (act === 'x' || act === 'vscode') return closeOverlays();
+    if (act === 'doneToggle') { doneOpen = !doneOpen; return render(); }
+    if (act === 'filter') {
+      const w = data.filter((c) => c.state === 'working').length, n = data.filter((c) => c.state === 'needs').length;
+      return overlay(menuHtml(['<div class="mi head">SHOW</div>', chk(filter === 'all', 'All Sessions', 'f-all'), chk(filter === 'needs', `Needs You (${n})`, 'f-needs'), chk(filter === 'working', `Working (${w})`, 'f-working')]), below(a));
+    }
+    if (act.startsWith('f-')) { filter = act.slice(2); closeOverlays(); return render(); }
+    if (act === 'more') return overlay(menuHtml([mi('Collapse All', '', 'x'), mi('Expand All', '', 'x')]), below(a));
+    if (act === 'gear') return overlay(menuHtml(['<div class="mi head">THEME</div>', chk(true, 'System', 'x'), chk(false, 'Light', 'x'), chk(false, 'Dark', 'x'), sep, mi('Reload Editor', '', 'x')]), below(a, true));
+    if (act === 'newHere') { const ws = a.closest('.grp').dataset.ws; const id = Date.now(); data.unshift({ id, ws, title: 'New session…', state: 'idle', t: 'now', isNew: true }); open(id); return; }
+    if (act === 'confirmArchive') { closeOverlays(); archive(data.find((x) => x.id === +a.dataset.id), true); return; }
+    if (act === 'stop' || act === 'done' || act === 'restore') {
+      const row = a.closest('.row'); const list = act === 'restore' ? done : data; const c = list.find((x) => x.id === +row.dataset.id);
+      if (act === 'done') return archive(c, false);
+      if (act === 'restore') { done.splice(done.indexOf(c), 1); data.push(c); return render(); }   // just moves back, does not open
+      c.pending = 'Stopping…'; render();
+      setTimeout(() => { c.pending = false; c.state = 'stopped'; if (selected === c.id) selected = null; render(); }, 700);
+      return;
+    }
+  }
+  if (!e.target.closest('.overlay')) closeOverlays();
+  const grp = e.target.closest('.grp[data-ws]');
+  if (grp) { const w = grp.dataset.ws; collapsed.has(w) ? collapsed.delete(w) : collapsed.add(w); return render(); }
+  const row = e.target.closest('.row');
+  if (row && data.some((c) => c.id === +row.dataset.id)) open(+row.dataset.id);
+  else if (row) { const c = done.find((x) => x.id === +row.dataset.id); done.splice(done.indexOf(c), 1); data.push(c); open(c.id); }
+});
+win.addEventListener('contextmenu', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const row = e.target.closest('.row');
+  if (row) {
+    const c = data.find((x) => x.id === +row.dataset.id);
+    if (!c) return overlay(menuHtml([mi('Unarchive and Open', 'Enter', 'x'), mi('Unarchive', '', 'x'), sep, mi('Open Folder in VS Code', '', 'x'), mi('Copy Session ID', '', 'x'), sep, mi('Detach', 'Delete', 'x')]), at(e));
+    return overlay(menuHtml(sessionMenu(c)), at(e));
+  }
+  const grp = e.target.closest('.grp[data-ws]');
+  if (grp) return overlay(menuHtml([mi('New Session in ' + grp.dataset.ws, '', 'x'), sep, mi('Open Folder in VS Code', '', 'x'), mi('Copy Path', '', 'x'), sep, mi('Archive Stopped Sessions', '', 'x')]), at(e));
+  if (e.target.closest('#side')) return overlay(menuHtml([mi('New Session…', 'Ctrl+N', 'x'), mi('Attach Existing Chats…', '', 'x'), sep, mi('Collapse All', '', 'x')]), at(e));
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeOverlays();
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); quickNew(); }
+});
+$('toggleEmpty').addEventListener('click', (e) => { empty = !empty; e.target.textContent = empty ? 'Show sessions again' : 'Show the empty state'; render(); });
+$('toggleBoot').addEventListener('click', (e) => { booting = !booting; e.target.textContent = booting ? 'Editor is ready' : 'Show app start (editor still booting)'; render(); });
+$('legend').innerHTML = ['working', 'needs', 'error', 'idle', 'stopped'].map((s) => rowHtml({ id: -1, ws: 'Agent-Hub', title: { working: 'Working', needs: 'Needs you: question, permission, unread finish', error: 'Error: usage limit, login, server', idle: 'Idle: open in the hub', stopped: 'Stopped: no process' }[s], state: s, t: '2 min' })).join('');
+render();
+</script>
+</body>
+</html>

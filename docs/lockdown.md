@@ -1,0 +1,150 @@
+# What the hub switches off in the embedded editor, and why
+
+The embedded VSCodium is only the surface the chat lives on. The hub switches off everything that lets you operate or
+break the editor. This page lists each switch, how it works and where it lives, so a later change can make an informed
+choice. The design is in the [theme and lockdown spec](superpowers/specs/2026-12-05-theme-and-lockdown-design.md).
+D19, D21, D24 and D30 are in [decisions.md](decisions.md).
+
+There are three layers against clicks and keys, each for what it can reach:
+
+1. **Hidden chrome** (section 1). The buttons that open VS Code's screens are not drawn. This is the main guard against
+   clicks. Some screens open without a command (the settings editor through a service call, the editor title label
+   through the quick-access picker). They stay closed only because their surfaces are hidden. Do not un-hide any of them.
+2. **The key allow list** (section 4). It closes the keyboard paths, including ones the command filter does not list. Ctrl+Alt chords with a digit or punctuation pass as AltGr, so the command filter covers the one terminal command they reach.
+3. **The command filter** (section 3). It refuses commands from every route, so it covers extension calls, toolbar
+   buttons in panels an extension shows, and notification buttons.
+
+A test (`test/docs/lockdown.test.ts`) fails when a filtered command or a hidden Claude command is missing from this page.
+Settings and keys are listed by hand: keep them in step with the code.
+
+## 1. Hidden chrome (`MACHINE_SETTINGS`)
+
+Machine settings are a file written before the editor server starts. They override the user layer. Only settings with no
+scope (window default) work here; application-scoped ones go to the user seed (section 2).
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Activity bar | `workbench.activityBar.location: hidden` | `src/main/embeddedSetup.ts` | Its icons open Explorer, Search, Extensions and the like | No view switcher. Remove the key | D21 |
+| Status bar | `workbench.statusBar.visible: false` | `embeddedSetup.ts` | It shows and opens Restricted Mode, language and notification pickers | No status line. Remove the key (and see D19: Restricted Mode is off anyway) | D19 |
+| Layout control and command center | `workbench.layoutControl.enabled: false`, `window.commandCenter: false` | `embeddedSetup.ts` | The command center is a search box that opens Quick Open | No title-bar search. Remove the keys | D30 |
+| Tabs, editor title actions, breadcrumbs | `workbench.editor.showTabs: none`, `workbench.editor.editorActionsLocation: hidden`, `breadcrumbs.enabled: false` | `embeddedSetup.ts` | A tab or a title button could close, split or move a chat | A chat can only be closed from the hub's menu. Remove the keys | D21 |
+| Empty-editor shortcut hints | `workbench.tips.enabled: false` | `embeddedSetup.ts` | Under the logo they list Show All Commands, Open File and Open Folder, which the hub switches off | The logo shows alone. Remove the key | — |
+| Secondary side bar | `workbench.secondarySideBar.defaultVisibility: hidden` | `embeddedSetup.ts` | A second place a chat could open | Remove the key | D24 |
+| Built-in AI features | `chat.disableAIFeatures: true` | `embeddedSetup.ts` | VSCodium's own chat is not wanted next to Claude | Remove the key | 2026-12-04-agent-hub-design.md |
+| Claude's location and onboarding | `claudeCode.preferredLocation: panel`, `claudeCode.hideOnboarding: true` | `embeddedSetup.ts` | Chats open as editor panels the hub controls, with no first-run screens | Remove the keys | D21 |
+| One theme pair | `window.autoDetectColorScheme: true`, `workbench.preferredDarkColorTheme` and `workbench.preferredLightColorTheme` set to Dark+ / Light+, `workbench.colorTheme: Dark+` | `embeddedSetup.ts` | The left panel copies those two themes at build time, so the whole app looks like one UI | No other theme. Change the names here and the theme files read by `scripts/build.mjs` together | D30 |
+
+## 2. User-settings seed (`USER_SETTINGS_SEED`)
+
+The hub writes these into the editor's user settings on every start (a hidden view does it, D27). They are
+application-scoped, so the machine file would ignore them. The seed is best effort: it is skipped if it times out or if
+`settings.json` is not plain JSON. Nothing in the editor can open `settings.json` any more, which shrinks that risk.
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Workspace trust | `security.workspace.trust.enabled: false` | `embeddedSetup.ts` | In Restricted Mode Claude is disabled, and the status bar that shows it is hidden. Claude keeps its own trust prompt | A folder's `.vscode` settings and tasks can run programs when the hub opens it. Remove the key | D19 |
+| Automatic tasks | `task.allowAutomaticTasks: off` | `embeddedSetup.ts` | With trust off, a repo's `runOn: folderOpen` task would run unasked | Remove the key | D19 |
+| Extension updates | `extensions.autoUpdate: off`, `extensions.autoCheckUpdates: false` | `embeddedSetup.ts` | The Claude extension is version-pinned and patched at build time; an update would drop the patches | Updates only by bumping the pin in `vendor.json` | D22 |
+| Welcome page | `workbench.startupEditor: none` | `embeddedSetup.ts` | A welcome editor beside the chat | Remove the key | D21 |
+| Menu bar | `window.menuBarVisibility: hidden` | `embeddedSetup.ts` | Menus run commands (some not on the filter) | No menus. Remove the key | D30 |
+| Extension recommendations | `extensions.ignoreRecommendations: true` | `embeddedSetup.ts` | A recommendation toast has an install button | Remove the key | D30 |
+| Command filter | `commands.filters` = `COMMAND_FILTERS` | `embeddedSetup.ts` | See section 3 | See section 3 | D30 |
+
+First run: if the very first seed fails, that one run has no filter. Later runs keep what the hub's browser storage
+already holds and rewrite it.
+
+## 3. Command filter (`COMMAND_FILTERS`)
+
+VS Code's `CommandService` refuses any command id that `commands.filters` maps to `"off"`. Every route runs through it:
+palette, keybindings, menus, toolbar and notification buttons, and commands an extension sends (Claude's UI included).
+Claude's "open settings" buttons call `workbench.action.openSettings`, so they now do nothing (an error toast may show;
+patching Claude's UI to hide them is out of scope).
+
+The list is the exported const `COMMAND_FILTERS` in `embeddedSetup.ts`. Ids are grouped by the door they close.
+The guard that every id still exists in the bundle is a vitest test (`test/main/commandFilters.test.ts`), not part of the build, and it skips when `vendor/` is absent: after a bundle bump run `npm test`.
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Command palette and every quick-access opener: `workbench.action.showCommands`, `workbench.action.quickOpen`, `workbench.action.quickOpenView`, `workbench.action.openView`, `workbench.action.quickOpenWithModes`, `workbench.action.showAllEditors`, `workbench.action.showAllEditorsByMostRecentlyUsed`, `workbench.action.showEditorsInActiveGroup`, `workbench.action.openPreviousEditorFromHistory`, `workbench.action.gotoLine`, `workbench.action.gotoOffset`, `workbench.action.gotoSymbol`, `workbench.action.showAllSymbols`, `workbench.action.quickTextSearch`, `workbench.action.quickOpenTerm`, `debug.startFromConfig`, `workbench.mcp.browseResources` | filter `off`, plus the key allow list | `embeddedSetup.ts` | Typing `>` in any picker turns it into the palette, which can disable or uninstall the hub's extensions and leave the hub on "Starting the editor..." | No palette, no Quick Open, no go-to. Remove the ids | D30 |
+| Settings, keybindings and themes: `workbench.action.openSettings`, `workbench.action.openSettings2`, `workbench.action.openSettingsJson`, `workbench.action.openGlobalSettings`, `workbench.action.openApplicationSettingsJson`, `workbench.action.openRawDefaultSettings`, `workbench.action.openGlobalKeybindings`, `workbench.action.openGlobalKeybindingsFile`, `workbench.action.openDefaultKeybindingsFile`, `workbench.action.selectTheme`, `workbench.action.selectIconTheme`, `workbench.action.selectProductIconTheme` | filter `off` | `embeddedSetup.ts` | Settings could undo the seed or the theme pin; the left panel only matches the pinned pair | Claude's settings buttons do nothing. Remove the ids | D30 |
+| Extensions view: `workbench.view.extensions`, `workbench.extensions.action.focusExtensionsView`, `workbench.extensions.action.installExtensions`, `workbench.extensions.action.showRecommendedKeymapExtensions`, `workbench.extensions.action.showLanguageExtensions`, `workbench.extensions.action.showRecommendedExtensions`, `workbench.extensions.action.showPopularExtensions`, `workbench.extensions.action.recentlyPublishedExtensions`, `workbench.extensions.action.installedExtensions`, `workbench.extensions.action.listBuiltInExtensions`, `workbench.extensions.action.extensionUpdates`, `workbench.extensions.action.showEnabledExtensions`, `workbench.extensions.action.showDisabledExtensions`, `workbench.extensions.action.showExtensionsForLanguage`, `workbench.extensions.action.showExtensionsWithIds`, `workbench.extensions.action.listWorkspaceUnsupportedExtensions`, `workbench.extensions.action.showRecommendedExtension`, `workbench.extensions.action.installVSIX`, `workbench.extensions.action.disableAll` | filter `off` | `embeddedSetup.ts` | Disabling or removing the helper or Claude extension breaks the hub in a way that survives a restart | No way to manage extensions in the app. Remove the ids | D30 |
+| Terminal and panel: `workbench.action.terminal.new`, `workbench.action.terminal.newLocal`, `workbench.action.terminal.split`, `workbench.action.terminal.newWithProfile`, `workbench.action.terminal.newInActiveWorkspace`, `workbench.action.terminal.newWithCwd`, `workbench.action.terminal.selectDefaultShell`, `workbench.action.terminal.toggleTerminal`, `workbench.action.terminal.focus`, `workbench.action.createTerminalEditor`, `workbench.action.createTerminalEditorSide`, `workbench.action.createTerminalEditorSameGroup`, `workbench.action.togglePanel`, `workbench.action.terminal.newInNewWindow` | filter `off` | `embeddedSetup.ts` | A terminal is a shell as you, outside Claude's permission prompts. `newLocal` is VS Code's default entry and is kept on the list on purpose. `newInNewWindow` is Ctrl+Shift+Alt+` in the bundle, a chord the key filter lets through as AltGr (section 4) | No terminal you can open. Claude's auto-mode setup still shows one (see "Left on purpose"). Remove the ids | D30 |
+| Other views: `workbench.view.explorer`, `revealInExplorer`, `workbench.view.search`, `workbench.view.scm`, `workbench.view.debug`, `workbench.debug.action.toggleRepl`, `workbench.action.toggleSidebarVisibility`, `workbench.action.toggleAuxiliaryBar` | filter `off` | `embeddedSetup.ts` | The hub shows chats only; `revealInExplorer` is one Claude calls | No file tree, search, source control or debug. Remove the ids | D30 |
+| Walkthroughs: `workbench.action.openWalkthrough` | filter `off` | `embeddedSetup.ts` | A walkthrough's buttons reach commands the hub hides | Remove the id | D24 |
+
+Not filtered on purpose: `workbench.action.closeSidebar` and `workbench.action.closePanel` (the helper's cleanup, section 7),
+`workbench.action.focusFirstEditorGroup`, the editor-group and diff commands Claude uses, and
+`workbench.action.reloadWindow` (Claude calls it in three places, and a reload is recoverable, D27).
+
+## 4. Key allow list (`isBlockedKey`)
+
+The editor view drops a keystroke before VSCodium sees it unless it is on the allow list. Only key-down is judged;
+key-up and character events pass. The list also covers keys typed inside the chat's frame (D21).
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Typing, Enter, Esc, Tab, arrows, Home/End, PageUp/PageDown, Backspace, Delete (also with Shift) | allowed | `src/main/viewSecurity.ts` | The chat needs them | n/a | D30 |
+| AltGr characters (Czech `@`, `{`, `€`, dead keys) | allowed: Ctrl+Alt with a single character that is not an ASCII letter (non-ASCII characters, ASCII digits and punctuation pass too), or `Dead` | `viewSecurity.ts` | A Ctrl+Alt+letter would be a VS Code chord (Ctrl+Alt+B toggles the side bar), and a layout with no AltGr mapping reports the base letter | Ctrl+Alt+arrows and Ctrl+Alt+letter chords drop. A Ctrl+Alt chord with a digit or punctuation key cannot be told from AltGr and passes; the one such chord the bundle binds to a terminal, Ctrl+Shift+Alt+`, runs `workbench.action.terminal.newInNewWindow`, which the command filter refuses | D21, D30 |
+| Alt+Enter | allowed | `viewSecurity.ts` | Newline in the chat input | Every other Alt chord drops (Alt+Y, menu mnemonics) | D30 |
+| Alt+F4, Alt+Space | allowed | `viewSecurity.ts` | Windows' own close and system menu; neither is bound in the workbench. Dropping Alt+F4 would stop it closing the hub | n/a | D30 |
+| Chat shortcuts: Ctrl+A/C/V/X/Z/Y/D/F, Ctrl+arrows, Home, End, Backspace, Delete, Enter; Ctrl+Shift+Z and Ctrl+Shift with the same movement keys | allowed | `viewSecurity.ts` | Select all, copy, paste, cut, undo, redo, dictation (Ctrl+D), find in the chat | Ctrl+Shift+X (Extensions), C (terminal), D (Run and Debug), Y (Debug Console) drop | D30 |
+| F1-F12 | dropped | `viewSecurity.ts` | F1 is the palette | Nothing the chat uses | D30 |
+| Meta (Windows key) chords | dropped | `viewSecurity.ts` | Reaches VS Code commands | Nothing | D30 |
+| The hub's own shortcuts: Ctrl+N, Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+Shift+I, Alt+F / Alt+V / Alt+H | run as hub actions (New Session, zoom, developer tools of the hub's own view, open a menu) before the allow list, in every view; the key is then consumed and never reaches the editor | `src/main/shortcuts.ts` (`hubShortcut`), `src/main/main.ts` (`hubKey`) | The hub has no application menu any more (`Menu.setApplicationMenu(null)`), so these keys cannot be menu accelerators; Ctrl+N was dropped by the allow list before | The allow list itself is unchanged. Key repeats are ignored; Ctrl+Alt is left to AltGr. Remove a shortcut from `hubShortcut` | D32 |
+| Everything else: Ctrl+P, Ctrl+Shift+P, Ctrl+K chords, Ctrl+J, Ctrl+Tab, Ctrl+PageUp/PageDown, Ctrl+R, Ctrl+W, Ctrl+F4, Ctrl+, , Ctrl+\` | dropped | `viewSecurity.ts` | Palette, Quick Open, close chords, panel toggle (shows the terminal tab), editor switching behind the hub's back, reload, close and new editor | Reload Editor has its own menu item in View (D30). Ctrl+N is a hub shortcut (row above), not dropped. To allow a key, add it to `CTRL_LETTERS` or `CTRL_CODES` | D21, D30 |
+
+The rule is a pure function with a table test (`test/main/viewSecurity.test.ts`). The old seeded Ctrl+K unbindings in
+`keybindings.json` are gone: with Ctrl+K and Ctrl+W dropped they were redundant. Entries an earlier run already wrote stay and are harmless.
+
+## 5. Navigation guards (`classifyNavigation`)
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Opening a folder or workspace from inside the window | The main frame may load only the empty-window URL (`ew=true`); same-origin URLs with `folder=`, `workspace=` or `payload=` are denied | `src/main/viewSecurity.ts` (`classifyNavigation`, `FORBIDDEN_PARAMS`) | Claude's "open folder" flow would turn the one window into a folder window with no folder per chat (D23) | Folders open only through the hub. Edit `FORBIDDEN_PARAMS` | D21 |
+| Links to other origins | opened in the system browser, not in the view | `viewSecurity.ts` | The view must stay on the editor | n/a | D21 |
+| Other URL schemes | denied | `viewSecurity.ts` | Only http(s) is ever expected | n/a | D21 |
+
+A reload is a main-frame navigation to the same empty-window URL, so the guard allows it. That is how "Reload editor" works.
+
+## 6. Claude extension patches (`scripts/patches.mjs`)
+
+Applied to the pinned extension at build time (`npm run vendor`). A patch that no longer matches fails the build; it does
+not skip silently. The hub opens chats; a chat opened from inside the editor would lack a folder (D23) or be unknown to
+the hub (D24).
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Hidden commands (palette entries `when: false`): `claude-vscode.editor.open`, `claude-vscode.editor.openLast`, `claude-vscode.primaryEditor.open`, `claude-vscode.window.open`, `claude-vscode.sidebar.open`, `claude-vscode.terminal.open`, `claude-vscode.newConversation`, `claude-vscode.reopenClosedSession`, `claude-vscode.sessionsView.newSession`, `claude-vscode.insertAtMention`, `claude-vscode.openWalkthrough` | `patchPackageJson`, list `HIDDEN_COMMANDS` | `scripts/patches.mjs` | They open or start a chat outside the hub. (The hub's own helper still calls `claude-vscode.editor.open` itself.) | Remove a name from `HIDDEN_COMMANDS` (the palette is gone anyway, so this only affects other callers) | D24 |
+| Keybindings that open or start a chat (Alt+K and the like) | removed from the manifest, list `KEYBINDINGS_REMOVED` | `patches.mjs` | Same as above | Remove a name from the list | D24 |
+| Editor-title buttons that open Claude in a new tab | removed, list `EDITOR_TITLE_REMOVED` | `patches.mjs` | Same | Remove a name from the list | D24 |
+| Sessions list, sidebar and secondary sidebar chat | views removed, list `REMOVED_VIEWS` | `patches.mjs` | The sidebar chat is built from workspace folders, so it bypasses the folder hook | Remove a view id | D24 |
+| Walkthroughs | `contributes.walkthroughs` deleted | `patches.mjs` | Their buttons reach `claude-vscode.editor.open` | n/a | D24 |
+| "New session" and "Session history" buttons in the chat | hidden by CSS, list `CHAT_SELECTORS` (the build fails if a selector no longer exists) | `patches.mjs` | They open a chat from inside the editor | Remove a selector | D24 |
+| Fork items, slash commands New session, Resume session and Open Claude in Terminal | removed from the chat's script (`WEBVIEW_DROPS`) | `patches.mjs` | Same; `/resume` reopens the hidden history list | Remove an entry | D24 |
+| `new_conversation_tab` and `open_in_editor` requests | handlers return an empty response | `patches.mjs` | Same | Remove the name from `HANDLERS` | D24 |
+| File links in a chat (`open_file` request) | `openFile` hands the resolved path to the hub (helper global `__agentHubOpenFile`), which opens desktop VS Code with `code <chat folder> -g file:line`; VS Code missing shows a warning | `patches.mjs` (`patchOpenFile`), `src/main/hub.ts` (`openFile`) | The embedded editor would open the file in a split beside the chat that the hub cannot close | Links open in VS Code, not here. Settings, memory files and plans still open in the embedded editor. Remove `patchOpenFile` | 2026-12-05-open-file-in-vscode-design.md |
+
+"Rewind code to here" and `/clear` stay.
+
+## 7. Helper cleanup on hello (`helper/src/extension.ts`)
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Restored side bar, bottom panel and Claude tabs | On the first hello of a window, the helper runs `workbench.action.closeSidebar`, `workbench.action.closePanel` and closes every Claude tab | `helper/src/extension.ts` (`onHello`) | VS Code restores the last layout; the hub shows chats only when it asks | Nothing. A failure is logged, not fatal | D21, D27 |
+
+## Left on purpose
+
+- **Claude's auto-mode terminal.** Its setup opens a terminal through the API (`createTerminal(...).show()`) to run its own
+  setup. The filter can't stop that, and blocking it would break the feature. The terminal appears, its create, split and
+  profile buttons are filtered, and closing it leaves the chat as it was.
+- **Reload through Claude's own `workbench.action.reloadWindow`.** Claude calls it in three places, and a reload is
+  recoverable: the hub re-opens the chat that was showing (D27). It is not filtered.
+- **The first-run seed gap.** The command filter and the menu-bar setting live in the best-effort seed. If the very first
+  seed fails, that one run has neither. The next run rewrites them (spec section 4a).
+
+## Recovery: "Reload editor"
+
+With the palette gone, a stuck editor is reloaded from the hub's **View** menu: **Reload Editor** (D30, spec 5a; it moved
+there from the chat's right-click menu in the Agents-window look, D32). If any chat is working it asks first, because a
+reload ends every `claude.exe`. With nothing open there is nothing to be stuck on. Once the editor is back, the hub reopens every chat
+that was running, the one on screen last (session-states spec).

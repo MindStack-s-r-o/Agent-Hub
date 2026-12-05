@@ -1,0 +1,53 @@
+import { execFileSync } from 'node:child_process';
+
+type RegValue = { type: 'REG_SZ' | 'REG_EXPAND_SZ'; value: string };
+
+// Only REG_SZ / REG_EXPAND_SZ are env-relevant; other types are skipped.
+export function parseRegQuery(output: string): Record<string, RegValue> {
+  const out: Record<string, RegValue> = {};
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^ {4}(.+?) {4}(REG_SZ|REG_EXPAND_SZ)(?: {4}(.*))?$/.exec(line);
+    if (m) out[m[1]] = { type: m[2] as RegValue['type'], value: m[3] ?? '' };
+  }
+  return out;
+}
+
+const KEEP = [
+  'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'SystemRoot',
+  'SystemDrive', 'ComputerName', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
+  'CommonProgramFiles', 'PUBLIC', 'TEMP', 'TMP', 'windir', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS',
+  'PATHEXT', 'ComSpec',
+];
+
+const HKLM = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
+const HKCU = 'HKCU\\Environment';
+
+const readKey = (key: string) => parseRegQuery(execFileSync('reg', ['query', key], { encoding: 'utf8', windowsHide: true }));
+
+// Environment for child processes: what a fresh login would see (registry), not what this
+// (Claude-launched, Electron-flavoured) process inherited.
+export function buildCleanEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  // Windows env names are case-insensitive.
+  const find = (name: string) => Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+  const get = (name: string) => { const k = find(name); return k === undefined ? undefined : env[k]; };
+  const set = (name: string, value: string) => { env[find(name) ?? name] = value; };
+  const expand = (s: string) => s.replace(/%([^%]+)%/g, (all, n: string) => get(n) ?? all);
+
+  for (const k of KEEP) if (process.env[k] !== undefined) set(k, process.env[k]!);
+  for (const key of [HKLM, HKCU]) {
+    for (const [name, { type, value }] of Object.entries(readKey(key))) {
+      const v = type === 'REG_EXPAND_SZ' ? expand(value) : value;
+      set(name, name.toLowerCase() === 'path' && get(name) ? get(name) + ';' + v : v);
+    }
+  }
+  return env;
+}
+
+// What the vendored server and its extension host must not inherit: the markers of a parent editor, Claude session or
+// Electron app. The user's own NODE_* (NODE_EXTRA_CA_CERTS, NODE_OPTIONS) and CLAUDE_CODE_* configuration (git-bash path,
+// Bedrock/Vertex switches) stay. Case-insensitive like Windows.
+const SERVER_DROP = /^(VSCODE_|ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$)/i;
+export function dropServerVars(env: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !SERVER_DROP.test(k)));
+}

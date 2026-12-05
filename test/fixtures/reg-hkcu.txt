@@ -1,0 +1,9 @@
+
+HKEY_CURRENT_USER\Environment
+    Path    REG_EXPAND_SZ    %USERPROFILE%\bin
+    TEMP    REG_EXPAND_SZ    %USERPROFILE%\AppData\Local\Temp
+    TMP    REG_EXPAND_SZ    %USERPROFILE%\AppData\Local\Temp
+    Tools Dir    REG_SZ    C:\Program Files\Some Tool
+    Empty    REG_SZ
+    Counter    REG_DWORD    0x1
+
