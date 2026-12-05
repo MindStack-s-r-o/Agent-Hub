@@ -178,8 +178,11 @@ describe('chat selectors', () => {
   });
 });
 
-it('PATCH_FILES lists the patch code itself', () => {
-  expect(PATCH_FILES.filter((f) => f.replaceAll('\\', '/').endsWith('scripts/patches.mjs'))).toHaveLength(1);
+it('PATCH_FILES lists the patch code and the build glue, and the files exist', () => {
+  for (const name of ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs']) {
+    expect(PATCH_FILES.filter((f) => f.replaceAll('\\', '/').endsWith('scripts/' + name))).toHaveLength(1);
+  }
+  for (const f of PATCH_FILES) expect(existsSync(f)).toBe(true);
 });
 
 const VSIX = 'vendor/downloads/Anthropic.claude-code-2.1.337@win32-x64.vsix';
@@ -189,7 +192,7 @@ describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
     try {
       execFileSync('C:\\Windows\\System32\\tar.exe', ['-xf', path.resolve(VSIX), '-C', dir, 'extension/extension.js', 'extension/package.json', 'extension/webview/index.js']);
       const read = (f: string) => readFileSync(path.join(dir, 'extension', f), 'utf8');
-      expect(patchExtensionJs(read('extension.js')).ok).toBe(true);
+      expect(() => new vm.Script(patched(read('extension.js')), { filename: 'extension.js' })).not.toThrow(); // the splice leaves valid JavaScript
       expect(patchWebviewJs(read('webview/index.js')).ok).toBe(true);
       expect(() => patchPackageJson(JSON.parse(read('package.json')))).not.toThrow();
       expect(checkSelectors(read('webview/index.js'), CHAT_SELECTORS)).toEqual([]);

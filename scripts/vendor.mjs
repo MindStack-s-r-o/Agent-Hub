@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from './patches.mjs';
@@ -26,7 +27,8 @@ const patchCodeHash = createHash('sha256').update((await Promise.all(PATCH_FILES
 const patchedHash = async () => (existsSync(path.join(claudeDir, 'extension.js')) ? sha256File(path.join(claudeDir, 'extension.js')) : '');
 const stamp = async () => computeStamp({ pins, helperVsixHash, patchCodeHash, patchedExtensionHash: await patchedHash() });
 
-if (!isStale(vendor, await stamp())) {
+// The stamp can match while a part is gone (antivirus quarantine of node.exe, a hand-deleted folder): rebuild then too.
+if (!isStale(vendor, await stamp()) && existsSync(path.join(vendor, 'server', 'node.exe')) && existsSync(helperDir)) {
   console.log(`vendor/ is up to date (stamp ${await stamp()})`);
   process.exit(0);
 }
@@ -75,6 +77,7 @@ const extJs = path.join(claude, 'extension', 'extension.js');
 const src = await fs.readFile(extJs, 'utf8');
 const patched = patchExtensionJs(src);
 if (!patched.ok) throw new Error(`Patch did not fit: ${patched.missing.join(', ')}`);
+new vm.Script(patched.out, { filename: 'extension.js' }); // a bad splice would only show as an extension that fails to activate
 await fs.writeFile(`${extJs}.orig`, src);
 await fs.writeFile(extJs, patched.out);
 

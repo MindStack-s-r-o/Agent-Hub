@@ -19,8 +19,8 @@ const HANDLERS = ['new_conversation_tab', 'open_in_editor'];
 const PROGRAMMATIC = /get includeProgrammaticSessions\(\)\{return Boolean\(\w+\("claudeProcessWrapper"\)\)\}/g;
 const PROGRAMMATIC_DONE = 'get includeProgrammaticSessions(){return!0}';
 
-/** Files whose content is hashed into the vendor stamp: a change here re-runs the build. */
-export const PATCH_FILES = [fileURLToPath(import.meta.url)];
+/** Files whose content is hashed into the vendor stamp (the patches and the build glue): a change here re-runs the build. */
+export const PATCH_FILES = ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)));
 
 /** Chat UI buttons that open a chat from inside the editor; hidden by CSS. */
 export const CHAT_SELECTORS = ['button[aria-label="New session"]', 'button[aria-label="Session history"]'];
