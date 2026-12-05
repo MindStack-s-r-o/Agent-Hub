@@ -26,7 +26,9 @@ export function createTopBar(hub: HubApi) {
     b.setAttribute('aria-label', label);
     // The mnemonic letter is underlined while Alt is held.
     b.append(el('u', undefined, label[0]), label.slice(1));
-    b.addEventListener('click', () => open(name));
+    // Opens on press, as a native menu bar does; click still serves Enter / Space (detail 0 = not a pointer click).
+    b.addEventListener('pointerdown', (e) => { if (e.button === 0) open(name); });
+    b.addEventListener('click', (e) => { if (e.detail === 0) open(name); });
     buttons.set(name, b);
     menubar.append(b);
   }
