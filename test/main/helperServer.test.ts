@@ -347,14 +347,24 @@ describe('HelperServer', () => {
     const ws = await connect();
     await onceHello();
     const next = () => new Promise<unknown[]>((res) => server.once('openFile', (...a) => res(a)));
+    const S = '11111111-1111-4111-8111-111111111111';
     let got = next();
-    ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', line: 3 }));
-    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', 3]);
+    ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', line: 3, raw: 'a.ts', sessionId: S }));
+    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', 3, { raw: 'a.ts', sessionId: S }]);
     got = next();
     ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts' }));
-    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', undefined]);
+    expect(await got).toEqual(['C:\\r', 'C:\\r\\a.ts', undefined, { raw: undefined, sessionId: undefined }]);
     ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', line: 0 }));
     await closed(ws);
+  });
+
+  it('closes on an openFile with a bad raw path or session id', async () => {
+    for (const bad of [{ raw: '' }, { raw: 'x'.repeat(5000) }, { raw: 3 }, { sessionId: 'not-a-uuid' }]) {
+      const ws = await connect();
+      await onceHello();
+      ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', ...bad }));
+      await closed(ws);
+    }
   });
 
   it('start() twice throws', async () => {

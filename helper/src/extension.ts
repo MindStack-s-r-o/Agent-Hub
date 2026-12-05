@@ -60,7 +60,8 @@ export function activate(context: vscode.ExtensionContext): void {
   });
   (globalThis as { __agentHubCwd?: unknown }).__agentHubCwd = hook.cwdFor;
   // The patched open_file request hands file links here (path, line, the chat's folder); the hub opens desktop VS Code.
-  (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = (file: unknown, line: unknown, folder: unknown) => client.openFile(folder, file, line);
+  (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = (file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown) =>
+    client.openFile(folder, file, line, raw, sessionId);
 
   let setupDone = false;
   const client: ReturnType<typeof createHelperClient> = createHelperClient({

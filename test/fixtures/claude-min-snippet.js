@@ -6,4 +6,5 @@ else if(e.request.type==="new_conversation_tab"){if(e.request.sessionId!==void 0
 get includeProgrammaticSessions(){return!0}
 get includeProgrammaticSessions(){return Boolean(at("claudeProcessWrapper"))}
 case"open_file":{let{filePath:n,location:r}=e.request,s=n;if(s===null)this.warnCouldNotOpen(n);else this.openFile(s,r);return{type:"open_file_response"}}
+class Is{cwd;channels=new Map;heldSend=void 0}
 async openFile(e,t,n){let o=e;o=un.resolve(o);let s=J.Uri.file(o),i=!0;try{if(Ps.statSync(o).isDirectory()){return}}catch(p){i=!1}let l;try{l=this.panelTab?.viewColumn}catch{}J.window.showTextDocument(s,{})}

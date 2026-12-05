@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing } from '../shared/types.js';
 import { isUuid } from '../shared/protocol.js';
 import path from 'node:path';
+import { statSync } from 'node:fs';
+import { readWorktree } from './jsonl.js';
+import { checkWorktree, worktreeContaining, type Worktree } from './worktree.js';
 import { folderKey } from '../shared/paths.js';
 import { fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
@@ -338,26 +341,69 @@ export class Hub extends EventEmitter {
   async openInVsCode(sessionId: string): Promise<void> {
     const s = this.session(sessionId);
     if (!this.d.openFolder) throw new Error('VS Code was not found');
-    await this.d.openFolder(s.cwd);
+    await this.d.openFolder((await this.worktreeOf(s))?.wt ?? s.cwd);
   }
 
-  /** A file link clicked in a chat (via the helper): never throws, reports through ui.notify. */
-  async openFile(folder: string, file: string, line?: number, isFile?: (p: string) => boolean): Promise<void> {
-    const name = path.win32.basename(file);
+  /**
+   * The worktree of the chat a link came from: the panel's session id when the patch sent one, else the chat on screen.
+   * The worktree must belong to the repository of the link's folder: that, not the chat's stored folder, ties the two
+   * together (a chat that ran /clear in a worktree is captured again with the worktree as its folder). An id the hub does
+   * not hold gets no worktree, not the chat on screen's.
+   * shortcut: a chat the hub has not captured yet (pending) gets none, upgrade if new chats enter worktrees before that.
+   */
+  private async linkWorktree(held: string, sessionId: string | undefined): Promise<Worktree | null> {
+    const id = sessionId ?? this.showing.sessionId;
+    const s = this.d.state.state.sessions.find((x) => x.sessionId === id);
+    return s ? this.worktreeOf(s, held) : null;
+  }
+
+  /** The worktree a chat is in now, when it is still a worktree of the repository holding `folder` (default: the chat's). */
+  private async worktreeOf(s: HubSession, folder = s.cwd): Promise<Worktree | null> {
+    const m = await this.d.index.meta(s.sessionId, s.cwd);
+    const wt = m && await readWorktree(m.file);
+    return wt ? checkWorktree(wt, folder) : null;
+  }
+
+  /**
+   * A file link clicked in a chat (via the helper): never throws, reports through ui.notify. file: the path the extension
+   * resolved; link.raw: the link as sent, link.sessionId: the panel's chat (both absent from an older patch).
+   * A drive-absolute link opens as written. A relative one, from a chat in a worktree, resolves in that worktree only:
+   * the extension resolved it against the chat's main folder, but Claude wrote it from where it works. Anything else keeps
+   * the extension's resolution. The window is the worktree the file lies in, else the chat's folder.
+   */
+  async openFile(folder: string, file: string, line?: number, isFile?: (p: string) => boolean, link: { raw?: string; sessionId?: string } = {}): Promise<void> {
+    const name = path.win32.basename(link.raw ?? file);
     const key = folderKey(folder);
     // The hub's own spelling of the folder: a message may only point at a folder one of its chats (pending included) is in.
     const held = this.d.state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? this.pending.find((p) => folderKey(p.folder) === key)?.folder;
-    let target: string;
+    let target: string, vsFolder: string;
     try {
       if (held === undefined) throw new Error('no chat in this folder');
-      target = fileLinkTarget(file, isFile);
+      const raw = link.raw === undefined ? undefined : path.win32.normalize(link.raw); // the chat page sends C:/a/b
+      if (raw !== undefined && /^[A-Za-z]:\\/.test(raw)) target = fileLinkTarget(raw, isFile);
+      else if (raw === undefined || /^[\\]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
+      else {
+        const w = await this.linkWorktree(held, link.sessionId);
+        if (!w) target = fileLinkTarget(file, isFile);
+        else {
+          // From the worktree's top, or, for a chat in a repository subfolder, from the same subfolder of the worktree.
+          const sub = path.win32.relative(w.top, held);
+          const tries = [path.win32.resolve(w.wt, raw), path.win32.resolve(w.wt, sub, raw)];
+          const ok = tries.map((t) => { try { return fileLinkTarget(t, isFile); } catch { return null; } }).find((t) => t !== null);
+          // A folder link opens nothing, as the extension does for folders under the chat's main folder.
+          if (!ok && tries.some((t) => statSync(t, { throwIfNoEntry: false })?.isDirectory())) return void console.log(`folder link ignored: ${raw}`);
+          if (!ok) throw new Error(`not in the worktree ${w.wt}`);
+          target = ok;
+        }
+      }
+      vsFolder = worktreeContaining(target, held)?.wt ?? held;
     } catch (e) {
       console.warn(`open file refused (${folder}, ${file}):`, e instanceof Error ? e.message : e);
       this.d.ui.notify('error', `Couldn't open ${name}.`);
       return;
     }
     if (!this.d.openFile) { this.d.ui.notify('warning', 'Opening files needs VS Code. Install it, then restart MindStack Agent Hub.'); return; }
-    try { await this.d.openFile(held, target, line); } catch (e) { this.d.ui.notify('error', e instanceof Error ? e.message : String(e)); }
+    try { await this.d.openFile(vsFolder, target, line); } catch (e) { this.d.ui.notify('error', e instanceof Error ? e.message : String(e)); }
   }
 
   /** Single-flight: events arriving during a run trigger one more run afterwards. */

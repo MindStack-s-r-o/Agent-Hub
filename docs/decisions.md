@@ -99,7 +99,7 @@ without the hub asking is reported (`strayPanel`).
 The menu item runs `code <folder>` (no shell, clean environment) and does nothing else: no extension of
 ours in your VS Code, nothing closed in the hub, no chat opened there. VS Code is looked up per user, system
 wide and as `code.cmd` on PATH; when absent the item is hidden and the hub starts normally. Handover rules:
-D17. File links in a chat also use VS Code: D31.
+D17. File links in a chat also use VS Code: D31. A chat in a git worktree opens that worktree instead: D34.
 
 ### D26. Editor server process — build
 Loopback and token as D13. The server and, through it, the extension host get the hub's registry-built
@@ -278,7 +278,34 @@ hidden, D30). The patched `open_file` request hands the resolved path to the hub
 `code <chat folder> -g <file>:<line>`: VS Code reuses the window showing that folder or opens one. The hub accepts only a
 folder one of its chats (pending included) is in, and only an existing file on a drive path, with no other `:` and not a
 `.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
-diffs still open in the embedded editor.
+diffs still open in the embedded editor. Since D34 the request also carries the link as the chat page sent it
+and the panel's session, and links of a chat in a worktree open there.
+
+### D34. A chat in a git worktree: Open in VS Code and file links follow it — owner
+A chat can enter or leave a worktree whenever it wants (Claude Code's EnterWorktree / ExitWorktree), but "Open in VS
+Code" and file links kept using the folder the chat was started in, and the extension resolved a relative link against
+that folder, so a link to `src/a.ts` opened the main checkout's copy. The hub now reads the chat's current worktree, at
+the moment of the click, from the newest `worktree-state` record in its transcript (tail only, up to 8 MB back).
+- Open in VS Code opens that worktree, else the chat's folder.
+- File links: the patched `open_file` passes the link as the chat page sent it (`openFile`'s untouched first parameter)
+  and the panel's session id (only when the panel holds exactly one chat). A drive-absolute link opens exactly as
+  written. A relative link from a chat in a worktree resolves in that worktree (its top, or for a chat started in a
+  repository subfolder the same subfolder of it) and is refused when the file is not there: Claude writes links from
+  where it works, so the main checkout's copy would be the wrong file. Rooted links without a drive (cloud paths) and
+  links from a chat not in a worktree keep the extension's resolution. The window is the worktree the file lies in,
+  else the chat's folder. The chat is the one the session id names, else the chat on screen.
+- Which worktrees: any worktree git registered for the repository of the chat's folder, wherever it lies (worktrees
+  outside the repository are common): `wt\.git` names `.git\worktrees\<name>`, whose `gitdir` names `wt\.git` back.
+  That rules out removed worktrees, leftover folders, submodules and other repositories' worktrees. The path must be a
+  drive path, checked before any disk access, so a UNC path in the transcript never reaches the network. This is not a
+  security boundary (the agent can register a worktree anywhere), and needs none: the agent can start `code` on any
+  folder itself. Not followed: worktrees git did not make (hook-based) and worktrees of nested repositories; those
+  chats open their folder.
+- Known limits: a relative link from a message written before the chat entered or after it left the worktree resolves
+  against the current place; `/cd` moves a chat without a worktree record and is not followed; a chat the hub has not
+  captured yet (pending) gets no worktree; a link written with the workspace root's name as its first segment is not
+  stripped in a worktree.
+Checked by four independent reviews (links, lifecycle, security, completeness) and a skeptic on 2026-12-05.
 
 ## Distribution and updates
 
