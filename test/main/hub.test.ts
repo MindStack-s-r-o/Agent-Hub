@@ -4,11 +4,11 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Hub, type HubDeps } from '../../src/main/hub.js';
+import { Hub, listItem, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
-import type { RunningSession, SessionMeta } from '../../src/shared/types.js';
+import type { MessageLevel, RunningSession, SessionMeta } from '../../src/shared/types.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
@@ -27,11 +27,12 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; notice: string; shown: number; revealed: number; reloaded: number };
+let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; reloaded: number };
 let connected: boolean;
 let hub: Hub;
 let nowMs: number;
 let focusedFlag: boolean;
+let fileOpens: [string, string, number | undefined][];
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
@@ -39,7 +40,8 @@ beforeEach(async () => {
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
   nowMs = 1000; registry = []; connected = true; focusedFlag = true;
-  const opened: string[] = [], notes: string[] = [];
+  const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [];
+  fileOpens = [];
   d = {
     state,
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
@@ -49,15 +51,16 @@ beforeEach(async () => {
     },
     views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, reload: () => { d.reloaded++; } },
     openFolder: async (f) => { opened.push(f); },
+    openFile: async (f, file, line) => { fileOpens.push([f, file, line]); },
     hubPids: async () => new Set([10]),
-    ui: { notify: (m) => { notes.push(m); d.notice = m; }, clear: (m) => { if (d.notice === m) d.notice = ''; }, confirm: async () => 0 },
+    ui: { notify: (level, text) => { notes.push(text); levels.push(level); }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50, focused: () => focusedFlag,
-    opened, notes, notice: '', shown: 0, revealed: 0, reloaded: 0,
+    opened, notes, levels, shown: 0, revealed: 0, reloaded: 0,
   };
   hub = new Hub(d);
 });
 
-const BOTH = 'This chat is open in both MindStack Agent Hub and VS Code. Close it in one of them to avoid conflicting edits.';
+const BOTH = 'This chat is open both here and elsewhere. Close it in one of them to avoid conflicting edits.';
 
 describe('chat open in both the hub and VS Code', () => {
   const hubRun = (id = S) => run(10, id, CWD);
@@ -109,6 +112,50 @@ describe('openInVsCode', () => {
     d.openFolder = null;
     await expect(hub.openInVsCode(S)).rejects.toThrow('VS Code was not found');
   });
+});
+
+describe('openFile', () => {
+  const isFile = () => true;
+  const NO_CODE = 'Opening files needs VS Code. Install it, then restart MindStack Agent Hub.';
+
+  it("opens the file in the chat's folder, spelled as the hub holds it", async () => {
+    await hub.openFile(CWD.toLowerCase(), CWD + '\\a.ts', 4, isFile);
+    expect(fileOpens).toEqual([[CWD, CWD + '\\a.ts', 4]]);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('opens links of a chat that is still pending', async () => {
+    d.helpers.waitFor = () => new Promise(() => {}); // the new chat never gets past pending
+    void hub.newSession('C:\\New');
+    await vi.waitFor(async () => expect((await hub.list()).some((i) => i.pendingId)).toBe(true));
+    await hub.openFile('C:\\New', 'C:\\New\\a.ts', undefined, isFile);
+    expect(fileOpens).toEqual([['C:\\New', 'C:\\New\\a.ts', undefined]]);
+  });
+
+  it('refuses a folder the hub holds no chat for', async () => {
+    await hub.openFile('C:\\Other', 'C:\\Other\\a.ts', 1, isFile);
+    expect(fileOpens).toEqual([]);
+    expect(d.notes).toEqual(["Couldn't open a.ts."]);
+  });
+
+  it('refuses a missing file and a workspace file', async () => {
+    await hub.openFile(CWD, CWD + '\\a.ts', 1, () => false);
+    await hub.openFile(CWD, CWD + '\\x.code-workspace', 1, isFile);
+    expect(fileOpens).toEqual([]);
+    expect(d.notes).toEqual(["Couldn't open a.ts.", "Couldn't open x.code-workspace."]);
+  });
+
+  it('says VS Code is needed when it was not found', async () => {
+    d.openFile = null;
+    await hub.openFile(CWD, CWD + '\\a.ts', 1, isFile);
+    expect(d.notes).toEqual([NO_CODE]);
+  });
+
+  it('shows the CLI error when VS Code fails', async () => {
+    d.openFile = async () => { throw new Error('VS Code CLI -g exited with 1: boom'); };
+    await hub.openFile(CWD, CWD + '\\a.ts', 1, isFile);
+    expect(d.notes).toEqual(['VS Code CLI -g exited with 1: boom']);
+  });
 
   it('rejects ids that are not UUIDs or not in the hub', async () => {
     await expect(hub.openInVsCode('x')).rejects.toThrow();
@@ -132,17 +179,19 @@ describe('selectSession', () => {
     expect(d.revealed).toBe(2);
   });
 
-  it('refuses to open a chat running in VS Code', async () => {
+  it('refuses to open a chat running in VS Code, as a warning', async () => {
     registry = [run(99, S, CWD)];
-    await hub.selectSession(S);
+    expect(await hub.selectSession(S)).toBe('refused');
     expect(embedded!.calls).toEqual([]);
-    expect(d.notes).toEqual(['This chat is open in VS Code. Close it there, then select it again.']);
+    expect(d.notes).toEqual(['This chat is open elsewhere. Close it there, then select it again.']);
+    expect(d.levels).toEqual(['warning']);
   });
 
-  it('warns for a terminal chat and still opens it', async () => {
+  it('warns for a chat running outside an editor and still opens it', async () => {
     registry = [run(99, S, CWD, 'idle', 'cli')];
-    await hub.selectSession(S);
-    expect(d.notes).toEqual(['This chat is running in a terminal; opening it here too may conflict.']);
+    expect(await hub.selectSession(S)).toBe('opened');
+    expect(d.notes).toEqual(['This chat is also running elsewhere; opening it here too may conflict.']);
+    expect(d.levels).toEqual(['warning']);
     expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
@@ -254,9 +303,10 @@ describe('the one embedded view', () => {
     expect(state.state.sessions[0]!.archived).toBe(true);
   });
 
-  it('shows the notice on strayPanel', () => {
+  it('shows the notice on strayPanel, as info', () => {
     hub.strayPanel();
     expect(d.notes).toEqual(["Start new chats from the hub's New session; this one has no project folder."]);
+    expect(d.levels).toEqual(['info']);
   });
 });
 
@@ -474,6 +524,7 @@ describe('quit and restore', () => {
     await hub.restore();
     expect(sess(S).open).toBe(false);
     expect(d.notes).toContain('boom');
+    expect(d.levels.at(-1)).toBe('error');
   });
 
   it('freeze also stops a capture already in flight from saving', async () => {
@@ -756,24 +807,101 @@ it('never writes under the Claude dir', async () => {
 });
 
 describe('waiting for the editor', () => {
-  const STARTING = 'Starting the editor...';
-
-  it('says so while the editor helper has not connected yet, then clears it', async () => {
+  it('a click before the editor is up says nothing (progress is the row and the panel now)', async () => {
     connected = false;
     await hub.selectSession(S);
-    expect(d.notes).toEqual([STARTING]);
-    expect(d.notice).toBe('');
+    expect(d.notes).toEqual([]);
   });
 
   it('says nothing when the editor is already connected', async () => {
     await hub.selectSession(S);
     expect(d.notes).toEqual([]);
   });
+});
 
-  it('leaves a newer notice in place', async () => {
-    connected = false;
-    d.helpers.waitFor = async () => { d.ui.notify('something else'); return embedded as unknown as HelperConn; };
+describe('what is on screen and what is opening', () => {
+  it('opening follows the last click and ends when it settles', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    embedded!.call.mockImplementationOnce(async () => { await gate; });
+    const a = hub.selectSession(S); const b = hub.selectSession(S2);
+    expect(hub.view().opening).toBe(S2);
+    release(); await a; await b;
+    expect(hub.view()).toEqual({ showing: { sessionId: S2 }, opening: null });
+  });
+
+  it('opening ends when the open fails', async () => {
+    embedded = undefined;
+    const p = hub.selectSession(S);
+    expect(hub.view().opening).toBe(S);
+    await expect(p).rejects.toThrow(/did not connect/);
+    expect(hub.view().opening).toBeNull();
+  });
+});
+
+describe('archive', () => {
+  it('of a stopped chat archives at once, opens nothing', async () => {
+    expect(await hub.archive(S)).toBe('archived');
+    expect(state.state.sessions[0]!.archived).toBe(true);
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('of a working chat asks with the archive text, then stops and archives', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    const asked: string[] = []; d.ui.confirm = async (m) => { asked.push(m); return 0; };
+    expect(await hub.archive(S)).toBe('archived');
+    expect(asked).toEqual(['This chat is still working. Archiving stops it.']);
+    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(state.state.sessions[0]!.archived).toBe(true);
+  });
+
+  it('cancelled leaves the chat as it was', async () => {
+    registry = [run(10, S, CWD, 'busy')]; await hub.refresh();
+    d.ui.confirm = async () => 1;
+    expect(await hub.archive(S)).toBe('cancelled');
+    expect(state.state.sessions[0]!.archived).toBe(false);
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('of the chat on screen leaves nothing on screen', async () => {
+    registry = [run(10, S, CWD)]; await hub.refresh();
     await hub.selectSession(S);
-    expect(d.notice).toBe('something else');
+    expect(hub.view().showing).toEqual({ sessionId: S });
+    await hub.archive(S);
+    expect(hub.view().showing).toEqual({});
+  });
+
+  it('archiveStopped archives only the stopped ones of that folder', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    registry = [run(10, S2, CWD)]; await hub.refresh();
+    expect(await hub.archiveStopped(CWD)).toBe(1);
+    expect(state.state.sessions.map((s) => s.archived)).toEqual([true, false]);
+  });
+
+  it('archiveStopped leaves other folders and archived chats alone and matches the folder case-insensitively', async () => {
+    state.addSession({ sessionId: S2, cwd: 'D:\\Other', origin: 'attached' });
+    expect(await hub.archiveStopped(CWD.toLowerCase())).toBe(1);
+    expect(state.state.sessions.map((s) => s.archived)).toEqual([true, false]);
+    expect(await hub.archiveStopped(CWD)).toBe(0);
+  });
+});
+
+describe('close with its own question', () => {
+  it('asks the given text and buttons', async () => {
+    registry = [run(10, S, CWD, 'busy')];
+    const confirm = vi.fn(async () => 1);
+    d.ui.confirm = confirm;
+    expect(await hub.close(S, { text: 'Custom?', buttons: ['Yes', 'No'] })).toBe('cancelled');
+    expect(confirm).toHaveBeenCalledWith('Custom?', ['Yes', 'No']);
+  });
+});
+
+describe('listItem', () => {
+  it('builds the row from the session, its meta and state', () => {
+    const s = state.state.sessions[0]!;
+    expect(listItem(s, { title: 'T', lastActivity: 5 } as SessionMeta, 'idle')).toEqual({
+      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, archived: false, state: 'idle',
+    });
+    expect(listItem(s, null, 'stopped')).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
   });
 });

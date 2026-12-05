@@ -226,7 +226,7 @@ async function start(): Promise<void> {
     state, index, helpers: helperServer, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
     openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
-    ui: { notify: (msg) => status(msg), clear: (msg) => { if (notice === msg) status(''); }, confirm },
+    ui: { notify: (_level, text) => status(text), confirm },
     now: Date.now, embeddedHelperTimeoutMs: 45_000, focused: () => !!window && !window.isDestroyed() && window.isFocused(),
   });
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
