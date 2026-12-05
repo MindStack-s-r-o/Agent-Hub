@@ -74,8 +74,9 @@ delete product.extensionsGallery;
 await fs.writeFile(productFile, JSON.stringify(product, null, 2));
 
 // The empty editor's engraved logo: the MindStack mark in VS Code's letterpress tints. Opacity on the group, so overlaps stay even.
+// Dark is fainter than VSCodium's .3: its glyph is thin strokes, our mark is solid shapes and read too bright.
 const mark = readFileSync('assets/mark.svg', 'utf8');
-for (const [name, color, opacity] of [['dark', '#B2B2B2', 0.3], ['light', '#B2B2B2', 0.1], ['hcDark', '#3C3C3C', 1], ['hcLight', '#B2B2B2', 1]]) {
+for (const [name, color, opacity] of [['dark', '#B2B2B2', 0.06], ['light', '#B2B2B2', 0.1], ['hcDark', '#3C3C3C', 1], ['hcLight', '#B2B2B2', 1]]) {
   await fs.writeFile(path.join(server, 'out', 'media', `letterpress-${name}.svg`), mark.replaceAll('currentColor', color).replace('<g>', `<g opacity="${opacity}">`));
 }
 
