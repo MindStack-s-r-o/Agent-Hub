@@ -50,4 +50,5 @@ copyFileSync(CODICON, 'dist/renderer/codicon.css');
 writeFileSync('dist/theme.json', JSON.stringify(windowColors(dark, light)));
 for (const f of ['left.css', 'overlay.html', 'overlay.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);
 // The engraved mark behind the editor panel is inlined (the CSP allows no images).
-writeFileSync('dist/renderer/left.html', readFileSync('src/renderer/left.html', 'utf8').replace('<!-- mark -->', readFileSync('assets/mark.svg', 'utf8').replace('<svg', '<svg aria-hidden="true"')));
+writeFileSync('dist/renderer/left.html', readFileSync('src/renderer/left.html', 'utf8').replace('<!-- mark -->', readFileSync('assets/mark.svg', 'utf8').replace('<svg', '<svg aria-hidden="true"'))
+  .replace('<!-- logo -->', readFileSync('assets/logo.svg', 'utf8').replace('<svg', '<svg class="appicon" aria-hidden="true"')));

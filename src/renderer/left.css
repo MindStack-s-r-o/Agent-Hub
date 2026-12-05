@@ -15,7 +15,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 140px)));
   background: var(--vscode-titleBar-activeBackground); color: var(--vscode-titleBar-activeForeground); font-size: 12px; -webkit-app-region: drag; }
 #topbar button, #topbar nav { -webkit-app-region: no-drag; }
-.appicon { font-size: 16px; margin: 0 8px 0 0; color: var(--blue); }
+.appicon { flex: none; width: 20px; height: 20px; margin: 0 6px 0 -2px; }
 #menubar { display: flex; gap: 0; }
 .mb { height: 26px; padding: 0 8px; border-radius: 5px; display: flex; align-items: center; }
 .mb:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
