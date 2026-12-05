@@ -115,6 +115,9 @@ README: an "Install" section (download from Releases, SmartScreen "More info →
   (`src/main/serveWeb.ts:37`). Shutdown kills the tree, but a failed kill is only logged (`src/main/main.ts:557`). A
   surviving process would make the silent install fail to replace files. Verified by hand once (below), not guarded in
   code.
+- A release that fails to start: the updater starts right after the window is created, before anything that can
+  fail, so a check runs and an update downloaded in an earlier run installs on quit. But the error box blocks and the
+  app quits after it, so a fast failure can cut a first download short; such users may need to reinstall by hand.
 - The silent install runs after the window is gone, with no sign of progress. Starting the app during it can start a
   half-replaced install. Verified by hand once, not guarded in code.
 

@@ -462,6 +462,8 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(null); // the hub draws its own menu bar; the default menu's shortcuts (reload, close window) must not act on its views
   registerIpc();
   createWindow();
+  // Before anything that can fail: a release that does not start here must still fetch the fix (it installs on quit).
+  if (app.isPackaged) startUpdates();
 
   const vendorDir = path.join(appDir, 'vendor');
   const serverDir = path.join(vendorDir, 'server');
@@ -539,7 +541,6 @@ async function start(): Promise<void> {
   await refresh();
   setProgress(null);
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
-  if (app.isPackaged) startUpdates();
 }
 
 function init(): void {
