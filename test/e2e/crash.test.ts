@@ -66,12 +66,15 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     execFileSync('taskkill', ['/F', '/PID', String(mainPid)], { stdio: 'ignore' });
     app = undefined;
 
-    const survivors = await until('the tree to settle', 30_000, async () => {
-      await sleep(3000);
+    // Wait for the tree to die rather than a fixed time: a loaded machine can take a few seconds to tear it down.
+    const t0 = Date.now();
+    let left = watched;
+    while (left.length && Date.now() - t0 < 30_000) {
+      await sleep(1000);
       const alive = await listProcesses();
-      return { s: watched.filter((t) => alive.some((p) => p.pid === t.pid && p.name === t.name)) };
-    });
-    console.log('[crash] survivors:', survivors.s.map((p) => `${p.name}:${p.pid}`).join(' ') || 'none');
-    expect(survivors.s).toEqual([]);
+      left = watched.filter((t) => alive.some((p) => p.pid === t.pid && p.name === t.name));
+    }
+    console.log(`[crash] survivors after ${Date.now() - t0} ms:`, left.map((p) => `${p.name}:${p.pid}`).join(' ') || 'none');
+    expect(left).toEqual([]);
   }, 400_000);
 });
