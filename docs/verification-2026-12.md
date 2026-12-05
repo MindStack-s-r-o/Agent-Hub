@@ -86,6 +86,11 @@ Setup for the whole run:
 
     Re-run 2026-12-05 (Task 9b, after blocking Ctrl+N / Ctrl+Shift+N in the key filter and setting `workbench.editor.editorActionsLocation: hidden`): pass. (a) Real OS Ctrl+N with focus in the chat input: title, editor groups and webview count unchanged, no new Untitled editor; the key filter prevents Ctrl+N and Ctrl+Shift+N and lets AltGr+N through (emitted `before-input-event`; the real OS Ctrl+Shift+N was refused by Windows with "Access is denied", as in the first run). (b) The editor-title area shows no action labels at all (no Close, Split, Unlock Group, More Actions). Shots 100-chat-no-toolbar, 101-after-ctrl-n; log `.temp/smoke/r20.out`. The old scratch data dir still held the Untitled editors from the first run (hot exit); none was added.
 
+    Step added after the final review (M1), not yet run: Ctrl+K, then W (Close All Editors in Group), and Ctrl+K, then U (Close
+    Unmodified Editors), with focus in the chat and with a chat busy: the chat stays open and nothing is interrupted
+    (the hub seeds `keybindings.json` that unbinds them; Ctrl+K Ctrl+W and Ctrl+K Ctrl+Shift+W too). If you have your own
+    keybindings in the hub editor, they are kept. Result: not yet run.
+
 ## Reload, quit, start
 
 11. Reload the editor (F1, type "Developer: Reload Window", Enter; Ctrl+R does nothing in this app), then select the chats from check 1 again: each re-opens in

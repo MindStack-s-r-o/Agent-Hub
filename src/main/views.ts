@@ -1,12 +1,13 @@
 import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { mergeUserSettings } from './embeddedSetup.js';
+import { mergeUserKeybindings, mergeUserSettings } from './embeddedSetup.js';
 import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
 const PARTITION = 'persist:agent-hub-codium';
-const DB = 'vscode-web-db', STORE = 'vscode-userdata-store', KEY = '/User/settings.json';
+const DB = 'vscode-web-db', STORE = 'vscode-userdata-store';
+const SETTINGS_KEY = '/User/settings.json', KEYBINDINGS_KEY = '/User/keybindings.json';
 
 const SEED_TIMEOUT_MS = 20_000;
 
@@ -30,8 +31,8 @@ const idbScript = (op: string) => `(async () => {
   throw new Error('vscode-web-db not ready');
 })()`;
 
-const READ_OP = `async (store, call) => { const v = await call(store.get(${JSON.stringify(KEY)})); return v ? new TextDecoder().decode(v) : null; }`;
-const writeOp = (json: string) => `async (store, call) => { await call(store.put(new TextEncoder().encode(${JSON.stringify(json)}), ${JSON.stringify(KEY)})); return true; }`;
+const readOp = (key: string) => `async (store, call) => { const v = await call(store.get(${JSON.stringify(key)})); return v ? new TextDecoder().decode(v) : null; }`;
+const writeOp = (key: string, json: string) => `async (store, call) => { await call(store.put(new TextEncoder().encode(${JSON.stringify(json)}), ${JSON.stringify(key)})); return true; }`;
 
 export class ViewManager {
   private view: WebContentsView | null = null;
@@ -50,7 +51,7 @@ export class ViewManager {
       const r = mapCdnRequest(req.url);
       if (r.kind === 'other') return ses.fetch(req, { bypassCustomProtocolHandlers: true }); // the partition's own session: net.fetch would use the default one's cookies and cache
       if (r.kind === 'file') {
-        try { return new Response(await fs.readFile(path.join(preDir, r.name)), { headers: r.headers }); } catch { /* missing file: 404 */ }
+        try { return new Response(await fs.readFile(path.join(preDir, r.name)), { headers: r.headers }); } catch (err) { console.warn('chat page file not served:', r.name, (err as Error).message); /* then 404 */ }
       }
       return new Response('not found', { status: 404 });
     });
@@ -106,10 +107,11 @@ export class ViewManager {
         await Promise.race([
           (async () => {
             await wc.loadURL(`${this.o.origin}/?tkn=${this.o.token}`);
-            const existing = await wc.executeJavaScript(idbScript(READ_OP)) as string | null;
-            const merged = mergeUserSettings(existing);
-            if (merged === null) console.warn('settings seeding skipped: existing settings.json is not plain JSON');
-            else await wc.executeJavaScript(idbScript(writeOp(merged)));
+            for (const [key, name, merge] of [[SETTINGS_KEY, 'settings.json', mergeUserSettings], [KEYBINDINGS_KEY, 'keybindings.json', mergeUserKeybindings]] as const) {
+              const merged = merge(await wc.executeJavaScript(idbScript(readOp(key))) as string | null);
+              if (merged === null) console.warn(`seeding skipped: existing ${name} is not plain JSON`);
+              else await wc.executeJavaScript(idbScript(writeOp(key, merged)));
+            }
           })(),
           new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('seeding timed out')), SEED_TIMEOUT_MS); }),
         ]);

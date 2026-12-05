@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MACHINE_SETTINGS, USER_SETTINGS_SEED, mergeUserSettings, writeMachineSettings } from '../../src/main/embeddedSetup.js';
+import { CLOSE_UNBINDINGS, MACHINE_SETTINGS, USER_SETTINGS_SEED, mergeUserKeybindings, mergeUserSettings, writeMachineSettings } from '../../src/main/embeddedSetup.js';
 
 let tmp: string;
 beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-setup-')); });
@@ -49,5 +49,28 @@ describe('mergeUserSettings', () => {
     expect(mergeUserSettings('{ // my theme\n "a": 1, }')).toBeNull();
     expect(mergeUserSettings('nope')).toBeNull();
     expect(mergeUserSettings('[1]')).toBeNull();
+  });
+});
+
+describe('mergeUserKeybindings', () => {
+  const unbound = (json: string) => (JSON.parse(json) as { key: string; command: string }[]).filter((e) => e.command.startsWith('-')).map((e) => e.key + ' ' + e.command);
+  it('unbinds the Ctrl+K close chords, Ctrl+W and Ctrl+F4 when there are no keybindings yet', () => {
+    expect(unbound(mergeUserKeybindings(null)!)).toEqual(expect.arrayContaining([
+      'ctrl+k w -workbench.action.closeEditorsInGroup', 'ctrl+k u -workbench.action.closeUnmodifiedEditors',
+      'ctrl+k ctrl+w -workbench.action.closeAllEditors', 'ctrl+k ctrl+shift+w -workbench.action.closeAllGroups',
+      'ctrl+w -workbench.action.closeActiveEditor', 'ctrl+f4 -workbench.action.closeActiveEditor',
+    ]));
+  });
+  it('keeps the own bindings of the user and adds each unbinding once', () => {
+    const mine = { key: 'ctrl+alt+x', command: 'my.command' };
+    const once = mergeUserKeybindings(JSON.stringify([mine, CLOSE_UNBINDINGS[0]]))!;
+    expect(JSON.parse(once)[0]).toEqual(mine);
+    expect(JSON.parse(once)).toHaveLength(1 + CLOSE_UNBINDINGS.length);
+    expect(mergeUserKeybindings(once)).toBe(once);
+  });
+  it('leaves keybindings that are not a plain JSON array (JSONC, object) alone by returning null', () => {
+    expect(mergeUserKeybindings('[ // mine\n]')).toBeNull();
+    expect(mergeUserKeybindings('{}')).toBeNull();
+    expect(mergeUserKeybindings('nope')).toBeNull();
   });
 });
