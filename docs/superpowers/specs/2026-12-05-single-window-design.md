@@ -229,6 +229,8 @@ function cwdFor(sessionId: string | undefined): string[] {
   the next `new`'s folder. The hub reports the timeout; later commands wait behind it.
 - `folder` must be an absolute drive path that exists; the bridge rejects anything else before opening.
 - `closeActive`, `closeAllClaude`, `listTabs` are unchanged.
+  *(Superseded: the plan dropped `closeActive` with `closeIn`; the final-review fix brought it back as the hub's
+  "Close" (`Hub.close`), closing the active Claude tab and returning how many tabs it closed.)*
 
 **Panels with no folder** (a session with no transcript, a new chat before the bridge has opened
 anything, e.g. tabs restored right after a reload) get `NO_FOLDER` and the bridge sends the hub a `strayPanel`
@@ -282,12 +284,14 @@ longer needs a workspace folder to start (today `activate()` returns early witho
 - `embedded(folder)` becomes `embedded()`: show the single view, wait for the bridge. `selectSession`,
   `newSession` and the close-in-hub step pass the chat's folder (`s.cwd`, or the folder picked for a
   new chat) in the command args.
-- Serialization: flows keep their per-folder lock for their whole length (it covers dialogs). Each
+- *(Superseded by the one-lock design, plan R20: opening, starting and closing a chat all take the one `'embedded'`
+  lock; archive and detach keep their per-folder lock and do not nest it.)* Serialization: flows keep their per-folder lock for their whole length (it covers dialogs). Each
   **sequence of calls to the embedded window** (for example `open` then `closeActive` in `closeIn`)
   additionally holds one `'embedded'` lock. Order is always folder lock first, then `'embedded'`;
   nothing takes them the other way round.
 - `closeIn(id)`: `open` with the chat's folder (only reveals: the bridge opened it earlier), then
-  `closeActive`.
+  `closeActive`. *(Built as `Hub.close(id)` in the final-review fix: only for a chat running in the hub, with a
+  confirm when it is busy; the context menu shows it as "Close" and Detach calls it first.)*
 - New-chat capture is unchanged: the registry entry's `cwd` is the chat's folder, and its process is
   inside the hub's server tree.
 

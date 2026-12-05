@@ -2,7 +2,6 @@ import { _electron as electron, type ElectronApplication } from 'playwright-core
 import electronPath from 'electron';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { listProcesses } from '../../src/main/processTree.js';
@@ -22,7 +21,9 @@ async function until<T>(what: string, ms: number, fn: () => Promise<T | false | 
 }
 
 describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, 'vendor', 'server', 'node.exe')))('app smoke', () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hub-e2e-'));
+  // Under the repo's .temp (gitignored), never the real %APPDATA%\Agent Hub.
+  fs.mkdirSync(path.join(root, '.temp'), { recursive: true });
+  const dataDir = fs.mkdtempSync(path.join(root, '.temp', 'agent-hub-e2e-'));
   let app: ElectronApplication | undefined;
   let mainPid: number | undefined;
   afterAll(async () => {

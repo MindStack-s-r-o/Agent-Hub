@@ -72,8 +72,12 @@ helper build, the patch code and the patched extension on disk.
 - **Attach**: pick existing chats from `~\.claude\projects` (multi-select). The list only holds chats you
   started here or attached; it is not filled with history.
 - **Select** a chat to show it. Chats you switch away from keep running; a dot marks busy ones.
-- Right-click a chat: **Archive / Unarchive** and **Detach** only change the hub's list (the chat itself
-  is untouched; archiving does not stop a running chat). **Copy session ID**.
+- Right-click a chat: **Close** closes the chat's panel in the editor, which ends its `claude.exe` (it asks first when
+  the chat is working; the chat stays in the list and opens again with a click). **Archive / Unarchive** only change
+  the list (archiving does not stop a running chat). **Detach** removes the chat from the list, closing it first when it
+  runs in the hub. **Copy session ID**.
+- The editor has no tabs and no close keys, but the command palette (F1) still works: "View: Close Editor" (or a stray
+  Untitled or diff editor) can close a panel; select the chat in the list to bring it back.
 - **Open in VS Code** (only shown when VS Code is found): runs VS Code's `Code.exe` with its `cli.js` (the same as `code <folder>`) for the chat's folder and
   nothing else; the chat stays in the hub. If you then resume the same chat in VS Code, two Claude
   processes write one session file: close it in one of them. The hub warns once when a chat is open in
@@ -112,7 +116,8 @@ patched. A patch that doesn't fit fails the build.
 4. No chat opening from inside the editor: the `new_conversation_tab` and `open_in_editor` handlers do
    nothing, and `package.json` and the chat UI script lose the commands, keybindings, views, buttons and
    slash commands that open or start a chat (decisions.md D24).
-5. SDK-written chats (`sdk-ts`, `sdk-py`, `sdk-cli`) are listed, so they resume.
+5. SDK-written chats are listed. Only an `sdk-ts` chat was verified to resume; Attach still hides `sdk-cli`
+   chats (decisions.md D23).
 
 There is no update check: the extension version is pinned in `vendor.json`.
 

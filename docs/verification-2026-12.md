@@ -145,3 +145,15 @@ Setup for the whole run:
     server.
 
     Result: pass — 2026-12-05, smoke run, Playwright. Process tree under the hub's server node while a chat was open: conhost, one `node.exe` extension host with `claude.exe` (and its MCP children), and a fileWatch `node.exe`. No agent host and no `copilot-runtime.exe` under it (one copilot-runtime.exe exists on the machine, outside the hub's tree).
+
+19. Right-click a chat that is open and choose Close: its panel goes away and the chat's `claude.exe` ends (Task Manager, or the
+    process tree under the hub's server node); the chat stays in the list and selecting it opens it again with its history.
+    Close on a working chat asks "This chat is still working. Closing it stops it." first; Cancel leaves it running. Detach on an
+    open chat closes it first (same question when busy). Quitting with a working chat still asks, also for one you detached.
+    The command palette (F1) still has "View: Close Editor", which closes a panel the same way; select the chat again to bring it
+    back (known, by design).
+
+    Result: pass (Close, reopen, second Close) - 2026-12-05, final-fix run, Playwright (`.temp/smoke/close1.mjs`, scratch data dir, the
+    native menu stubbed to capture its template and then calling the real Close handler). One scratch chat: after select one `claude.exe`
+    under the hub's Electron main process; after Close none; after selecting it again a new one; after the second Close none; the list
+    kept all 10 rows; the app quit in ~3.6 s and left no `node.exe` of the hub's server (two other `claude.exe` on the machine belong to other sessions). Not run: the busy confirm, Detach and quit-with-detached.

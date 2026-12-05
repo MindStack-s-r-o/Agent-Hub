@@ -184,15 +184,19 @@ chat runs in it, each in its own folder (D23): one extension host instead of one
 `reh-web` server (own `node.exe`) plus the Claude extension 2.1.337, both from the pins in `vendor.json`
 (D22); nothing is downloaded, installed or patched at run time, and VS Code need not be installed.
 The window has no tab bar (`workbench.editor.showTabs: none`), and the view drops Ctrl+W, Ctrl+Shift+W
-and Ctrl+F4 by key code (also from inside a chat frame; AltGr passes) so a keystroke can't close a chat
-behind the hub's back. The main frame may load only the empty-window URL (`ew=true`); any same-origin
+and Ctrl+F4 by key code (also from inside a chat frame; AltGr passes), and the seeded user keybindings unbind
+the Ctrl+K close chords (W, U, Ctrl+W, Ctrl+Shift+W), so a keystroke can't close a chat behind the hub's back.
+The hub itself closes a chat on request: "Close" in the context menu opens the chat and closes the active Claude
+tab (`closeActive`), which ends its `claude.exe`; Detach does the same first, and Quit counts every busy chat in
+the hub editor, listed or not. The palette (F1) stays usable by design: "View: Close Editor" still closes a panel
+(recoverable by selecting the chat). The main frame may load only the empty-window URL (`ew=true`); any same-origin
 navigation with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn
 it into a folder window. Chat frames: D16. Browser storage is a new partition (`persist:agent-hub-codium`),
 so VSCodium never reads state VS Code 1.149 wrote.
-**Deviation from spec B3 (final review M2):** the server data dir stays `%APPDATA%Agent Hubserver` (spec: a new
-dir). VSCodium 1.143 therefore reads what 1.149 left in `dataUserglobalStorage`, `workspaceStorage` and
+**Deviation from spec B3 (final review M2):** the server data dir stays `%APPDATA%\Agent Hub\server` (spec: a new
+dir). VSCodium 1.143 therefore reads what 1.149 left in `data\User\globalStorage`, `workspaceStorage` and
 `CachedProfilesData`; it ran on the owner's data without trouble, and a new dir would lose the machine settings and
-extension state for nothing. The unstamped `serverextensions` of the old hub (Marketplace Claude, old helper) is removed on
+extension state for nothing. The unstamped `server\extensions` of the old hub (Marketplace Claude, old helper) is removed on
 start, best effort, like the old stamps. The old `persist:agent-hub` partition and `prefs.licenseAccepted` stay as they are.
 **Rejected:** keeping one window per folder (memory, start time); keeping Microsoft's server downloaded at
 run time (not deterministic, needs VS Code).
@@ -217,8 +221,9 @@ The patched `setupPanel` asks the bridge (`globalThis.__agentHubCwd`, set by the
 chat's folder: the folder the hub opens it for, else the `cwd` in its transcript. With no answer the chat
 gets the hub-owned empty `%APPDATA%\Agent Hub\no-folder` and the hub shows "Start new chats from the
 hub's New session; this one has no project folder." It never falls back to the home folder (the
-extension's own fallback). Chats written by the SDK (`sdk-ts`, `sdk-py`, `sdk-cli`) resume too: the
-extension would otherwise list only interactive transcripts and open them empty.
+extension's own fallback). Chats written by the SDK are listed too (the extension would otherwise list only
+interactive transcripts and open them empty). Only an `sdk-ts` chat was verified to resume (check 3); `sdk-py`
+and `sdk-cli` are unverified, and Attach still hides `sdk-cli` chats (spec A6, `ipcInput.ts`) until one is.
 
 ### D24. No way to open or start a chat inside the editor — user
 The hub opens chats; a chat opened from inside the window would lack a folder (D23) or be unknown to the
@@ -264,6 +269,9 @@ extension ids (`agent-hub`, `mindstack.agent-hub-helper`), the partition `persis
 
 ## Open items
 
-Not yet run in the real app after the rework: every check in `verification-2026-12.md` is pending (one
-smoke run after the rename to "MindStack Agent Hub"). Not yet decided: whether the hub should clean up the
-stale `~\.claude\ide\*.lock` files (D26).
+Smoke run 2026-12-05 (one scripted run after the rename to "MindStack Agent Hub", `verification-2026-12.md`): checks 1-5,
+8, 9, 11-15 and 18 pass; 10 failed on Ctrl+N and the editor-title Close button and passes after the fix; 6 (dictation)
+and 7 (clipboard) are owner-only; 16 and 17 were skipped. Not yet run in the real app: the Ctrl+K W/U step of check 10
+(keybindings seed, final review M1), the busy confirm of the Close menu item (check 19 did not hit it), `sdk-cli`
+chats (D23), and real AltGr typing. Not yet decided: whether the hub should clean up the stale `~\.claude\ide\*.lock`
+files (D26).

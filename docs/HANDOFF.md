@@ -30,11 +30,8 @@ no way to open a chat from inside the editor, SDK-written chats resume).
 1. **Rename to "MindStack Agent Hub" (plan Task 11): done** (display name only, D28). The data folder
    `%APPDATA%\Agent Hub`, the extension id `mindstack.agent-hub-helper` and the partition stay unless the
    owner says otherwise.
-2. **One clicked smoke run** with `npm start` against a scratch `HUB_DATA_DIR`: every check in
-   `docs/verification-2026-12.md` (all `pending`) plus the owner's smoke test; record pass/fail there. Any
-   fail: fix in the owning files with a test, then re-run. Riskiest: chat panels loading (the hub answers
-   `*.vscode-cdn.net` webview requests itself, D16/D21), the folder patch in a real chat (check 1), and the
-   key and menu removal (check 10).
+2. **Smoke run: done** (2026-12-05, results in `docs/verification-2026-12.md`; two fails fixed and re-run). Left for the
+   owner: dictation and clipboard (checks 6, 7) and the Ctrl+K W/U step of check 10.
 3. **Decide**: should the hub delete its own stale `~\.claude\ide\*.lock` files after force-stopping the
    server (D26)? Today it leaves them (D10); they accumulate and can be deleted by hand.
 4. **Final whole-branch review** (most capable model) — superpowers SDD `references/final-review.md`. Point
@@ -80,4 +77,9 @@ no way to open a chat from inside the editor, SDK-written chats resume).
 - Memory: one editor window plus ≈250 MB per running chat.
 - Two Claude processes can still write one session file if you resume a chat in VS Code while the hub
   shows it ("Open in VS Code" closes nothing); the hub warns once (D17).
-- Not verified in the real app: everything in `docs/verification-2026-12.md` after the rework.
+- A chat that is open in VS Code is detected from the registry: after a hub crash the orphaned server's `claude.exe`
+  processes (entrypoint `claude-vscode`, no longer under the new server) can be reported as "open in VS Code" until they
+  exit; the orphaned server `node.exe` stays and can be ended by hand.
+- Smoke run done (2026-12-05, `docs/verification-2026-12.md`): everything passed except owner-only dictation and
+  clipboard (6, 7) and the skipped 16, 17. Not verified in the real app: Ctrl+K W/U after the keybindings seed (check 10),
+  the Close busy confirm, `sdk-cli` chats, real AltGr typing, the owner's own dictation.
