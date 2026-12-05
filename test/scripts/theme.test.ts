@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FALLBACKS, THEME_TOKENS, resolveTheme, themeCss } from '../../scripts/theme.mjs';
+import { FALLBACKS, THEME_TOKENS, resolveTheme, themeCss, titleBarColors, windowColors } from '../../scripts/theme.mjs';
 
 const DIR = 'vendor/server/extensions/theme-defaults/themes';
 const full = () => Object.fromEntries(THEME_TOKENS.map((t) => [t, '#123456']));
@@ -46,6 +46,33 @@ describe.skipIf(!existsSync(`${DIR}/dark_plus.json`))('bundled Dark+ and Light+ 
     const css = themeCss(resolveTheme(`${DIR}/dark_plus.json`), resolveTheme(`${DIR}/light_plus.json`));
     expect(css).toContain('--vscode-sideBar-background: #252526');
     expect(css).toContain('--vscode-button-background: #007ACC');
+  });
+
+  it('emits every new token for both modes', () => {
+    const css = themeCss(resolveTheme(`${DIR}/dark_plus.json`), resolveTheme(`${DIR}/light_plus.json`));
+    for (const t of ['titleBar.activeBackground', 'titleBar.activeForeground', 'list.activeSelectionBackground',
+      'list.inactiveSelectionBackground', 'progressBar.background', 'list.warningForeground', 'list.errorForeground',
+      'menu.background', 'menu.foreground', 'menu.selectionBackground', 'menu.selectionForeground', 'menu.separatorBackground',
+      'menu.border', 'quickInputList.focusBackground', 'input.background', 'input.border', 'input.foreground',
+      'notifications.background', 'notifications.foreground', 'notifications.border',
+      'scrollbarSlider.background', 'scrollbarSlider.hoverBackground', 'scrollbarSlider.activeBackground'])
+      expect(css.split(`--vscode-${t.replaceAll('.', '-')}:`).length, t).toBe(3); // dark block + light block
+  });
+
+  it('windowColors carries background and title bar per mode', () => {
+    const darkPlus = resolveTheme(`${DIR}/dark_plus.json`);
+    const lightPlus = resolveTheme(`${DIR}/light_plus.json`);
+    const c = windowColors(darkPlus, lightPlus);
+    expect(Object.keys(c.dark)).toEqual(['background', 'titleBar', 'titleBarFg']);
+    expect(c.light.background).toBe(lightPlus['editor.background']);
+  });
+});
+
+describe('titleBarColors', () => {
+  it('follows the mode', () => {
+    const c = { dark: { background: '#1', titleBar: '#2', titleBarFg: '#3' }, light: { background: '#4', titleBar: '#5', titleBarFg: '#6' } };
+    expect(titleBarColors(c, true)).toEqual({ color: '#2', symbolColor: '#3' });
+    expect(titleBarColors(c, false)).toEqual({ color: '#5', symbolColor: '#6' });
   });
 });
 

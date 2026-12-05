@@ -122,17 +122,21 @@ function registerIpc(): void {
   });
 }
 
-// editor.background of the bundled Dark+ / Light+ themes (written by the build).
-function windowColors(): { dark: string; light: string } {
+// Window and title-bar colors of the bundled Dark+ / Light+ themes (written by the build).
+type WindowColors = { background: string; titleBar: string; titleBarFg: string };
+function readWindowColors(): { dark: WindowColors; light: WindowColors } {
   try { return JSON.parse(fs.readFileSync(path.join(appDir, 'dist', 'theme.json'), 'utf8')); } catch (e) {
     console.warn('theme.json unreadable, using fallback window colors:', errText(e));
-    return { dark: '#1e1e1e', light: '#ffffff' };
+    return {
+      dark: { background: '#1e1e1e', titleBar: '#3c3c3c', titleBarFg: '#cccccc' },
+      light: { background: '#ffffff', titleBar: '#dddddd', titleBarFg: '#333333' },
+    };
   }
 }
 
 function createWindow(): void {
-  const colors = windowColors();
-  const background = () => (nativeTheme.shouldUseDarkColors ? colors.dark : colors.light);
+  const colors = readWindowColors();
+  const background = () => (nativeTheme.shouldUseDarkColors ? colors.dark : colors.light).background;
   const win = new BaseWindow({ width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: background() });
   nativeTheme.on('updated', () => { if (!win.isDestroyed()) win.setBackgroundColor(background()); });
   const view = new WebContentsView({
@@ -155,7 +159,8 @@ function createWindow(): void {
     backdrop.setBounds({ x: LEFT_WIDTH, y: 0, width: Math.max(0, width - LEFT_WIDTH), height });
   };
   layout();
-  win.on('resize', layout);
+  // Not 'resize': the menu bar takes its 26px a moment after creation and the window's outer size does not change then.
+  win.contentView.on('bounds-changed', layout);
   // Closing goes through before-quit so the busy-chat warning always applies.
   win.on('close', (e) => { if (!shutdownDone) { e.preventDefault(); app.quit(); } });
   win.on('focus', () => { hub?.onWindowFocus().catch((err) => console.error('focus update failed:', errText(err))); });
@@ -220,6 +225,7 @@ async function start(): Promise<void> {
   const h = new Hub({
     state, index, helpers: helperServer, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
+    openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
     ui: { notify: (msg) => status(msg), clear: (msg) => { if (notice === msg) status(''); }, confirm },
     now: Date.now, embeddedHelperTimeoutMs: 45_000, focused: () => !!window && !window.isDestroyed() && window.isFocused(),
   });
@@ -228,6 +234,7 @@ async function start(): Promise<void> {
   // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
   helperServer.on('hello', (_c, replaced: boolean) => { if (replaced) h.reopenShowing().catch((e) => status(errText(e))); });
   helperServer.on('strayPanel', () => h.strayPanel());
+  helperServer.on('openFile', (f: string, p: string, l: number | undefined) => void h.openFile(f, p, l));
   hub = h;
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh
   // Before any refresh: restore() snapshots which chats were open before a capture can overwrite that.

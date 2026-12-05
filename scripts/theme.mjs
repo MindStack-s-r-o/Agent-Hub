@@ -7,6 +7,12 @@ export const THEME_TOKENS = [
   'button.secondaryBackground', 'button.secondaryForeground', 'button.secondaryHoverBackground', 'button.border',
   'button.background', 'button.foreground', 'button.hoverBackground',
   'charts.green', 'charts.blue', 'charts.orange', 'charts.red', 'quickInput.background', 'widget.border', 'widget.shadow', 'focusBorder', 'editor.background',
+  'titleBar.activeBackground', 'titleBar.activeForeground', 'list.activeSelectionBackground', 'list.inactiveSelectionBackground',
+  'progressBar.background', 'list.warningForeground', 'list.errorForeground',
+  'menu.background', 'menu.foreground', 'menu.selectionBackground', 'menu.selectionForeground', 'menu.separatorBackground', 'menu.border',
+  'quickInputList.focusBackground', 'input.background', 'input.border', 'input.foreground',
+  'notifications.background', 'notifications.foreground', 'notifications.border',
+  'scrollbarSlider.background', 'scrollbarSlider.hoverBackground', 'scrollbarSlider.activeBackground',
 ];
 
 // Dark+/Light+ leave most of these to VS Code's color registry; these are its defaults, read from vendor/server/out/vs/code/browser/workbench/workbench.js
@@ -21,6 +27,16 @@ export const FALLBACKS = {
     'button.foreground': '#FFFFFF', 'button.hoverBackground': '#1177BB', 'charts.green': '#89D185', 'quickInput.background': '#252526',
     'charts.blue': '#59A4F9', 'charts.orange': '#D18616', 'charts.red': '#F14C4C',
     'widget.shadow': '#0000005C', 'focusBorder': '#007FD4',
+    'titleBar.activeBackground': '#3C3C3C', 'titleBar.activeForeground': '#CCCCCC', 'list.activeSelectionBackground': '#04395E',
+    'list.inactiveSelectionBackground': '#37373D', 'progressBar.background': '#0E70C0', 'list.warningForeground': '#CCA700',
+    'list.errorForeground': '#F88070',
+    // menu.* follow dropdown.* / list.activeSelection*; the separator is foreground at 20% alpha
+    'menu.background': '#3C3C3C', 'menu.foreground': '#F0F0F0', 'menu.selectionBackground': '#04395E', 'menu.selectionForeground': '#FFFFFF',
+    'menu.separatorBackground': '#CCCCCC33', 'menu.border': 'transparent',
+    'quickInputList.focusBackground': '#04395E', 'input.background': '#3C3C3C', 'input.border': 'transparent', 'input.foreground': '#CCCCCC',
+    // notifications.* follow editorWidget.*; the border is editorWidget.background lightened by 0.3
+    'notifications.background': '#252526', 'notifications.foreground': '#CCCCCC', 'notifications.border': '#303031',
+    'scrollbarSlider.background': '#79797966', 'scrollbarSlider.hoverBackground': '#646464B3', 'scrollbarSlider.activeBackground': '#BFBFBF66',
   },
   light: {
     'sideBar.background': '#F3F3F3', 'sideBar.foreground': '#616161', 'descriptionForeground': '#686868', 'sideBar.border': 'transparent', // #686868: deliberate AA deviation from the registry's #717171 (4.4:1 on #F3F3F3)
@@ -28,6 +44,15 @@ export const FALLBACKS = {
     'button.border': 'transparent', 'button.background': '#007ACC', 'button.foreground': '#FFFFFF', 'button.hoverBackground': '#0062A3',
     'charts.green': '#388A34', 'quickInput.background': '#F3F3F3', 'widget.shadow': '#00000029', 'focusBorder': '#0090F1',
     'charts.blue': '#0063D3', 'charts.orange': '#D18616', 'charts.red': '#E51400',
+    'titleBar.activeBackground': '#DDDDDD', 'titleBar.activeForeground': '#333333', 'list.activeSelectionBackground': '#0060C0',
+    'list.inactiveSelectionBackground': '#E4E6F1', 'progressBar.background': '#0E70C0', 'list.warningForeground': '#855F00',
+    'list.errorForeground': '#B01011',
+    'menu.background': '#FFFFFF', 'menu.foreground': '#616161', 'menu.selectionBackground': '#0060C0', 'menu.selectionForeground': '#FFFFFF',
+    'menu.separatorBackground': '#61616133', 'menu.border': 'transparent',
+    'quickInputList.focusBackground': '#0060C0', 'input.background': '#FFFFFF', 'input.border': 'transparent', 'input.foreground': '#616161',
+    // the border is editorWidget.background darkened by 0.05
+    'notifications.background': '#F3F3F3', 'notifications.foreground': '#616161', 'notifications.border': '#E7E7E7',
+    'scrollbarSlider.background': '#64646466', 'scrollbarSlider.hoverBackground': '#646464B3', 'scrollbarSlider.activeBackground': '#00000099',
   },
 };
 
@@ -47,4 +72,15 @@ const block = (mode, colors) => {
 
 export const themeCss = (dark, light) => `:root { color-scheme: light dark; }\n${block('dark', dark)}${block('light', light)}`;
 
-export const windowBackgrounds = (dark, light) => ({ dark: dark['editor.background'], light: light['editor.background'] });
+const windowMode = (c) => ({ background: c['editor.background'], titleBar: c['titleBar.activeBackground'], titleBarFg: c['titleBar.activeForeground'] });
+
+// What the main process needs before any page loads: window background and native title-bar overlay colors, per mode (written to dist/theme.json).
+export const windowColors = (dark, light) => ({
+  dark: windowMode({ ...FALLBACKS.dark, ...dark }),
+  light: windowMode({ ...FALLBACKS.light, ...light }),
+});
+
+export const titleBarColors = (colors, dark) => {
+  const c = dark ? colors.dark : colors.light;
+  return { color: c.titleBar, symbolColor: c.titleBarFg };
+};
