@@ -1,9 +1,9 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs';
 import WebSocket from 'ws';
 import { helloMac, isUuid, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
+import { isDriveDir } from './paths.js';
 
 export interface HelperClientOptions {
   /** From the server environment (AGENT_HUB_HELPER_PORT/TOKEN): fixed for the life of this extension host. */
@@ -15,8 +15,6 @@ export interface HelperClientOptions {
   /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
   onHello?: () => void | Promise<void>;
 }
-
-const isDrivePath = (p: unknown): p is string => typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p);
 
 export function createHelperClient(o: HelperClientOptions): { stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void } {
   let stopped = false;
@@ -92,7 +90,7 @@ export function createHelperClient(o: HelperClientOptions): { stop(): void; tabs
       const folder = m.args?.folder;
       if (m.cmd === 'new' && folder === undefined) return { ok: false, error: 'new: folder is required' };
       if (folder !== undefined && (m.cmd === 'open' || m.cmd === 'new')
-        && !(isDrivePath(folder) && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory())) return { ok: false, error: `Folder not found: ${String(folder)}` };
+        && !isDriveDir(folder)) return { ok: false, error: `Folder not found: ${String(folder)}` };
       return { ok: true, value: await o.handlers[m.cmd](m.args) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

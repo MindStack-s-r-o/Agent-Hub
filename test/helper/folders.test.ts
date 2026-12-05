@@ -78,6 +78,41 @@ describe('createFolderHook', () => {
     expect(h2.cwdFor(undefined)).toEqual([NO]);
   });
 
+  it('still reports a panel whose transcript lookup throws (after hello)', () => {
+    transcript(ID, [{ cwd: work }]);
+    const { h, report } = hook({ readHead: () => { throw new Error('disk'); } });
+    h.helloSeen();
+    expect(h.cwdFor(ID)).toEqual([NO]);
+    expect(report).toHaveBeenCalledWith(ID);
+    fs.rmSync(path.join(claudeDir, 'projects'), { recursive: true }); // missing ~\.claude\projects
+    expect(hook().h.cwdFor(ID)).toEqual([NO]);
+  });
+
+  it('ignores a transcript cwd that is not an absolute drive directory', () => {
+    transcript(ID, [{ cwd: '.' }, { cwd: path.join(work, 'nope') }]);
+    const { h, report } = hook();
+    h.helloSeen();
+    expect(h.cwdFor(ID)).toEqual([NO]);
+    expect(report).toHaveBeenCalledWith(ID);
+  });
+
+  it('openNew leaves no expectation behind when the open fails', async () => {
+    const { h, report } = hook();
+    h.helloSeen();
+    await expect(h.openNew(A, async () => { throw new Error('open failed'); })).rejects.toThrow('open failed');
+    expect(h.cwdFor(undefined)).toEqual([NO]); // not A
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('openNew resolves when the panel took the folder, and throws when it did not', async () => {
+    const { h } = hook();
+    let got: string[] = [];
+    await h.openNew(A, async () => { got = h.cwdFor(undefined); });
+    expect(got).toEqual([A]);
+    await expect(h.openNew(A, async () => {})).rejects.toThrow('Claude did not take folder ' + A);
+    expect(h.cwdFor(undefined)).toEqual([NO]);
+  });
+
   it('drops stray reports before hello', () => {
     const { h, report } = hook();
     expect(h.cwdFor(ID2)).toEqual([NO]);

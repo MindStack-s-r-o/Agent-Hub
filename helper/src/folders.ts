@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isUuid } from '../../src/shared/protocol.js';
+import { isDriveDir } from './paths.js';
 
 export interface FolderHookOptions {
   /** The hub-owned empty folder: what a panel gets when the hub did not say where it belongs. */
@@ -29,7 +30,7 @@ export function createFolderHook(o: FolderHookOptions) {
       for (const line of (o.readHead(file) ?? '').split('\n')) {
         try {
           const cwd = (JSON.parse(line) as { cwd?: unknown }).cwd;
-          if (typeof cwd === 'string' && o.exists(cwd)) return cwd;
+          if (isDriveDir(cwd)) return cwd;
         } catch { /* not JSON */ }
       }
     }
@@ -55,8 +56,8 @@ export function createFolderHook(o: FolderHookOptions) {
           const f = known.get(sessionId) ?? (isUuid(sessionId) ? transcriptCwd(sessionId) : undefined);
           if (f) return [f];
         }
-        stray(sessionId);
-      } catch { /* fall through */ }
+      } catch { /* an unreadable transcript is as good as none */ }
+      stray(sessionId);
       return [o.noFolder];
     },
     remember(sessionId: string, folder: string): void { known.set(sessionId, folder); },
@@ -66,6 +67,12 @@ export function createFolderHook(o: FolderHookOptions) {
       const unused = expected !== undefined;
       expected = undefined;
       return unused;
+    },
+    /** Opens a chat for `folder`; leaves no expectation behind when the open fails or Claude ignores it. */
+    async openNew(folder: string, open: () => PromiseLike<unknown>): Promise<void> {
+      expected = folder;
+      try { await open(); } catch (e) { expected = undefined; throw e; }
+      if (this.takeNewUnused()) throw new Error('Claude did not take folder ' + folder);
     },
     helloSeen(): void { hello = true; },
   };

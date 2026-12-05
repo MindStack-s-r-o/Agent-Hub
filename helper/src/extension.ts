@@ -24,20 +24,20 @@ const openClaude = (sessionId: string | undefined) =>
   vscode.commands.executeCommand('claude-vscode.editor.open', sessionId, undefined, undefined, undefined, undefined, { programmatic: 'pin-to-panel' });
 
 export function activate(context: vscode.ExtensionContext): void {
-  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!folder) return;
   // The hub puts its helper channel into the editor server's environment; without it there is nothing to connect to.
   const port = Number(process.env.AGENT_HUB_HELPER_PORT);
   const token = process.env.AGENT_HUB_HELPER_TOKEN;
   // The patched Claude extension falls back to this folder for panels the hub did not place.
   const noFolder = process.env.AGENT_HUB_NO_FOLDER;
+  // Terminals and Claude's Bash commands spawned later by this extension host must not inherit the helper channel (also when refusing).
+  delete process.env.AGENT_HUB_HELPER_TOKEN;
+  delete process.env.AGENT_HUB_HELPER_PORT;
   if (!Number.isInteger(port) || port <= 0 || !token || !noFolder) {
     console.error('agent-hub-helper: not running inside the hub editor (AGENT_HUB_HELPER_PORT/TOKEN/AGENT_HUB_NO_FOLDER missing); not activating');
     return;
   }
-  // Terminals and Claude's Bash commands spawned later by this extension host must not inherit the helper channel.
-  delete process.env.AGENT_HUB_HELPER_TOKEN;
-  delete process.env.AGENT_HUB_HELPER_PORT;
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (!folder) return;
 
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
@@ -68,9 +68,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
       new: async (args) => {
         if (!args?.folder) throw new Error('new: folder is required');
-        hook.expectNew(args.folder);
-        await openClaude(undefined);
-        if (hook.takeNewUnused()) throw new Error('Claude did not take folder ' + args.folder);
+        await hook.openNew(args.folder, () => openClaude(undefined));
       },
       closeAllClaude,
       listTabs: async () => tabInfos(),
