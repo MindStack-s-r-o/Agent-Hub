@@ -22,6 +22,10 @@ const api = {
   openMenu: (req: MenuRequest): Promise<void> => ipcRenderer.invoke('hub:openMenu', req),
   setCollapsed: (keys: string[]): Promise<void> => ipcRenderer.invoke('hub:setCollapsed', keys),
   prefs: (): Promise<{ collapsed: string[]; theme: ThemePref }> => ipcRenderer.invoke('hub:prefs'),
+  /** Sash drag: the sidebar width wanted, in CSS px. Main clamps it and answers through onSide. */
+  setSide: (width: number): void => ipcRenderer.send('hub:setSide', width),
+  /** The sidebar width main laid the editor out for, in CSS px. */
+  onSide: (cb: (width: number) => void): void => { ipcRenderer.on('hub:side', (_e, w: unknown) => { if (typeof w === 'number') cb(w); }); },
   onChanged: (cb: () => void): void => { ipcRenderer.on('hub:changed', () => cb()); },
   /** The editor start's progress line; null when it is done. */
   onProgress: (cb: (text: string | null) => void): void => { ipcRenderer.on('hub:progress', (_e, text: unknown) => cb(typeof text === 'string' ? text : null)); },

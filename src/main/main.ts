@@ -19,7 +19,7 @@ import { HelperServer } from './helperServer.js';
 import { Hub, listItem, pendingItem } from './hub.js';
 import type { PendingChat } from './newChatCapture.js';
 import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
-import { TOP, clampZoom, zoomFactor, type Rect } from './layout.js';
+import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
 import { claudeDir, hubDataDir } from './paths.js';
@@ -82,6 +82,9 @@ const contentRect = (): Rect => {
   return { x: 0, y: 0, width, height };
 };
 const topHeight = () => Math.round(TOP * zoomFactor(zoomLevel));
+// Decided here only, so the chrome page's sash and the editor's left edge never drift apart.
+const side = () => (window && !window.isDestroyed() ? sideWidth(state.state.prefs.sideWidth, contentRect().width, zoomFactor(zoomLevel)) : SIDEBAR);
+let sideSave: NodeJS.Timeout | undefined;
 
 // Every handler answers only its own view (chrome: hub:*, overlay: overlay:*), never throws into the page, and shows failures as a message.
 type Side = 'chrome' | 'overlay';
@@ -303,6 +306,14 @@ function registerIpc(): void {
     state.setPref('collapsed', keys.slice(0, 2000));
     await state.save();
   });
+  // A sash drag: many per second, so the write to disk waits until it pauses (save() writes synchronously).
+  listen('hub:setSide', 'chrome', (w: unknown) => {
+    if (typeof w !== 'number' || !Number.isFinite(w)) return;
+    state.setPref('sideWidth', sideWidth(w, Infinity, 1)); // within the limits only: a narrow window narrows it again in layout
+    layout();
+    clearTimeout(sideSave);
+    sideSave = setTimeout(() => { if (!quitting) state.save().catch(fail); }, 300); // quitting: the hub's freeze() saved the last good state, prefs included
+  });
   handle('hub:prefs', 'chrome', { collapsed: [], theme: 'system' } as { collapsed: string[]; theme: ThemePref }, () => {
     const c = state.state.prefs.collapsed;
     return { collapsed: Array.isArray(c) ? c.filter((k) => typeof k === 'string') : [], theme: toThemePref(state.state.prefs.theme) };
@@ -365,6 +376,7 @@ function layout(): void {
   if (alive(chrome)) chrome.setBounds(r);
   views?.relayout();
   overlay?.relayout();
+  toChrome('hub:side', side());
 }
 
 function createWindow(): void {
@@ -384,7 +396,7 @@ function createWindow(): void {
     webPreferences: { preload: path.join(appDir, 'dist', 'preload-left.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   guardOwnView(view);
-  view.webContents.on('did-finish-load', () => { if (progress !== null) toChrome('hub:progress', progress); });
+  view.webContents.on('did-finish-load', () => { toChrome('hub:side', side()); if (progress !== null) toChrome('hub:progress', progress); });
   win.contentView.addChildView(view);
 
   // Transparent and on top of everything; hidden until a menu, picker or message needs it.
@@ -489,7 +501,7 @@ async function start(): Promise<void> {
   await writeMachineSettings(serverDataDir);
   if (quitting) return;
 
-  const vm = new ViewManager({ window: window!, origin, serverDir, token, bounds: contentRect, zoomLevel: () => zoomLevel, onKey: editorKey, beforeLoad: () => helperServer.arm() });
+  const vm = new ViewManager({ window: window!, origin, serverDir, token, bounds: contentRect, zoomLevel: () => zoomLevel, side, onKey: editorKey, beforeLoad: () => helperServer.arm() });
   views = vm;
 
   // listProcesses spawns PowerShell (~1.3 s). Callers only ask about the registry's chats, and whether a running chat is
