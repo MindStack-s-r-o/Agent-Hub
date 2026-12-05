@@ -1,21 +1,30 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { Filter } from '../shared/listModel.js';
+import type { ActionId } from '../shared/menus.js';
 import type { ThemePref } from '../shared/theme.js';
-import type { HubListItem, SessionMeta } from '../shared/types.js';
+import type { HubSnapshot, OpenOutcome } from '../shared/types.js';
 
-// The only surface the left panel gets; main validates every argument again.
+export interface MenuRequest {
+  kind: 'session' | 'archived' | 'folder' | 'sidebar' | 'filter' | 'more' | 'file' | 'view' | 'help';
+  sessionId?: string; folder?: string; filter?: Filter; anchor: { x: number; y: number };
+}
+export type UiEvent = 'collapseAll' | 'expandAll' | Filter | 'openMenu:file' | 'openMenu:view' | 'openMenu:help';
+
+// The only surface the chrome page gets; main validates every argument again.
 const api = {
-  list: (): Promise<HubListItem[]> => ipcRenderer.invoke('hub:list'),
-  select: (sessionId: string): Promise<void> => ipcRenderer.invoke('hub:select', sessionId),
-  new: (folder: string): Promise<void> => ipcRenderer.invoke('hub:new', folder),
-  workspaces: (): Promise<{ cwd: string; lastActivity: number }[]> => ipcRenderer.invoke('hub:workspaces'),
-  browseFolder: (): Promise<string | null> => ipcRenderer.invoke('hub:browseFolder'),
-  attachCandidates: (): Promise<SessionMeta[]> => ipcRenderer.invoke('hub:attachCandidates'),
-  attach: (ids: { sessionId: string; cwd: string }[]): Promise<void> => ipcRenderer.invoke('hub:attach', ids),
-  contextMenu: (sessionId: string): Promise<void> => ipcRenderer.invoke('hub:contextMenu', sessionId),
-  getTheme: (): Promise<ThemePref> => ipcRenderer.invoke('hub:getTheme'),
-  setTheme: (p: ThemePref): Promise<ThemePref> => ipcRenderer.invoke('hub:setTheme', p),
+  snapshot: (): Promise<HubSnapshot> => ipcRenderer.invoke('hub:list'),
+  select: (sessionId: string): Promise<OpenOutcome | 'failed'> => ipcRenderer.invoke('hub:select', sessionId),
+  /** Row buttons, Enter and Delete (confirm: true asks first). */
+  act: (id: ActionId, target: { sessionId?: string; folder?: string; confirm?: boolean }): Promise<void> => ipcRenderer.invoke('hub:act', id, target),
+  openMenu: (req: MenuRequest): Promise<void> => ipcRenderer.invoke('hub:openMenu', req),
+  setCollapsed: (keys: string[]): Promise<void> => ipcRenderer.invoke('hub:setCollapsed', keys),
+  prefs: (): Promise<{ collapsed: string[]; theme: ThemePref }> => ipcRenderer.invoke('hub:prefs'),
   onChanged: (cb: () => void): void => { ipcRenderer.on('hub:changed', () => cb()); },
-  onStatus: (cb: (text: string) => void): void => { ipcRenderer.on('hub:status', (_e, text: unknown) => cb(String(text))); },
+  /** The editor start's progress line; null when it is done. */
+  onProgress: (cb: (text: string | null) => void): void => { ipcRenderer.on('hub:progress', (_e, text: unknown) => cb(typeof text === 'string' ? text : null)); },
+  onUi: (cb: (a: UiEvent) => void): void => { ipcRenderer.on('hub:ui', (_e, a: UiEvent) => cb(a)); },
+  /** Alt pressed or released while the editor view has the keyboard. */
+  onAlt: (cb: (down: boolean) => void): void => { ipcRenderer.on('hub:alt', (_e, down: unknown) => cb(down === true)); },
 };
 
 export type HubApi = typeof api;

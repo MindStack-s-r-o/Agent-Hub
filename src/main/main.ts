@@ -1,26 +1,33 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, WebContentsView } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { titleBarColors } from '../../scripts/theme.mjs';
+import { counts, type Filter } from '../shared/listModel.js';
+import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
+import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
-import type { RunningSession } from '../shared/types.js';
-import { toThemePref } from '../shared/theme.js';
+import { toThemePref, type ThemePref } from '../shared/theme.js';
+import type { HubSession, HubSnapshot, MessageLevel, OpenOutcome, RunningSession } from '../shared/types.js';
+import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { writeMachineSettings } from './embeddedSetup.js';
 import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
-import { Hub } from './hub.js';
+import { Hub, listItem } from './hub.js';
 import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
+import { TOP, clampZoom, zoomFactor, type Rect } from './layout.js';
+import { Messages, type MessageAction } from './messages.js';
+import { OverlayManager, type OverlayView } from './overlay.js';
 import { claudeDir, hubDataDir } from './paths.js';
 import { descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
+import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
 import { ViewManager } from './views.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
-
-const LEFT_WIDTH = 300;
 
 const dataDir = hubDataDir();
 const appDir = app.getAppPath();
@@ -30,13 +37,18 @@ app.setPath('userData', path.join(dataDir, 'electron'));
 const errText = (e: unknown) => redactToken(e instanceof Error ? e.message : String(e));
 
 let window: BaseWindow | undefined;
-let left: WebContentsView | undefined;
-// A transient notice: progress, errors, hub messages.
-let notice = '';
-function send(): void {
-  if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:status', redactToken(notice));
-}
-function status(text: string): void { notice = text; send(); }
+let chrome: WebContentsView | undefined; // the sidebar and top bar, full-window; the editor panel sits on top of its middle
+let overlayView: WebContentsView | undefined;
+let overlay: OverlayManager | undefined;
+const messages = new Messages();
+const fail = (e: unknown) => messages.show('error', errText(e));
+let progress: string | null = null; // the editor start's latest line, kept for a chrome page that loads late
+let zoomLevel = 0;
+
+const alive = (v: WebContentsView | undefined): v is WebContentsView => !!v && !v.webContents.isDestroyed();
+function toChrome(channel: string, ...args: unknown[]): void { if (alive(chrome)) chrome.webContents.send(channel, ...args); }
+const changed = () => toChrome('hub:changed');
+function setProgress(text: string | null): void { progress = text === null ? null : redactToken(text); toChrome('hub:progress', progress); }
 
 let state: StateStore; // loaded in start(), before any handler can run
 const index = new SessionIndex(claudeDir());
@@ -50,7 +62,11 @@ let shutdownDone = false;
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
 let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
-let browsed: string | null = null; // last folder picked with Browse: the only free-form folder hub:new accepts
+let browsed: string | null = null; // last folder picked with Browse: the only free-form folder a new session accepts besides known ones
+// Actions that need the hub wait here; start() resolves it as soon as the hub exists.
+let hubReadyResolve!: (h: Hub) => void;
+const hubReady = new Promise<Hub>((r) => { hubReadyResolve = r; });
+let queued: { id: string } | null = null; // the one session click made before the hub existed (the last one wins)
 
 const confirm = async (message: string, buttons: string[]): Promise<number> => {
   const opts = { type: 'question' as const, message, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true };
@@ -58,15 +74,30 @@ const confirm = async (message: string, buttons: string[]): Promise<number> => {
   return r.response;
 };
 
-// Every handler answers only the left panel, never throws into the renderer, and reports failures in the status bar.
-function handle<T>(channel: string, fallback: T, fn: (...args: any[]) => T | Promise<T>): void {
+const contentRect = (): Rect => {
+  const { width, height } = window!.getContentBounds();
+  return { x: 0, y: 0, width, height };
+};
+const topHeight = () => Math.round(TOP * zoomFactor(zoomLevel));
+
+// Every handler answers only its own view (chrome: hub:*, overlay: overlay:*), never throws into the page, and shows failures as a message.
+type Side = 'chrome' | 'overlay';
+const viewOf = (side: Side) => (side === 'chrome' ? chrome : overlayView);
+function handle<T>(channel: string, side: Side, fallback: T, fn: (...args: any[]) => T | Promise<T>): void {
   ipcMain.handle(channel, async (e, ...args) => {
-    if (e.sender !== left?.webContents) throw new Error('Forbidden');
+    if (e.sender !== viewOf(side)?.webContents) throw new Error('Forbidden');
     try { return await fn(...args); } catch (err) {
       console.error(channel, errText(err));
-      status(errText(err));
+      fail(err);
       return fallback;
     }
+  });
+}
+// The same for one-way messages: a page that is not the right one is ignored.
+function listen(channel: string, side: Side, fn: (...args: any[]) => unknown): void {
+  ipcMain.on(channel, (e, ...args) => {
+    if (e.sender !== viewOf(side)?.webContents) return;
+    Promise.resolve().then(() => fn(...args)).catch((err) => { console.error(channel, errText(err)); fail(err); });
   });
 }
 
@@ -74,52 +105,217 @@ const readyHub = () => {
   if (!hub) throw new Error('MindStack Agent Hub is still starting...');
   return hub;
 };
+const isReady = () => !!hub && !!helperServer.get();
+const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
+const isDir = (f: string) => fs.statSync(f, { throwIfNoEntry: false })?.isDirectory() === true;
+
+async function snapshot(): Promise<HubSnapshot> {
+  const base = { ready: isReady(), vsCode: !!vsCode };
+  if (hub) return { items: await hub.list(), ...hub.view(), ...base };
+  // Before the hub exists: the saved chats, stopped (or needing you where the saved flag says so).
+  const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await index.meta(s.sessionId, s.cwd), s.attention ? 'interaction' : 'stopped')));
+  return { items, showing: {}, opening: queued?.id ?? null, ...base };
+}
+
+/** A click on a session: before the hub exists it is remembered and run once the hub is there; only the last one counts. */
+async function selectClick(id: unknown): Promise<OpenOutcome> {
+  if (hub) return hub.selectSession(String(id));
+  const known = isUuid(id) ? state.state.sessions.find((s) => s.sessionId === id) : undefined;
+  if (!known) throw new Error('Unknown session');
+  const mine = { id: known.sessionId };
+  queued = mine;
+  changed();
+  const h = await hubReady;
+  if (queued !== mine) return 'refused'; // a later click replaced this one
+  queued = null;
+  return h.selectSession(mine.id);
+}
+
+const sessionOf = (id: unknown): HubSession => {
+  const s = isUuid(id) ? state.state.sessions.find((x) => x.sessionId === id) : undefined;
+  if (!s) throw new Error('Unknown session');
+  return s;
+};
+/** The hub's own spelling of a folder it knows (a chat's, or a recent workspace); anything else is refused. */
+async function knownFolder(folder: unknown): Promise<string> {
+  if (typeof folder !== 'string') throw new Error('Invalid folder');
+  const key = folderKey(folder);
+  const held = state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
+  if (!held) throw new Error('Unknown folder');
+  return held;
+}
+
+async function startNew(folder: unknown, extra: { cwd: string }[] = []): Promise<void> {
+  const f = allowedFolder(folder, [...await index.recentWorkspaces(), ...extra], browsed);
+  if (!isDir(f)) throw new Error(`Folder not found: ${f}`);
+  await (await hubReady).newSession(f);
+}
+
+const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
+
+// Focus goes back to whichever page had it when the overlay opened.
+let focusBack: 'chrome' | 'editor' = 'chrome';
+const captureFocus = () => { if (!overlay?.isOpen()) focusBack = views?.contents()?.isFocused() ? 'editor' : 'chrome'; };
+function refocus(): void {
+  const wc: WebContents | undefined = focusBack === 'editor' ? views?.contents() ?? chrome?.webContents : chrome?.webContents;
+  if (wc && !wc.isDestroyed()) wc.focus();
+}
+
+async function setTheme(p: ThemePref): Promise<void> {
+  nativeTheme.themeSource = p;
+  state.setPref('theme', p);
+  // The choice is already applied: a failed save must not make the menu show the old theme.
+  await state.save().catch(fail);
+}
+
+function applyZoom(level: number): void {
+  const next = clampZoom(level);
+  if (next === zoomLevel) return;
+  zoomLevel = next;
+  for (const v of [chrome, overlayView]) if (alive(v)) v.webContents.setZoomLevel(next);
+  layout();
+  window?.setTitleBarOverlay({ height: topHeight() });
+  state.setPref('zoom', next);
+  state.save().catch(fail);
+}
+
+function toggleDevTools(): void {
+  if (!alive(chrome)) return;
+  const wc = chrome.webContents;
+  if (wc.isDevToolsOpened()) wc.closeDevTools(); else wc.openDevTools({ mode: 'detach' });
+}
+
+type Target = { sessionId?: string; folder?: string; confirm?: boolean };
+
+async function runAction(id: ActionId, t: Target = {}): Promise<void> {
+  const sid = () => { if (!isUuid(t.sessionId)) throw new Error('Invalid session id'); return t.sessionId; };
+  switch (id) {
+    case 'open': case 'unarchiveOpen': await selectClick(sid()); return;
+    case 'stop': await readyHub().close(sid()); return;
+    case 'archive': await readyHub().archive(sid()); return;
+    case 'unarchive': await readyHub().setArchived(sid(), false); return;
+    case 'detach': {
+      const h = readyHub(), s = sessionOf(sid());
+      // The Delete key can stop a live chat, so it asks first; the menu item only asks when the chat is working (Hub.detach).
+      if (t.confirm === true) {
+        const title = (await index.meta(s.sessionId, s.cwd))?.title ?? 'Untitled chat';
+        if (await confirm(`Detach '${title}' from the hub? The chat stays on disk.`, ['Detach', 'Cancel']) !== 0) return;
+      }
+      await h.detach(s.sessionId);
+      return;
+    }
+    case 'openFolder':
+      if (t.sessionId !== undefined) await readyHub().openInVsCode(sid());
+      else if (!vsCode) throw new Error('VS Code was not found');
+      else await vsCode.openFolder(await knownFolder(t.folder));
+      return;
+    case 'copyId': clipboard.writeText(sid()); return;
+    case 'copyPath': clipboard.writeText(await knownFolder(t.folder)); return;
+    case 'newHere': await startNew(t.folder, state.state.sessions); return;
+    case 'archiveStopped': await readyHub().archiveStopped(await knownFolder(t.folder)); return;
+    case 'new': {
+      captureFocus();
+      overlay?.showPicker('picker-new', await index.recentWorkspaces());
+      return;
+    }
+    case 'attach': captureFocus(); overlay?.showPicker('picker-attach'); return;
+    case 'exit': app.quit(); return;
+    case 'theme:system': case 'theme:light': case 'theme:dark': await setTheme(id.slice(6) as ThemePref); return;
+    case 'zoomIn': applyZoom(zoomLevel + 1); return;
+    case 'zoomOut': applyZoom(zoomLevel - 1); return;
+    case 'zoomReset': applyZoom(0); return;
+    case 'reloadEditor': await readyHub().reloadEditor(); return;
+    case 'devtools': toggleDevTools(); return;
+    case 'collapseAll': case 'expandAll': toChrome('hub:ui', id satisfies UiEvent); return;
+    case 'filter:all': case 'filter:needs': case 'filter:working': toChrome('hub:ui', id.slice(7) as Filter); return;
+    default: throw new Error('Unknown action');
+  }
+}
+
+async function openMenu(req: MenuRequest): Promise<void> {
+  const anchor = req?.anchor;
+  if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) throw new Error('Invalid menu request');
+  const target: Target = {};
+  let entries: MenuEntry[];
+  const ctx = (id?: string): MenuCtx => ({ live: id !== undefined && (hub?.isLive(id) ?? false), ready: isReady(), vsCode: !!vsCode });
+  switch (req.kind) {
+    case 'session': case 'archived': {
+      const s = sessionOf(req.sessionId);
+      target.sessionId = s.sessionId;
+      entries = (s.archived ? archivedMenu : sessionMenu)(ctx(s.sessionId));
+      break;
+    }
+    case 'folder': {
+      target.folder = await knownFolder(req.folder);
+      entries = folderMenu(folderName(target.folder), ctx());
+      break;
+    }
+    case 'sidebar': entries = sidebarMenu(); break;
+    case 'filter': {
+      if (!['all', 'needs', 'working'].includes(req.filter as string)) throw new Error('Invalid filter');
+      entries = filterMenu(req.filter!, counts((await snapshot()).items));
+      break;
+    }
+    case 'more': entries = moreMenu(); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme)); break;
+    default: throw new Error('Invalid menu request');
+  }
+  captureFocus();
+  overlay?.showMenu({ x: anchor.x, y: anchor.y }, entries, (aid) => { runAction(aid, target).catch(fail); });
+}
+
+// The hub's own keys, in every view; Electron's application menu (and its shortcuts) is gone.
+function hubKey(e: ElectronEvent, input: Input): void {
+  const s = hubShortcut(input);
+  if (!s) return;
+  e.preventDefault();
+  if (s.startsWith('menu:')) toChrome('hub:ui', `openMenu:${s.slice(5)}` as UiEvent);
+  else runAction(s as ActionId, {}).catch(fail); // every other shortcut is an action of the same name
+}
+function editorKey(e: ElectronEvent, input: Input): void {
+  if (input.key === 'Alt' && !input.isAutoRepeat) toChrome('hub:alt', input.type === 'keyDown');
+  hubKey(e, input);
+}
 
 function registerIpc(): void {
-  handle('hub:list', [], () => hub?.list() ?? []);
-  handle('hub:select', undefined, (id: unknown) => readyHub().selectSession(String(id)));
-  handle('hub:new', undefined, async (folder: unknown) => {
-    const f = allowedFolder(folder, await index.recentWorkspaces(), browsed);
-    if (!fs.statSync(f, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`Folder not found: ${f}`);
-    await readyHub().newSession(f);
+  handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, ready: false, vsCode: false } as HubSnapshot, snapshot);
+  handle<OpenOutcome | 'failed'>('hub:select', 'chrome', 'failed', (id: unknown) => selectClick(id));
+  handle('hub:act', 'chrome', undefined, (id: unknown, t: unknown) => runAction(id as ActionId, typeof t === 'object' && t !== null ? t as Target : {}));
+  handle('hub:openMenu', 'chrome', undefined, (req: MenuRequest) => openMenu(req));
+  handle('hub:setCollapsed', 'chrome', undefined, async (keys: unknown) => {
+    if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) throw new Error('Invalid collapsed list');
+    state.setPref('collapsed', keys.slice(0, 2000));
+    await state.save();
   });
-  handle('hub:workspaces', [], () => index.recentWorkspaces());
-  handle('hub:browseFolder', null, async () => {
-    const r = await dialog.showOpenDialog(window!, { properties: ['openDirectory'] });
+  handle('hub:prefs', 'chrome', { collapsed: [], theme: 'system' } as { collapsed: string[]; theme: ThemePref }, () => {
+    const c = state.state.prefs.collapsed;
+    return { collapsed: Array.isArray(c) ? c.filter((k) => typeof k === 'string') : [], theme: toThemePref(state.state.prefs.theme) };
+  });
+
+  listen('overlay:pick', 'overlay', (menuId: unknown, i: unknown) => overlay?.pick(menuId as number, i as number));
+  listen('overlay:dismiss', 'overlay', () => overlay?.close());
+  listen('overlay:drawn', 'overlay', (box: { width?: unknown; height?: unknown } | null) => {
+    const w = Number(box?.width), h = Number(box?.height);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 0 || h < 0) return;
+    const z = zoomFactor(zoomLevel); // the page measures in CSS px
+    overlay?.drawn({ width: Math.ceil(w * z), height: Math.ceil(h * z) });
+  });
+  listen('overlay:newSession', 'overlay', async (folder: unknown) => { overlay?.close(); await startNew(folder); });
+  handle('overlay:browse', 'overlay', null as string | null, async () => {
+    const opts = { properties: ['openDirectory' as const] };
+    const r = window && !window.isDestroyed() ? await dialog.showOpenDialog(window, opts) : await dialog.showOpenDialog(opts);
     browsed = r.canceled ? null : r.filePaths[0] ?? null;
     return browsed;
   });
-  const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
-  handle('hub:attachCandidates', [], candidates);
-  handle('hub:attach', undefined, async (ids: unknown) => readyHub().attach(resolveAttach(ids, await candidates())));
-  handle('hub:contextMenu', undefined, (id: unknown) => {
-    if (!isUuid(id)) return;
-    const h = readyHub();
-    const s = state.state.sessions.find((x) => x.sessionId === id);
-    if (!s) return;
-    const act = (fn: () => Promise<unknown>) => () => { fn().catch((err) => status(errText(err))); };
-    Menu.buildFromTemplate([
-      { label: s.archived ? 'Unarchive' : 'Archive', click: act(() => h.setArchived(id, !s.archived)) },
-      // Only while the chat runs in the hub editor; stopping keeps it in the list.
-      ...(h.isLive(id) ? [{ label: 'Stop', click: act(() => h.close(id)) }] : []),
-      { label: 'Detach', click: act(() => h.detach(id)) },
-      ...(vsCode ? [{ label: 'Open in VS Code', click: act(() => h.openInVsCode(id)) }] : []),
-      { type: 'separator' },
-      { label: 'Copy session ID', click: () => clipboard.writeText(id) },
-      { type: 'separator' },
-      { label: 'Reload editor', click: act(() => h.reloadEditor()) },
-    ]).popup({ window });
+  handle('overlay:attachCandidates', 'overlay', [], candidates);
+  listen('overlay:attach', 'overlay', async (ids: unknown) => {
+    // The page sends session ids only; the folders come from the session files.
+    const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, await candidates());
+    overlay?.close();
+    await (await hubReady).attach(picked);
   });
-  handle('hub:getTheme', 'system', () => toThemePref(state.state.prefs.theme));
-  handle('hub:setTheme', 'system', async (v: unknown) => {
-    const p = toThemePref(v);
-    if (p !== v) throw new Error('Invalid theme');
-    nativeTheme.themeSource = p;
-    state.setPref('theme', p);
-    // The choice is already applied: a failed save must not make the button show the old theme.
-    await state.save().catch((err) => status(errText(err)));
-    return p;
-  });
+  listen('overlay:messageAction', 'overlay', (id: unknown, i: unknown) => messages.act(id as number, i as number));
+  listen('overlay:closeMessage', 'overlay', (id: unknown) => messages.close(id as number));
 }
 
 // Window and title-bar colors of the bundled Dark+ / Light+ themes (written by the build).
@@ -134,45 +330,86 @@ function readWindowColors(): { dark: WindowColors; light: WindowColors } {
   }
 }
 
-function createWindow(): void {
-  const colors = readWindowColors();
-  const background = () => (nativeTheme.shouldUseDarkColors ? colors.dark : colors.light).background;
-  const win = new BaseWindow({ width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: background() });
-  nativeTheme.on('updated', () => { if (!win.isDestroyed()) win.setBackgroundColor(background()); });
-  const view = new WebContentsView({
-    webPreferences: { preload: path.join(appDir, 'dist', 'preload-left.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
-  });
+/** A page of the hub's own: no navigation, no new windows, the hub's keys. */
+function guardOwnView(view: WebContentsView): void {
   const wc = view.webContents;
   wc.on('will-navigate', (e) => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('did-finish-load', send);
+  wc.on('before-input-event', hubKey);
+  wc.on('did-finish-load', () => wc.setZoomLevel(zoomLevel));
+}
+
+function layout(): void {
+  if (!window || window.isDestroyed()) return;
+  const r = contentRect();
+  if (alive(chrome)) chrome.setBounds(r);
+  views?.relayout();
+  overlay?.relayout();
+}
+
+function createWindow(): void {
+  const colors = readWindowColors();
+  const dark = () => nativeTheme.shouldUseDarkColors;
+  const background = () => (dark() ? colors.dark : colors.light).background;
+  const win = new BaseWindow({
+    width: 1400, height: 900, title: 'MindStack Agent Hub', backgroundColor: background(),
+    titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors(colors, dark()), height: topHeight() },
+  });
+  nativeTheme.on('updated', () => {
+    if (win.isDestroyed()) return;
+    win.setBackgroundColor(background());
+    win.setTitleBarOverlay({ ...titleBarColors(colors, dark()), height: topHeight() });
+  });
+  const view = new WebContentsView({
+    webPreferences: { preload: path.join(appDir, 'dist', 'preload-left.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  guardOwnView(view);
+  view.webContents.on('did-finish-load', () => { if (progress !== null) toChrome('hub:progress', progress); });
   win.contentView.addChildView(view);
-  // The engraved logo where the editor goes, until the first chat reveals the editor on top of it (added later, so stacked above).
-  const backdrop = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  backdrop.setBackgroundColor('#00000000'); // the window's own background shows until the page paints
-  backdrop.webContents.on('will-navigate', (e) => e.preventDefault());
-  backdrop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.contentView.addChildView(backdrop);
-  const layout = () => {
-    const { width, height } = win.getContentBounds();
-    view.setBounds({ x: 0, y: 0, width: LEFT_WIDTH, height });
-    backdrop.setBounds({ x: LEFT_WIDTH, y: 0, width: Math.max(0, width - LEFT_WIDTH), height });
+
+  // Transparent and on top of everything; hidden until a menu, picker or message needs it.
+  const ov = new WebContentsView({
+    webPreferences: { preload: path.join(appDir, 'dist', 'preload-overlay.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  ov.setBackgroundColor('#00000000');
+  ov.setVisible(false);
+  guardOwnView(ov);
+  let lastSent: [unknown, unknown] | undefined; // the page may not be loaded yet when the first thing is sent
+  ov.webContents.on('did-finish-load', () => { if (lastSent) ov.webContents.send('overlay:show', ...lastSent); });
+  win.contentView.addChildView(ov);
+  const adapter: OverlayView = {
+    setBounds: (r) => { if (!win.isDestroyed()) ov.setBounds(r); },
+    setVisible: (v) => { if (!win.isDestroyed()) ov.setVisible(v); },
+    raise: () => { if (!win.isDestroyed()) win.contentView.addChildView(ov); },
+    send: (content, message) => {
+      lastSent = [content, message];
+      if (!ov.webContents.isDestroyed() && !ov.webContents.isLoading()) ov.webContents.send('overlay:show', content, message);
+    },
+    focus: () => { if (!ov.webContents.isDestroyed()) ov.webContents.focus(); },
   };
+  overlay = new OverlayManager({ view: adapter, content: () => { const r = contentRect(); return { width: r.width, height: r.height }; }, messages, refocus });
+  ov.webContents.on('render-process-gone', () => overlay?.crashed());
+  ov.webContents.on('unresponsive', () => overlay?.crashed());
+
+  window = win;
+  chrome = view;
+  overlayView = ov;
   layout();
-  // Not 'resize': the menu bar takes its 26px a moment after creation and the window's outer size does not change then.
+  // Not 'resize': the content size can change without the window's outer size changing.
   win.contentView.on('bounds-changed', layout);
   // Closing goes through before-quit so the busy-chat warning always applies.
   win.on('close', (e) => { if (!shutdownDone) { e.preventDefault(); app.quit(); } });
   win.on('focus', () => { hub?.onWindowFocus().catch((err) => console.error('focus update failed:', errText(err))); });
-  window = win;
-  left = view;
-  void wc.loadFile(path.join(appDir, 'dist', 'renderer', 'left.html'));
-  void backdrop.webContents.loadFile(path.join(appDir, 'dist', 'renderer', 'backdrop.html'));
+  void view.webContents.loadFile(path.join(appDir, 'dist', 'renderer', 'left.html'));
+  void ov.webContents.loadFile(path.join(appDir, 'dist', 'renderer', 'overlay.html'));
 }
 
 async function start(): Promise<void> {
   state = await StateStore.load(path.join(dataDir, 'state.json'));
   nativeTheme.themeSource = toThemePref(state.state.prefs.theme);
+  const savedZoom = state.state.prefs.zoom; // from a file: may be missing or not a number
+  zoomLevel = typeof savedZoom === 'number' && Number.isFinite(savedZoom) ? clampZoom(savedZoom) : 0;
+  Menu.setApplicationMenu(null); // the hub draws its own menu bar; the default menu's shortcuts (reload, close window) must not act on its views
   registerIpc();
   createWindow();
 
@@ -183,6 +420,7 @@ async function start(): Promise<void> {
   const install = findVsCode();
   const code = install && new VsCodeCli(install, env);
   vsCode = code;
+  changed();
   const helper = await helperServer.start();
   if (quitting) return; // shutdown awaits this function, then stops what was started
   const port = await pickPort(state.state.port);
@@ -203,18 +441,18 @@ async function start(): Promise<void> {
   const serverEnv = { ...dropServerVars(env), AGENT_HUB_HELPER_PORT: String(helper.port), AGENT_HUB_HELPER_TOKEN: helper.token, AGENT_HUB_NO_FOLDER: noFolder };
   const sw = new ServeWeb({ serverDir, env: serverEnv, port, tokenFile, dataDir: serverDataDir, extensionsDir, logFile });
   serveWeb = sw;
-  const onProgress = (line: string) => status(line);
+  const onProgress = (line: string) => setProgress(line);
   sw.on('progress', onProgress);
-  status('Starting the editor server...');
+  setProgress('Starting the editor server...');
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
-  sw.on('exit', (code) => { if (!quitting) status(`The editor server stopped (exit ${code}). Restart MindStack Agent Hub.`); });
+  sw.on('exit', (code) => { if (!quitting) messages.show('error', `The editor server stopped (exit ${code}). Restart MindStack Agent Hub.`); });
 
   await writeMachineSettings(serverDataDir);
   if (quitting) return;
 
-  const vm = new ViewManager({ window: window!, origin, serverDir, token, left: LEFT_WIDTH, beforeLoad: () => helperServer.arm() });
+  const vm = new ViewManager({ window: window!, origin, serverDir, token, bounds: contentRect, zoomLevel: () => zoomLevel, onKey: editorKey, beforeLoad: () => helperServer.arm() });
   views = vm;
 
   // listProcesses spawns PowerShell (~1.3 s). Callers only ask about the registry's chats, and whether a running chat is
@@ -226,23 +464,24 @@ async function start(): Promise<void> {
     state, index, helpers: helperServer, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
     openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
-    ui: { notify: (_level, text) => status(text), confirm },
+    ui: { notify: (level: MessageLevel, text: string, actions?: MessageAction[]) => messages.show(level, redactToken(text), actions), confirm },
     now: Date.now, embeddedHelperTimeoutMs: 45_000, focused: () => !!window && !window.isDestroyed() && window.isFocused(),
   });
-  const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); status(errText(e)); });
-  h.on('changed', () => { if (left && !left.webContents.isDestroyed()) left.webContents.send('hub:changed'); });
+  const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); fail(e); });
+  h.on('changed', changed);
   // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
-  helperServer.on('hello', (_c, replaced: boolean) => { if (replaced) h.reopenShowing().catch((e) => status(errText(e))); });
+  helperServer.on('hello', (_c, replaced: boolean) => { changed(); if (replaced) h.reopenShowing().catch(fail); });
   helperServer.on('strayPanel', () => h.strayPanel());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined) => void h.openFile(f, p, l));
   hub = h;
+  hubReadyResolve(h);
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh
   // Before any refresh: restore() snapshots which chats were open before a capture can overwrite that.
-  h.restore().catch((e) => status(errText(e)));
+  h.restore().catch(fail);
   unwatch = index.watch(refresh);
   vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   await refresh();
-  status('');
+  setProgress(null);
   (globalThis as { agentHubReady?: boolean }).agentHubReady = true;
 }
 

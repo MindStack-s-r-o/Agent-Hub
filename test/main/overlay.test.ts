@@ -115,6 +115,23 @@ describe('OverlayManager', () => {
     o.close(); expect(refocused).toBe(0);
   });
 
+  it('a message box bigger than the window is clamped to it, and a resize moves it', () => {
+    let size = { width: 300, height: 200 };
+    const view = fake(); const messages = new Messages();
+    const o = new OverlayManager({ view, content: () => size, messages, refocus: () => {} });
+    messages.show('error', 'boom'); o.drawn({ width: 440, height: 500 });
+    expect(view.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 300, height: 200 });
+    size = { width: 1000, height: 700 }; o.relayout();
+    expect(view.bounds.at(-1)).toEqual({ x: 1000 - 440 - 16, y: 700 - 500 - 16, width: 440, height: 500 });
+  });
+
+  it('a crash with a menu open hands focus back; with nothing open it does not', () => {
+    let refocused = 0;
+    const { o } = make(undefined, () => { refocused++; });
+    o.crashed(); expect(refocused).toBe(0);
+    o.showMenu({ x: 0, y: 0 }, [{ id: 'open', label: 'Open' }], () => {}); o.crashed(); expect(refocused).toBe(1);
+  });
+
   it('a crash hides it and a later pick does nothing', () => {
     const ran: string[] = [];
     const { view: v, o } = make();

@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolveTheme, themeCss, windowColors } from './theme.mjs';
 
 // ESM output (package is "type": "module"); the banner gives bundled CJS deps (ws) a require().
@@ -48,5 +48,4 @@ mkdirSync('dist/renderer', { recursive: true });
 writeFileSync('dist/renderer/theme.css', themeCss(dark, light));
 copyFileSync(CODICON, 'dist/renderer/codicon.css');
 writeFileSync('dist/theme.json', JSON.stringify(windowColors(dark, light)));
-for (const f of ['left.html', 'left.css', 'backdrop.css', 'overlay.html', 'overlay.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);
-writeFileSync('dist/renderer/backdrop.html', readFileSync('src/renderer/backdrop.html', 'utf8').replace('<!-- mark -->', readFileSync('assets/mark.svg', 'utf8')));
+for (const f of ['left.html', 'left.css', 'overlay.html', 'overlay.css']) copyFileSync(`src/renderer/${f}`, `dist/renderer/${f}`);

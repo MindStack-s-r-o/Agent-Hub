@@ -56,7 +56,14 @@ export class OverlayManager {
   drawn(box: { width: number; height: number }): void { this.box = box; this.apply(); }
 
   /** render-process-gone / unresponsive: hide and forget everything the dead page showed. */
-  crashed(): void { this.reset(); this.o.view.setVisible(false); }
+  crashed(): void {
+    const wasOpen = this.isOpen();
+    this.reset(); this.o.view.setVisible(false);
+    if (wasOpen) this.o.refocus();
+  }
+
+  /** The window changed size: a whole-window view or a corner message follows. */
+  relayout(): void { this.apply(); }
 
   isOpen(): boolean { return this.content.kind !== 'none'; }
 
@@ -84,7 +91,8 @@ export class OverlayManager {
       if (this.needsFocus) { this.needsFocus = false; view.focus(); }
     } else if (messages.current() && this.box) {
       const win = content();
-      view.setBounds({ x: win.width - this.box.width - MARGIN, y: win.height - this.box.height - MARGIN, ...this.box });
+      const width = Math.min(this.box.width, win.width), height = Math.min(this.box.height, win.height);
+      view.setBounds({ x: Math.max(0, win.width - width - MARGIN), y: Math.max(0, win.height - height - MARGIN), width, height });
       view.setVisible(true);
     } else {
       this.box = null;

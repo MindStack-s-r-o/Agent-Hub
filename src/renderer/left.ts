@@ -1,6 +1,6 @@
 import { folderKey } from '../shared/paths.js';
 import { nextThemePref, type ThemePref } from '../shared/theme.js';
-import type { HubListItem, SessionMeta } from '../shared/types.js';
+import type { HubListItem } from '../shared/types.js';
 import type { HubApi } from '../preload/left.js';
 
 declare global { interface Window { hub: HubApi } }
@@ -23,7 +23,6 @@ function rel(ts: number): string {
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} d`;
   return new Date(ts).toLocaleDateString();
 }
-const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 
 // A stopped chat has no mark. Dot and spinner are drawn by CSS; the other two are text glyphs.
 const MARKS: Record<HubListItem['state'], { label: string; glyph: string } | null> = {
@@ -53,7 +52,7 @@ function itemRow(i: HubListItem): HTMLElement {
   const id = i.sessionId;
   if (id) {
     row.addEventListener('click', () => void hub.select(id));
-    row.addEventListener('contextmenu', (e) => { e.preventDefault(); void hub.contextMenu(id); });
+    row.addEventListener('contextmenu', (e) => { e.preventDefault(); void hub.openMenu({ kind: i.archived ? 'archived' : 'session', sessionId: id, anchor: { x: e.clientX, y: e.clientY } }); });
   }
   return row;
 }
@@ -87,55 +86,8 @@ function render(): void {
 }
 
 async function refresh(): Promise<void> {
-  items = await hub.list();
+  items = (await hub.snapshot()).items;
   render();
-}
-
-const modal = $('modal') as HTMLDialogElement;
-function openModal(title: string, rows: HTMLElement[], buttons: HTMLElement[]): void {
-  const cancel = el('button', undefined, 'Cancel');
-  cancel.addEventListener('click', () => modal.close());
-  const body = el('div', 'rows');
-  body.append(...rows);
-  const actions = el('div', 'actions');
-  actions.append(...buttons, cancel);
-  modal.replaceChildren(el('h3', undefined, title), body, actions);
-  modal.showModal();
-}
-
-async function newSession(): Promise<void> {
-  const start = async (folder: string) => { modal.close(); await hub.new(folder); };
-  const rows = (await hub.workspaces()).map((w) => {
-    const r = el('div', 'item');
-    r.append(el('span', 'title', folderName(w.cwd)), el('span', 'time', rel(w.lastActivity)));
-    r.title = w.cwd;
-    r.addEventListener('click', () => void start(w.cwd));
-    return r;
-  });
-  const browse = el('button', undefined, 'Browse...');
-  browse.addEventListener('click', async () => { const f = await hub.browseFolder(); if (f) await start(f); });
-  openModal('New session in', rows, [browse]);
-}
-
-async function attach(): Promise<void> {
-  const cands: SessionMeta[] = await hub.attachCandidates();
-  const boxes = new Map<HTMLInputElement, SessionMeta>();
-  const rows = cands.map((m) => {
-    const r = el('label', 'item');
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    boxes.set(cb, m);
-    r.append(cb, el('span', 'title', `${m.title ?? 'Untitled chat'} - ${folderName(m.cwd ?? '')}`), el('span', 'time', rel(m.lastActivity)));
-    r.title = m.cwd ?? '';
-    return r;
-  });
-  if (!rows.length) rows.push(el('div', 'empty', 'No other chats found.'));
-  const ok = el('button', 'primary', 'Attach') as HTMLButtonElement;
-  ok.disabled = true;
-  const picked = () => [...boxes].filter(([cb]) => cb.checked).map(([, m]) => ({ sessionId: m.sessionId, cwd: m.cwd! }));
-  for (const cb of boxes.keys()) cb.addEventListener('change', () => { ok.disabled = picked().length === 0; });
-  ok.addEventListener('click', async () => { const ids = picked(); modal.close(); await hub.attach(ids); });
-  openModal('Attach existing chats', rows, [ok]);
 }
 
 const THEMES: Record<ThemePref, { icon: string; label: string }> = {
@@ -151,12 +103,12 @@ function renderTheme(p: ThemePref): void {
   b.setAttribute('aria-label', THEMES[p].label);
   b.title = THEMES[p].label;
 }
-$('theme').addEventListener('click', async () => renderTheme(await hub.setTheme(nextThemePref(theme))));
-void hub.getTheme().then(renderTheme);
+$('theme').addEventListener('click', () => { const next = nextThemePref(theme); void hub.act(`theme:${next}`, {}).then(() => renderTheme(next)); });
+void hub.prefs().then((p) => renderTheme(p.theme));
 
-$('new').addEventListener('click', () => void newSession());
-$('attach').addEventListener('click', () => void attach());
+$('new').addEventListener('click', () => void hub.act('new', {}));
+$('attach').addEventListener('click', () => void hub.act('attach', {}));
 hub.onChanged(() => void refresh());
-hub.onStatus((text) => { const s = $('status'); s.textContent = text; s.title = text; });
+hub.onProgress((text) => { const s = $('status'); s.textContent = text ?? ''; s.title = text ?? ''; });
 setInterval(render, 60_000); // relative times
 void refresh();

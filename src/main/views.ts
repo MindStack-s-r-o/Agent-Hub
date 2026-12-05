@@ -1,7 +1,8 @@
-import { BaseWindow, WebContents, WebContentsView, session, shell } from 'electron';
+import { BaseWindow, WebContents, WebContentsView, session, shell, type Event as ElectronEvent, type Input } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mergeUserSettings } from './embeddedSetup.js';
+import { RADIUS, panelBounds, zoomFactor, type Rect } from './layout.js';
 import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
@@ -41,7 +42,8 @@ export class ViewManager {
   // The view stays hidden until reveal(): otherwise you watch VS Code boot, apply the hub layout and open the chat.
   private loading = false;
 
-  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; left: number; beforeLoad: () => void }) {
+  /** bounds: the window's content rectangle; zoomLevel: the hub's zoom; onKey: sees every key before the editor does (the hub's shortcuts). */
+  constructor(private o: { window: BaseWindow; origin: string; serverDir: string; token: string; bounds: () => Rect; zoomLevel: () => number; onKey: (e: ElectronEvent, input: Input) => void; beforeLoad: () => void }) {
     const ses = session.fromPartition(PARTITION);
     // Chat iframes (https://<hash>.vscode-cdn.net) are answered from the server's own files (R6): the CDN's copy does not fit
     // VSCodium. Partition-wide, so every other https request goes on to the network. No webRequest rule may cancel vscode-cdn
@@ -61,7 +63,7 @@ export class ViewManager {
     ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermission(permission, requestingOrigin, o.origin));
     // Electron shows its native save dialog when only dialog options are set; setting the path asynchronously would be too late.
     ses.on('will-download', (_e, item) => item.setSaveDialogOptions({ defaultPath: item.getFilename() }));
-    o.window.on('resize', () => this.layout());
+    o.window.contentView.on('bounds-changed', () => this.layout()); // also when the menu bar settles, which fires no 'resize'
   }
 
   show(): void {
@@ -73,6 +75,9 @@ export class ViewManager {
   reveal(): void {
     if (this.loading && this.view) { this.loading = false; this.view.setVisible(true); }
   }
+
+  /** The editor page, while it exists. */
+  contents(): WebContents | null { return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null; }
 
   reload(): void {
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.reload();
@@ -93,10 +98,16 @@ export class ViewManager {
     if (!view.webContents.isDestroyed()) view.webContents.close();
   }
 
+  /** Window resize or zoom change: the panel's rectangle, corner radius and page zoom follow. */
+  relayout(): void { this.layout(); }
+
   private layout(): void {
     if (!this.view) return;
-    const { width, height } = this.o.window.getContentBounds();
-    this.view.setBounds({ x: this.o.left, y: 0, width: Math.max(0, width - this.o.left), height });
+    const level = this.o.zoomLevel();
+    this.view.setBounds(panelBounds(this.o.bounds(), zoomFactor(level)));
+    this.view.setBorderRadius(Math.round(RADIUS * zoomFactor(level)));
+    const wc = this.view.webContents;
+    if (!wc.isDestroyed() && wc.getZoomLevel() !== level) wc.setZoomLevel(level);
   }
 
   // Once per run, before the view loads. Bounded by SEED_TIMEOUT_MS so a stalled seed can never keep the view from loading.
@@ -152,7 +163,7 @@ export class ViewManager {
     this.loading = true;
     this.o.window.contentView.addChildView(view);
     this.guardView(wc, true);
-    wc.on('before-input-event', (e, input) => { if (isBlockedKey(input)) e.preventDefault(); });
+    wc.on('before-input-event', (e, input) => { this.o.onKey(e, input); if (isBlockedKey(input)) e.preventDefault(); });
 
     this.seed()
       .then(() => {
