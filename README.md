@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-name-dark.svg">
+  <img src="./assets/logo-name.svg" alt="Agent Hub" height="120">
+</picture>
+
 # MindStack Agent Hub
 
 Control Claude Code across all your workspaces from one window.
