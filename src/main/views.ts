@@ -6,7 +6,7 @@ import { RADIUS, panelBounds, zoomFactor, type Rect } from './layout.js';
 import { allowPermission, classifyNavigation, isAllowedSubframe, isBlockedKey, mapCdnRequest, shouldCancelSocket, viewUrl } from './viewSecurity.js';
 
 // New with the VSCodium server: its IndexedDB state must not mix with what VS Code 1.149 wrote into 'persist:agent-hub'.
-const PARTITION = 'persist:agent-hub-codium';
+export const PARTITION = 'persist:agent-hub-codium';
 const DB = 'vscode-web-db', STORE = 'vscode-userdata-store';
 const SETTINGS_KEY = '/User/settings.json';
 
