@@ -68,16 +68,16 @@ jobs:
       - run: npm ci
       - run: npm run vendor
       - run: npm run build
-      - name: Package (unpacked)
-        run: npx electron-builder --win --dir --publish never
+      # One build with the nsis target: electron-builder writes resources/app-update.yml only then (not with --dir, not
+      # with --prepackaged), and the updater needs it. electron-builder only builds here: its own upload races (two
+      # publishers, two drafts; electron-builder 26.18).
+      - name: Package the app and the installer
+        run: npx electron-builder --win --publish never
       - run: node scripts/checkPackage.mjs
       - name: Smoke test the packaged app
         run: |
           $env:HUB_EXE = "$PWD\release\win-unpacked\MindStack Agent Hub.exe"
           npx vitest run test/e2e/smoke.test.ts
-      # electron-builder only builds here: its own upload races (two publishers, two drafts; electron-builder 26.18).
-      - name: Build the installer from the tested app
-        run: npx electron-builder --win --prepackaged release/win-unpacked --publish never
       # One draft with all three files and its description: GitHub's generated notes (PRs merged since the previous
       # release) under a short install header. A draft left by an earlier failed run is replaced, keeping its description
       # if it has one. Drafts are found by listing: the releases/tags endpoint returns published releases only.

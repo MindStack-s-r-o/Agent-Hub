@@ -23,5 +23,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`The package lacks ${missing.length} vendor file(s), e.g.:\n${missing.slice(0, 20).join('\n')}`);
     process.exit(1);
   }
-  console.log('checkPackage: every vendor file is in the package.');
+  // Written by electron-builder only when it builds the installer; without it the updater fails with ENOENT.
+  if (!existsSync('release/win-unpacked/resources/app-update.yml')) {
+    console.error('The package lacks resources/app-update.yml: build with the nsis target, not --dir or --prepackaged.');
+    process.exit(1);
+  }
+  console.log('checkPackage: every vendor file and app-update.yml is in the package.');
 }
