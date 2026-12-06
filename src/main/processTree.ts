@@ -29,14 +29,26 @@ export function memoLast<T>(run: () => Promise<T>): (key: string) => Promise<T> 
   };
 }
 
-export function descendants(procs: Proc[], rootPid: number): Set<number> {
+/** The subtree under rootPid; a process matching stopBelow is included, but nothing under it. */
+export function descendants(procs: Proc[], rootPid: number, stopBelow?: (p: Proc) => boolean): Set<number> {
   const found = new Set<number>();
+  const parents = new Set([rootPid]);
   let grew = true;
   while (grew) {
     grew = false;
     for (const p of procs) {
-      if (!found.has(p.pid) && p.pid !== rootPid && (p.ppid === rootPid || found.has(p.ppid))) { found.add(p.pid); grew = true; }
+      if (!found.has(p.pid) && p.pid !== rootPid && parents.has(p.ppid)) {
+        found.add(p.pid);
+        if (!stopBelow?.(p)) parents.add(p.pid);
+        grew = true;
+      }
     }
   }
   return found;
 }
+
+/**
+ * Nothing under a chat or a nested hub is this hub's chat: the nearest owner wins. A hub (dev or e2e) started from one of
+ * its chats or its terminal would otherwise hand its chats to the outer hub, which adopts them as untitled chats.
+ */
+export const chatBoundary = (p: Proc): boolean => /^(claude|electron|mindstack agent hub)\.exe$/i.test(p.name);
