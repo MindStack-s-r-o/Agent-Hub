@@ -90,6 +90,8 @@ and `sdk-cli` are unverified, and Attach hides `sdk-cli` chats (`ipcInput.ts`) u
 The hub opens chats; a chat opened from inside the window would lack a folder (D23) or be unknown to the
 hub. Switched off in the pinned extension at build time: "New session" and "Session history" buttons
 (CSS), both "Fork" items, the slash commands New session, Resume session and Open Claude in Terminal, the
+worktree banner (its "Open worktree" asks for a new editor window, which the hub blocks; Open in VS Code opens the
+chat's worktree, D34), the
 sidebar, secondary sidebar and Sessions views, the editor-title buttons, the keybindings that open or start a chat (Alt+K,
 new conversation, reopen), the walkthroughs, and the palette entries; the handlers for `new_conversation_tab`
 and `open_in_editor` do nothing. "Rewind code to here" and `/clear` stay. A panel that still appears

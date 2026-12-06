@@ -116,8 +116,10 @@ const WEBVIEW_DROPS = [
   ['slash-resume', SLASH_ACTION(String.raw`id:"resume-conversation",label:"Resume session",description:"[^"]*",filterOnly:!0`, 'Context')],
   // starts a new Claude in a terminal that has no folder (home folder in a folderless window)
   ['slash-terminal', SLASH_ACTION(String.raw`id:\w+,label:"Open Claude in Terminal",description:"[^"]*",trailingComponent:\w+\(\w+,\{size:24\}\)`, 'Customize')],
+  // "Open worktree" asks for a new editor window, which the hub blocks; Open in VS Code already opens the chat's worktree (D34).
+  ['worktree-banner', /(\w+)\.host!=="jetbrains"&&(\w+)\.activeSession\.value\?\.worktree\.value&&\2\.activeSession\.value\.worktree\.value\.path!==\1\.defaultCwd\.value&&(?=\w+\("div",\{className:\w+\.worktreeBanner,)/g],
 ];
-const WEBVIEW_REPLACEMENT = { fork: 'null,' }; // every other anchor is dropped
+const WEBVIEW_REPLACEMENT = { fork: 'null,', 'worktree-banner': '!1&&' }; // every other anchor is dropped
 
 /** @param {string} src @returns {{ ok: true, out: string } | { ok: false, missing: string[] }} */
 export function patchWebviewJs(src) {
