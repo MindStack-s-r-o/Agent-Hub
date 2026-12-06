@@ -341,8 +341,9 @@ process that survives the shutdown would make the install fail to replace its fi
 ### D38. A merged version bump releases, after the tests pass — owner
 The Tests workflow (build and every test on Windows) runs on each pull request and each push to `main`; GitHub-hosted
 runners are free for this public repository. After a successful Tests run on `main`, the Release workflow takes the tested
-commit and releases only if `package.json`'s version is `x.y.z` and higher than every `v*` tag. It packages the app, checks
-the vendor files, smoke-tests the packaged exe, builds the installer from that same folder, and creates one **draft**
+commit and releases only if `package.json`'s version is `x.y.z` and higher than every `v*` tag. It packages the app and the
+installer in one build (electron-builder writes the updater's `app-update.yml` only when it builds the installer, so not
+with `--dir` or `--prepackaged`), checks the vendor files and that file, smoke-tests the packaged exe, and creates one **draft**
 release with the installer, `latest.yml` and the `.blockmap` and its description (an install note plus GitHub's list of pull
 requests merged since the previous release). A draft left by a failed run is replaced, keeping its description. The commit
 is tagged `v<version>` last, so a failed run leaves no tag and the next one retries. electron-builder only builds: its own
