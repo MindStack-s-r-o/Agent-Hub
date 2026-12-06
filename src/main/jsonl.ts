@@ -78,7 +78,13 @@ export async function readSessionMeta(
     // A failed API call (limit, login, server) is written as a synthetic assistant record; the next prompt supersedes it.
     const lastTurn = [...head, ...tail].findLast((r) => r.type === 'user' || r.type === 'assistant');
     const apiError = lastTurn?.isApiErrorMessage === true;
-    return { sessionId, file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs, apiError };
+    // Not the mtime: Claude appends untimestamped bookkeeping (last-prompt, cost-state) when it leaves a chat, which would
+    // move that chat's folder to the top whenever the user switches chats. A big file's head turns are old: tail only.
+    // shortcut: a tail with no turn in it (huge api-request-blob lines) falls back to the mtime; read further back like readWorktree if those chats still jump.
+    const turnTimes = (size > headBytes ? tail : head)
+      .filter((r) => r.type === 'user' || r.type === 'assistant').map((r) => Date.parse(String(r.timestamp))).filter((t) => !isNaN(t));
+    const lastActivity = turnTimes.length ? Math.max(...turnTimes) : mtimeMs;
+    return { sessionId, file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity, apiError };
   } catch {
     return null;
   } finally {

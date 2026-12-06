@@ -76,6 +76,26 @@ describe('readSessionMeta', () => {
     expect((await readSessionMeta(f))!.apiError).toBe(false);
   });
 
+  it('dates activity by the newest turn, not by bookkeeping records Claude appends when it leaves the chat', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, lines([
+      { type: 'user', timestamp: '2026-12-06T13:50:00.000Z' },
+      { type: 'assistant', timestamp: '2026-12-06T13:53:17.000Z' },
+      { type: 'attachment', timestamp: '2026-12-06T13:52:00.000Z' },
+      { type: 'last-prompt', lastPrompt: 'hi' },
+      { type: 'cost-state' },
+    ]));
+    expect((await readSessionMeta(f))!.lastActivity).toBe(Date.parse('2026-12-06T13:53:17.000Z'));
+    const g = await tmpFile(`${ID}.jsonl`, lines([{ type: 'last-prompt', lastPrompt: 'hi' }]));
+    expect((await readSessionMeta(g))!.lastActivity).toBe((await fs.stat(g)).mtimeMs); // no turn yet: the file time
+  });
+
+  it('dates a file larger than the head by its tail, never by an old head turn', async () => {
+    const filler = JSON.stringify({ type: 'progress', text: 'x'.repeat(1000) }) + '\n';
+    const f = await tmpFile(`${ID}.jsonl`, lines([{ type: 'user', timestamp: '2020-01-01T00:00:00.000Z' }]) + filler.repeat(100)
+      + lines([{ type: 'assistant', timestamp: '2026-12-06T13:53:17.000Z' }]));
+    expect((await readSessionMeta(f))!.lastActivity).toBe(Date.parse('2026-12-06T13:53:17.000Z'));
+  });
+
   it('finds an API error at the end of a file larger than the head', async () => {
     const filler = JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) }) + '\n';
     const f = await tmpFile(`${ID}.jsonl`, filler.repeat(200) + JSON.stringify({ type: 'assistant', isApiErrorMessage: true }) + '\n');
