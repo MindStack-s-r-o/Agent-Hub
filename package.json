@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Control Claude Code across all your workspaces from one window.",
   "author": "MindStack s.r.o.",
   "private": true,
