@@ -32,6 +32,7 @@ import { StateStore } from './state.js';
 import { Updater, fileLogger, type UpdaterBackend } from './updater.js';
 import { PARTITION, ViewManager } from './views.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
+import { vscodeTitleReader } from './vscodeTitles.js';
 
 const dataDir = hubDataDir();
 const appDir = app.getAppPath();
@@ -55,7 +56,7 @@ const changed = () => toChrome('hub:changed');
 function setProgress(text: string | null): void { progress = text === null ? null : redactToken(text); toChrome('hub:progress', progress); }
 
 let state: StateStore; // loaded in start(), before any handler can run
-const index = new SessionIndex(claudeDir());
+const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
 const helperServer = new HelperServer();
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;

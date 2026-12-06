@@ -17,6 +17,12 @@ it('indexes the fixture dir', async () => {
   expect(await idx.running()).toHaveLength(1);
 });
 
+it('uses VS Code titles in scanAll and meta', async () => {
+  const idx = new SessionIndex(FIX, () => true, () => new Map([[ID, 'From VS Code']]));
+  expect((await idx.scanAll())[0].title).toBe('From VS Code');
+  expect((await idx.meta(ID))?.title).toBe('From VS Code');
+});
+
 it('dedupes workspaces by folderKey, newest first', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-idx-'));
   const mk = async (folder: string, id: string, cwd: string, mtime: number) => {

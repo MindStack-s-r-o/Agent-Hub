@@ -37,6 +37,16 @@ describe('readSessionMeta', () => {
     expect((await readSessionMeta(f))?.title).toBe('Mine');
   });
 
+  it('uses the VS Code title over ai-title and last-prompt', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, '{"type":"ai-title","aiTitle":"Auto"}\n{"type":"last-prompt","lastPrompt":"continue"}\n');
+    expect((await readSessionMeta(f, { titleFor: (id) => (id === ID ? 'Coach access flags' : undefined) }))?.title).toBe('Coach access flags');
+  });
+
+  it('keeps a /rename custom-title over the VS Code title', async () => {
+    const f = await tmpFile(`${ID}.jsonl`, '{"type":"custom-title","customTitle":"Mine"}\n');
+    expect((await readSessionMeta(f, { titleFor: () => 'Coach access flags' }))?.title).toBe('Mine');
+  });
+
   it('falls back to the head ai-title, then to last-prompt (80 chars)', async () => {
     const f1 = await tmpFile(`${ID}.jsonl`, '{"type":"ai-title","aiTitle":"Head"}\n');
     expect((await readSessionMeta(f1))?.title).toBe('Head');

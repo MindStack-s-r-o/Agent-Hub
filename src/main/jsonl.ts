@@ -46,7 +46,7 @@ export async function readWorktree(file: string, opts: { startBytes?: number; ma
 /** Reads only the head and tail of a session file; never the whole of a large one. */
 export async function readSessionMeta(
   file: string,
-  opts: { headBytes?: number; tailBytes?: number } = {},
+  opts: { headBytes?: number; tailBytes?: number; titleFor?: (sessionId: string) => string | undefined } = {},
 ): Promise<SessionMeta | null> {
   const headBytes = opts.headBytes ?? 64 * 1024;
   const tailBytes = opts.tailBytes ?? 256 * 1024;
@@ -69,13 +69,16 @@ export async function readSessionMeta(
     }
     const first = (key: string) => [...head, ...tail].map((r) => str(r[key])).find(Boolean) ?? null;
     // /rename writes custom-title; Claude keeps appending ai-title after it, so the custom one wins regardless of order.
+    // VS Code's Agents window writes no title to the transcript; its own title ranks just below /rename.
+    const sessionId = path.basename(file, '.jsonl');
     const title = last(tail, 'custom-title', 'customTitle') ?? last(head, 'custom-title', 'customTitle')
+      ?? opts.titleFor?.(sessionId)
       ?? last(tail, 'ai-title', 'aiTitle') ?? last(head, 'ai-title', 'aiTitle')
       ?? (last(tail, 'last-prompt', 'lastPrompt') ?? last(head, 'last-prompt', 'lastPrompt'))?.slice(0, 80) ?? null;
     // A failed API call (limit, login, server) is written as a synthetic assistant record; the next prompt supersedes it.
     const lastTurn = [...head, ...tail].findLast((r) => r.type === 'user' || r.type === 'assistant');
     const apiError = lastTurn?.isApiErrorMessage === true;
-    return { sessionId: path.basename(file, '.jsonl'), file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs, apiError };
+    return { sessionId, file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity: mtimeMs, apiError };
   } catch {
     return null;
   } finally {
