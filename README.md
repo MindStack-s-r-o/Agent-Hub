@@ -22,8 +22,9 @@ Microsoft.
 
 ## Install
 
-You need Windows 10 or 11 and Claude Code (`claude.exe`), installed and signed in. Everything else comes with
-the installer. VS Code is optional: only **Open Folder in VS Code** uses it.
+You need Windows 10 or 11 and a Claude account. Everything else comes with the installer, Claude Code too: the
+Claude extension brings its own `claude.exe`. If you already use Claude Code, the hub shares its sign-in and
+chats (`~\.claude`). VS Code is optional: only **Open Folder in VS Code** uses it.
 
 1. Download **`MindStack-Agent-Hub-Setup-<version>.exe`** from the
    [latest release](https://github.com/MindStack-s-r-o/Agent-Hub/releases/latest).
