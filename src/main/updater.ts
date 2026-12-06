@@ -44,7 +44,8 @@ export class Updater {
   }
 
   install(): void {
-    if (this.current === 'ready') this.backend.quitAndInstall(true, true);
+    // Not silent: the install takes minutes with the old app already removed, and a silent one looked like an uninstall.
+    if (this.current === 'ready') this.backend.quitAndInstall(false, true);
   }
 
   private fail(e: unknown): void {

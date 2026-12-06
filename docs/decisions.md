@@ -330,12 +330,14 @@ The packaged app checks GitHub Releases (electron-updater) right after the windo
 fail (so a release that breaks on one machine can still fetch its fix), and every 4 hours, and downloads by itself. Help
 shows the version and one item that follows the updater: Check for Updates… → Checking for Updates… → Downloading Update… →
 Restart to Update; a dot marks Help once an update is downloaded. Restart to Update runs the hub's own shutdown first (the
-busy-chat warning, then the server tree is killed) and only then starts the installer, which restarts the hub; without a
-click the update installs silently at the next quit. A manual check answers in the message bar; automatic checks show
-nothing. The updater logs to `update.log` in the data folder. The development build has no updater and keeps its data in
+busy-chat warning, then the server tree is killed) and only then starts the installer with its progress window, which
+restarts the hub; without a click the update installs silently at the next quit. A manual check answers in the message
+bar; automatic checks show nothing. The updater logs to `update.log` in the data folder. The development build has no updater and keeps its data in
 `%APPDATA%\Agent Hub Dev`, so it runs next to an installed hub. **Rejected:** Windows notifications (need app-id setup and
 would repeat every 4 hours); an update setting like VS Code's `update.mode`.
-**Cost:** the silent install shows no progress, and starting the hub during it can start a half-replaced install; a server
+Restart to Update shows the installer because a silent one ran for minutes with the old app already removed and the Start
+menu shortcut broken, which looked like an uninstall (observed going from 0.1.2 to 0.1.3).
+**Cost:** the install at the next quit shows no progress, and starting the hub during it can start a half-replaced install; a server
 process that survives the shutdown would make the install fail to replace its files.
 
 ### D38. A merged version bump releases, after the tests pass — owner
