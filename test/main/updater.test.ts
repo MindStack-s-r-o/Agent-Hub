@@ -47,14 +47,14 @@ describe('Updater', () => {
     expect(u.state()).toBe('idle');
   });
 
-  it('available → downloading → ready; install() then quits and installs silently, restarting after', () => {
+  it('available → downloading → ready; install() then quits and runs the installer with its progress window, restarting after', () => {
     const { backend, u, states } = setup();
     u.check(false);
     backend.emit('update-available');
     backend.emit('update-downloaded');
     expect(states).toEqual(['checking', 'downloading', 'ready']);
     u.install();
-    expect(backend.quitAndInstall).toHaveBeenCalledWith(true, true);
+    expect(backend.quitAndInstall).toHaveBeenCalledWith(false, true);
   });
 
   it('check() while downloading does nothing', () => {
