@@ -176,7 +176,8 @@ const WEB =
   'a.registerAction({id:"clear-conversation",label:"Clear session"},"Context",()=>{e.createSession()}),t.commandRegistry.registerAction({id:"new-conversation",label:"New session",description:"Open a new session in a new tab or the sidebar",filterOnly:!0},"Context",()=>{if(!t.startNewConversationTab())e.createSession()}),t.commandRegistry.registerAction({id:"resume-conversation",label:"Resume session",description:"Continue a previous session",filterOnly:!0},"Context",()=>{s(!0)})},[e,t]);' +
   'x.registerAction({id:"export"},"Context",()=>{jt(!0)}),t.commandRegistry.registerAction({id:h6,label:"Open Claude in Terminal",description:"Open a new Claude instance in the Terminal",trailingComponent:d(xB,{size:24})},"Customize",()=>{t.openClaudeInTerminal(void 0,void 0,"bottom")}),t.commandRegistry.registerAction({id:Gs.btw,label:"/btw"},"Slash Commands",()=>{rv(e)})' +
   ';children:[d("button",{className:Is.popupOption,onClick:K,children:d("span",{className:Is.optionText,children:"Fork session from here"})}),F&&g(D,{children:[d("button",{className:Is.popupOption,onClick:U,children:d("span",{className:Is.optionText,children:"Rewind code to here"})}),d("button",{className:Is.popupOption,onClick:V,children:d("span",{className:Is.optionText,children:"Fork session and rewind code"})})]}),iW&&w()?d(iW.MenuKeys,{arrows:!0}):null]}' +
-  ';d(oot,{ariaLabel:"Session history",iconSize:20}),d(Tr,{ariaLabel:"New session",iconSize:20})';
+  ';d(oot,{ariaLabel:"Session history",iconSize:20}),d(Tr,{ariaLabel:"New session",iconSize:20})' +
+  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]';
 
 describe('patchWebviewJs', () => {
   it('drops the two fork buttons and the slash-menu new-chat entries, and keeps "Rewind code to here"', () => {
@@ -192,9 +193,15 @@ describe('patchWebviewJs', () => {
     expect(r.out).toContain('()=>{jt(!0)}),t.commandRegistry.registerAction({id:Gs.btw');
   });
 
+  it('never shows the worktree banner, whose "Open worktree" opens a window the hub blocks', () => {
+    const r = patchWebviewJs(WEB);
+    if (!r.ok) throw new Error(r.missing.join());
+    expect(r.out).toContain(';[!1&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]');
+  });
+
   it('names every anchor that is missing or appears twice', () => {
-    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal'] });
-    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal'] });
+    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
+    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
     expect(patchWebviewJs(WEB.replace('Fork session and rewind code', 'Other'))).toEqual({ ok: false, missing: ['fork+rewind'] });
   });
 });

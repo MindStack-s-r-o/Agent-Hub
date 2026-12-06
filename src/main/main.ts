@@ -1,4 +1,4 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,8 +30,9 @@ import { SessionIndex } from './sessionIndex.js';
 import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
 import { Updater, fileLogger, type UpdaterBackend } from './updater.js';
-import { ViewManager } from './views.js';
+import { PARTITION, ViewManager } from './views.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
+import { vscodeTitleReader } from './vscodeTitles.js';
 
 const dataDir = hubDataDir();
 const appDir = app.getAppPath();
@@ -55,7 +56,7 @@ const changed = () => toChrome('hub:changed');
 function setProgress(text: string | null): void { progress = text === null ? null : redactToken(text); toChrome('hub:progress', progress); }
 
 let state: StateStore; // loaded in start(), before any handler can run
-const index = new SessionIndex(claudeDir());
+const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
 const helperServer = new HelperServer();
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;
@@ -495,7 +496,9 @@ async function start(): Promise<void> {
   await writeFileAtomic(tokenFile, token);
 
   const serverDataDir = path.join(dataDir, 'server');
-  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir);
+  // The server sends its static files (the letterpress we rewrite among them) with a one-year max-age under a URL keyed by
+  // VSCodium's commit, which our vendor build does not change: a new vendor stamp must drop the editor's HTTP cache.
+  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir, () => session.fromPartition(PARTITION).clearCache());
   if (quitting) return;
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).

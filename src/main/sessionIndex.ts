@@ -8,7 +8,12 @@ import { readRegistry } from './registry.js';
 /** Read-only index over `<claudeDir>\projects` and `<claudeDir>\sessions`. */
 export class SessionIndex {
   private files = new Map<string, string>(); // sessionId -> file
-  constructor(private claudeDir: string, private isAlive?: (pid: number) => boolean) {}
+  constructor(private claudeDir: string, private isAlive?: (pid: number) => boolean, private titles?: () => Map<string, string>) {}
+
+  private opts() {
+    const t = this.titles?.();
+    return { titleFor: (id: string) => t?.get(id) };
+  }
 
   private async projectFiles(): Promise<string[]> {
     const root = path.join(this.claudeDir, 'projects');
@@ -21,23 +26,25 @@ export class SessionIndex {
   }
 
   async scanAll(): Promise<SessionMeta[]> {
-    const metas = (await Promise.all((await this.projectFiles()).map((f) => readSessionMeta(f)))).filter((m): m is SessionMeta => !!m);
+    const opts = this.opts();
+    const metas = (await Promise.all((await this.projectFiles()).map((f) => readSessionMeta(f, opts)))).filter((m): m is SessionMeta => !!m);
     for (const m of metas) this.files.set(m.sessionId, m.file);
     return metas.sort((a, b) => b.lastActivity - a.lastActivity);
   }
 
   // cwdHint is accepted for callers that know the workspace; the scan is cheap enough that it is unused.
   async meta(sessionId: string, _cwdHint?: string): Promise<SessionMeta | null> {
+    const opts = this.opts();
     const cached = this.files.get(sessionId);
     if (cached) {
-      const m = await readSessionMeta(cached);
+      const m = await readSessionMeta(cached, opts);
       if (m) return m;
       this.files.delete(sessionId);
     }
     const file = (await this.projectFiles()).find((f) => path.basename(f, '.jsonl') === sessionId);
     if (!file) return null;
     this.files.set(sessionId, file);
-    return readSessionMeta(file);
+    return readSessionMeta(file, opts);
   }
 
   async recentWorkspaces(): Promise<{ cwd: string; lastActivity: number }[]> {

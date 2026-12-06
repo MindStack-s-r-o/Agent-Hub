@@ -44,7 +44,7 @@ describe('prepareExtensionsDir', () => {
     write(path.join(data, 'server', 'extensions', 'claude.exe'), 'locked');
     const rm = vi.fn(async () => { throw Object.assign(new Error('resource busy'), { code: 'EBUSY' }); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await prepareExtensionsDir(vendor, data, rm as never);
+    await prepareExtensionsDir(vendor, data, undefined, rm as never);
     expect(rm).toHaveBeenCalledWith(path.join(data, 'server', 'extensions'), expect.anything());
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
@@ -54,9 +54,21 @@ describe('prepareExtensionsDir', () => {
     write(path.join(data, 'server', 'extensions-000000000000', 'claude.exe'), 'locked');
     const rm = vi.fn(async () => { throw Object.assign(new Error('resource busy'), { code: 'EBUSY' }); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const dir = await prepareExtensionsDir(vendor, data, rm as never);
+    const dir = await prepareExtensionsDir(vendor, data, undefined, rm as never);
     expect(rm).toHaveBeenCalled();
     expect(fs.existsSync(path.join(dir, 'a.b-1.0.0', 'package.json'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('calls onNewStamp for a new stamp only, and a failing one does not stop the folder', async () => {
+    const onNew = vi.fn(async () => { throw new Error('cache locked'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const dir = await prepareExtensionsDir(vendor, data, onNew);
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    expect(fs.existsSync(path.join(dir, 'a.b-1.0.0', 'package.json'))).toBe(true);
+    await prepareExtensionsDir(vendor, data, onNew);
+    expect(onNew).toHaveBeenCalledTimes(1); // same stamp: the folder is reused, nothing to drop
     warn.mockRestore();
   });
 
