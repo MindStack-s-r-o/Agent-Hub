@@ -1138,7 +1138,7 @@ describe('listItem', () => {
   it('builds the row from the session, its meta and state', () => {
     const s = state.state.sessions[0]!;
     expect(listItem(s, { title: 'T', lastActivity: 5 } as SessionMeta, 'idle', true)).toEqual({
-      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, archived: false, state: 'idle', live: true,
+      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, addedAt: Date.parse(s.addedAt), archived: false, state: 'idle', live: true,
     });
     expect(listItem(s, null, 'stopped', false)).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
   });
