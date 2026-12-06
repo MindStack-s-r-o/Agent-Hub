@@ -15,11 +15,11 @@ export function vscodeTitleReader(dbPath: string, open = (p: string) => new Data
   let key = '';
   let titles = new Map<string, string>();
   return () => {
-    const db = mtime(dbPath);
-    if (db === undefined) return titles;
-    const now = `${db}|${mtime(dbPath + '-wal') ?? 0}`;
-    if (now === key) return titles;
     try {
+      const db = mtime(dbPath);
+      if (db === undefined) return titles;
+      const now = `${db}|${mtime(dbPath + '-wal') ?? 0}`;
+      if (now === key) return titles;
       const conn = open(dbPath);
       try {
         const next = new Map<string, string>();

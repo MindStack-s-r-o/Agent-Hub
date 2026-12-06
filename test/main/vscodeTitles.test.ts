@@ -48,6 +48,10 @@ describe('vscodeTitleReader', () => {
     expect(vscodeTitleReader(junk)().size).toBe(0);
   });
 
+  it('returns an empty map when checking the file fails (EPERM, bad path)', () => {
+    expect(vscodeTitleReader('C:/x\0y.db')().size).toBe(0);
+  });
+
   it('re-reads after the database changes', () => {
     const file = tmpDb([[{ sdkSessionId: 'a' }, { data: { summary: 'A' } }]]);
     const read = vscodeTitleReader(file);
