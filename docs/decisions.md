@@ -340,11 +340,13 @@ process that survives the shutdown would make the install fail to replace its fi
 The Tests workflow (build and every test on Windows) runs on each pull request and each push to `main`; GitHub-hosted
 runners are free for this public repository. After a successful Tests run on `main`, the Release workflow takes the tested
 commit and releases only if `package.json`'s version is `x.y.z` and higher than every `v*` tag. It packages the app, checks
-the vendor files, smoke-tests the packaged exe, builds the installer from that same folder, uploads it with `latest.yml` and
-the `.blockmap` to a **draft** release, writes the draft's description (an install note plus GitHub's list of pull requests
-merged since the previous release, only into an empty description), and tags the commit `v<version>` last, so a failed run
-leaves no tag and the next one retries. A person publishes the draft; installed hubs see only published releases. Pull
-request titles are the changelog. **Rejected:** releasing on a pushed tag (one more manual step, and a tag could disagree
+the vendor files, smoke-tests the packaged exe, builds the installer from that same folder, and creates one **draft**
+release with the installer, `latest.yml` and the `.blockmap` and its description (an install note plus GitHub's list of pull
+requests merged since the previous release). A draft left by a failed run is replaced, keeping its description. The commit
+is tagged `v<version>` last, so a failed run leaves no tag and the next one retries. electron-builder only builds: its own
+upload creates two drafts at once (two publishers race, electron-builder 26.18), and editing a draft's description without
+its tag resets the tag. A person publishes the draft as a full release, not a pre-release: installed hubs and the README's
+download link see only the latest full release. Pull request titles are the changelog. **Rejected:** releasing on a pushed tag (one more manual step, and a tag could disagree
 with `package.json`); a curated CHANGELOG file (work in every pull request, and stale when forgotten).
 **Cost:** pre-release versions (`x.y.z-beta`) are refused; keep old releases, since an update downloads only the changed
 parts by comparing with the previous release's `.blockmap`.

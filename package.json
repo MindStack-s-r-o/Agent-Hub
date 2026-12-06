@@ -60,6 +60,7 @@
       "icon": "assets/icon.ico"
     },
     "nsis": {
+      "artifactName": "MindStack-Agent-Hub-Setup-${version}.${ext}",
       "oneClick": true,
       "perMachine": false
     },
