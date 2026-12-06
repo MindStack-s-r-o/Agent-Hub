@@ -17,7 +17,7 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'waitFor'>;
-  views: { show(): void; reveal(): void; reload(): void };
+  views: { show(): void; reveal(): void; hide(): void; reload(): void };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
   /** Opens a file at a line in desktop VS Code's window for the folder. null: no VS Code installation was found. */
@@ -323,6 +323,8 @@ export class Hub extends EventEmitter {
       this.emit('changed');
     }
     if (this.showing.sessionId === sessionId) this.showing = {};
+    // Nothing on screen: VS Code has put the next tab forward, so hide the editor and let the hub's "Select a session" panel show.
+    if (!this.showing.sessionId && !this.showing.pendingId) { this.d.views.hide(); this.emit('changed'); }
     this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
     return 'closed';
   }

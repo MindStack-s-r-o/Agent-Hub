@@ -76,6 +76,9 @@ export class ViewManager {
     if (this.loading && this.view) { this.loading = false; this.view.setVisible(true); }
   }
 
+  /** Uncovers the hub's own panel behind the editor; the next show() brings the editor back. */
+  hide(): void { this.view?.setVisible(false); }
+
   /** The editor page, while it exists. */
   contents(): WebContents | null { return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null; }
 

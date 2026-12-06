@@ -29,7 +29,7 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; reloaded: number };
+let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; hidden: number; reloaded: number };
 let hub: Hub;
 let nowMs: number;
 let focusedFlag: boolean;
@@ -49,13 +49,13 @@ beforeEach(async () => {
     helpers: {
       waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
     },
-    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, reload: () => { d.reloaded++; } },
+    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, hide: () => { d.hidden++; }, reload: () => { d.reloaded++; } },
     openFolder: async (f) => { opened.push(f); },
     openFile: async (f, file, line) => { fileOpens.push([f, file, line]); },
     hubPids: async () => new Set([10]),
     ui: { notify: (level, text) => { notes.push(text); levels.push(level); }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50, focused: () => focusedFlag,
-    opened, notes, levels, shown: 0, revealed: 0, reloaded: 0,
+    opened, notes, levels, shown: 0, revealed: 0, hidden: 0, reloaded: 0,
   };
   hub = new Hub(d);
 });
@@ -659,6 +659,17 @@ describe('close', () => {
     expect(await hub.close(S)).toBe('closed');
     expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['closeActive', undefined]]);
     expect(d.revealed).toBe(1);
+  });
+
+  it('hides the editor when nothing is on screen after the stop, not when another chat still is', async () => {
+    registry = [run(10, S, CWD), run(10, S2, CWD)];
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    await hub.selectSession(S);
+    await hub.close(S2); // a chat in the background: S stays on screen
+    expect(d.hidden).toBe(0);
+    await hub.close(S); // the chat on screen: VS Code would put S2 forward, the hub shows its own panel instead
+    expect(d.hidden).toBe(1);
+    expect(hub.view().showing).toEqual({});
   });
 
   it('does nothing for a chat that does not run in the hub', async () => {
