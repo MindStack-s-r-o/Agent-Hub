@@ -8,10 +8,10 @@ const show = (t: TreeNode[]) => t.map((n) => n.kind === 'row' ? n.item.sessionId
 const open = { filter: 'all', collapsed: new Set<string>(), archivedOpen: true } as const;
 
 describe('buildTree', () => {
-  it('groups live rows by folder, most recently added folder first, then one Archived node grouped by folder', () => {
+  it('groups live rows by folder, folders alphabetically, then one Archived node grouped by folder', () => {
     const t = buildTree([item({ sessionId: '1', cwd: 'C:\\R\\A', addedAt: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', addedAt: 5 }),
       item({ sessionId: '3', archived: true })], open);
-    expect(show(t)).toEqual(['f:B:false', '2', 'f:A:false', '1', 'archived:1', 'f:A:true', '3']);
+    expect(show(t)).toEqual(['f:A:false', '1', 'f:B:false', '2', 'archived:1', 'f:A:true', '3']);
   });
 
   it('puts the most recently added row first within a folder and matches folders case-insensitively', () => {
@@ -19,16 +19,23 @@ describe('buildTree', () => {
     expect(show(t)).toEqual(['f:A:false', '2', '1']);
   });
 
-  it('activity does not move folders or rows: only the order they were added in counts', () => {
+  it('activity does not move folders or rows: rows go by the order they were added in', () => {
     const t = buildTree([item({ sessionId: '1', addedAt: 1, lastActivity: 99 }), item({ sessionId: '2', addedAt: 2 }),
       item({ sessionId: '3', cwd: 'C:\R\B', workspaceName: 'B', addedAt: 3, lastActivity: 50 }), item({ sessionId: '4', cwd: 'C:\R\C', workspaceName: 'C', addedAt: 0, lastActivity: 100 })], open);
-    expect(show(t)).toEqual(['f:B:false', '3', 'f:A:false', '2', '1', 'f:C:false', '4']);
+    expect(show(t)).toEqual(['f:A:false', '2', '1', 'f:B:false', '3', 'f:C:false', '4']);
+  });
+
+  it('sorts folders by name ignoring case, live and archived alike; same names by path', () => {
+    const w = (id: string, cwd: string, archived = false) => item({ sessionId: id, cwd, workspaceName: cwd.split('\\').pop()!, archived, addedAt: Number(id) });
+    const t = buildTree([w('1', 'C:\\R\\beta'), w('2', 'C:\\R\\Alpha'), w('3', 'D:\\X\\App'), w('4', 'C:\\Y\\App'),
+      w('5', 'C:\\R\\gamma', true), w('6', 'C:\\R\\Delta', true)], open);
+    expect(show(t)).toEqual(['f:Alpha:false', '2', 'f:App:false', '4', 'f:App:false', '3', 'f:beta:false', '1', 'archived:2', 'f:Delta:true', '6', 'f:gamma:true', '5']);
   });
 
   it('a collapsed folder keeps its node and hides its rows; a closed Archived hides everything under it', () => {
     const items = [item({ sessionId: '1', cwd: 'C:\\R\\A', addedAt: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', addedAt: 5 }), item({ sessionId: '3', archived: true })];
     const t = buildTree(items, { filter: 'all', collapsed: new Set([folderKey('C:\\R\\A')]), archivedOpen: false });
-    expect(show(t)).toEqual(['f:B:false', '2', 'f:A:false', 'archived:1']);
+    expect(show(t)).toEqual(['f:A:false', 'f:B:false', '2', 'archived:1']);
     expect(t.find((n) => n.kind === 'folder' && n.name === 'A')).toMatchObject({ collapsed: true });
     expect(t.find((n) => n.kind === 'archived')).toMatchObject({ collapsed: true });
   });

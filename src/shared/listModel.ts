@@ -11,8 +11,10 @@ export type TreeNode =
 function folders(items: HubListItem[], archived: boolean, collapsed: Set<string>): TreeNode[] {
   const by = new Map<string, HubListItem[]>();
   for (const i of items) by.set(folderKey(i.cwd), [...(by.get(folderKey(i.cwd)) ?? []), i]);
-  const newest = (g: HubListItem[]) => Math.max(...g.map((i) => i.addedAt));
-  return [...by.entries()].sort(([, a], [, b]) => newest(b) - newest(a)).flatMap(([k, g]) => {
+  // Folders by name (same name: by path), so they never move; rows inside them newest-added first.
+  const byName = ([ka, a]: [string, HubListItem[]], [kb, b]: [string, HubListItem[]]) =>
+    a[0]!.workspaceName.localeCompare(b[0]!.workspaceName, undefined, { sensitivity: 'base' }) || ka.localeCompare(kb);
+  return [...by.entries()].sort(byName).flatMap(([k, g]) => {
     const key = archived ? `archived\\${k}` : k;
     const isCollapsed = collapsed.has(key);
     const rows = [...g].sort((a, b) => b.addedAt - a.addedAt);
