@@ -55,6 +55,7 @@ Setup for the whole run:
 
 10. In the chat panel: the New session and Session history buttons are not there; the message actions
     menu has no Fork items; typing `/` lists no New session, Resume session or Open Claude in Terminal.
+    A chat in a git worktree shows no "This session is in worktree" banner.
     Ctrl+N and Ctrl+Shift+T do nothing, and Ctrl+Shift+Esc opens no Claude panel or editor action
     (Windows Task Manager is the OS; ignore it). Ctrl+W, Ctrl+Shift+W and Ctrl+F4 do nothing, also
     with focus inside the chat. AltGr combinations still type characters. The command palette is off (check 20). The sidebar, secondary sidebar
