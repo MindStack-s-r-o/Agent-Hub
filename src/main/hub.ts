@@ -47,7 +47,7 @@ const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? 
 export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState, live: boolean): HubListItem {
   return {
     sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: folderName(s.cwd),
-    title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt),
+    title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt), addedAt: Date.parse(s.addedAt),
     archived: s.archived, state, live,
   };
 }
@@ -56,7 +56,7 @@ export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState,
 export function pendingItem(p: PendingChat): HubListItem {
   return {
     sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
-    lastActivity: p.requestedAt, archived: false, state: 'idle', live: false,
+    lastActivity: p.requestedAt, addedAt: p.requestedAt, archived: false, state: 'idle', live: false,
   };
 }
 

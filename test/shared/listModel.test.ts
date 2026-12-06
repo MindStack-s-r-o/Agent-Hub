@@ -3,24 +3,30 @@ import { buildTree, counts, relTime, stateWords, type TreeNode } from '../../src
 import { folderKey } from '../../src/shared/paths.js';
 import type { HubListItem } from '../../src/shared/types.js';
 
-const item = (o: Partial<HubListItem>): HubListItem => ({ sessionId: 'id', pendingId: null, cwd: 'C:\\R\\A', workspaceName: 'A', title: 't', lastActivity: 0, archived: false, state: 'stopped', live: false, ...o });
+const item = (o: Partial<HubListItem>): HubListItem => ({ sessionId: 'id', pendingId: null, cwd: 'C:\\R\\A', workspaceName: 'A', title: 't', lastActivity: 0, addedAt: 0, archived: false, state: 'stopped', live: false, ...o });
 const show = (t: TreeNode[]) => t.map((n) => n.kind === 'row' ? n.item.sessionId : n.kind === 'folder' ? `f:${n.name}:${n.archived}` : `archived:${n.count}`);
 const open = { filter: 'all', collapsed: new Set<string>(), archivedOpen: true } as const;
 
 describe('buildTree', () => {
-  it('groups live rows by folder, newest folder first, then one Archived node grouped by folder', () => {
-    const t = buildTree([item({ sessionId: '1', cwd: 'C:\\R\\A', lastActivity: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', lastActivity: 5 }),
+  it('groups live rows by folder, most recently added folder first, then one Archived node grouped by folder', () => {
+    const t = buildTree([item({ sessionId: '1', cwd: 'C:\\R\\A', addedAt: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', addedAt: 5 }),
       item({ sessionId: '3', archived: true })], open);
     expect(show(t)).toEqual(['f:B:false', '2', 'f:A:false', '1', 'archived:1', 'f:A:true', '3']);
   });
 
-  it('puts rows newest first within a folder and matches folders case-insensitively', () => {
-    const t = buildTree([item({ sessionId: '1', lastActivity: 1 }), item({ sessionId: '2', cwd: 'c:/r/a/', lastActivity: 9 })], open);
+  it('puts the most recently added row first within a folder and matches folders case-insensitively', () => {
+    const t = buildTree([item({ sessionId: '1', addedAt: 1 }), item({ sessionId: '2', cwd: 'c:/r/a/', addedAt: 9 })], open);
     expect(show(t)).toEqual(['f:A:false', '2', '1']);
   });
 
+  it('activity does not move folders or rows: only the order they were added in counts', () => {
+    const t = buildTree([item({ sessionId: '1', addedAt: 1, lastActivity: 99 }), item({ sessionId: '2', addedAt: 2 }),
+      item({ sessionId: '3', cwd: 'C:\R\B', workspaceName: 'B', addedAt: 3, lastActivity: 50 }), item({ sessionId: '4', cwd: 'C:\R\C', workspaceName: 'C', addedAt: 0, lastActivity: 100 })], open);
+    expect(show(t)).toEqual(['f:B:false', '3', 'f:A:false', '2', '1', 'f:C:false', '4']);
+  });
+
   it('a collapsed folder keeps its node and hides its rows; a closed Archived hides everything under it', () => {
-    const items = [item({ sessionId: '1', cwd: 'C:\\R\\A', lastActivity: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', lastActivity: 5 }), item({ sessionId: '3', archived: true })];
+    const items = [item({ sessionId: '1', cwd: 'C:\\R\\A', addedAt: 1 }), item({ sessionId: '2', cwd: 'C:\\R\\B', workspaceName: 'B', addedAt: 5 }), item({ sessionId: '3', archived: true })];
     const t = buildTree(items, { filter: 'all', collapsed: new Set([folderKey('C:\\R\\A')]), archivedOpen: false });
     expect(show(t)).toEqual(['f:B:false', '2', 'f:A:false', 'archived:1']);
     expect(t.find((n) => n.kind === 'folder' && n.name === 'A')).toMatchObject({ collapsed: true });

@@ -11,11 +11,11 @@ export type TreeNode =
 function folders(items: HubListItem[], archived: boolean, collapsed: Set<string>): TreeNode[] {
   const by = new Map<string, HubListItem[]>();
   for (const i of items) by.set(folderKey(i.cwd), [...(by.get(folderKey(i.cwd)) ?? []), i]);
-  const newest = (g: HubListItem[]) => Math.max(...g.map((i) => i.lastActivity));
+  const newest = (g: HubListItem[]) => Math.max(...g.map((i) => i.addedAt));
   return [...by.entries()].sort(([, a], [, b]) => newest(b) - newest(a)).flatMap(([k, g]) => {
     const key = archived ? `archived\\${k}` : k;
     const isCollapsed = collapsed.has(key);
-    const rows = [...g].sort((a, b) => b.lastActivity - a.lastActivity);
+    const rows = [...g].sort((a, b) => b.addedAt - a.addedAt);
     return [{ kind: 'folder', key, name: rows[0]!.workspaceName, cwd: rows[0]!.cwd, archived, collapsed: isCollapsed } as TreeNode,
       ...(isCollapsed ? [] : rows.map((item): TreeNode => ({ kind: 'row', item })))];
   });
