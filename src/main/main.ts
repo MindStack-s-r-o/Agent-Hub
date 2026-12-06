@@ -24,7 +24,7 @@ import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './lay
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
 import { claudeDir, hubDataDir } from './paths.js';
-import { descendants, listProcesses, memoLast } from './processTree.js';
+import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
 import { hubShortcut } from './shortcuts.js';
@@ -530,7 +530,7 @@ async function start(): Promise<void> {
 
   // listProcesses spawns PowerShell (~1.3 s). Callers only ask about the registry's chats, and whether a running chat is
   // the hub's does not change: list again only when that set changes.
-  const listHubPids = memoLast(() => listProcesses(env).then((procs) => (sw.pid === undefined ? new Set<number>() : descendants(procs, sw.pid))));
+  const listHubPids = memoLast(() => listProcesses(env).then((procs) => (sw.pid === undefined ? new Set<number>() : descendants(procs, sw.pid, chatBoundary))));
   const hubPids = (running: RunningSession[]) => listHubPids(running.map((r) => `${r.pid}:${r.sessionId}`).sort().join());
 
   const h = new Hub({
