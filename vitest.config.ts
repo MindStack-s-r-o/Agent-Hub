@@ -1,4 +1,4 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
-// Worktrees under .worktrees/ hold whole copies of the repo; without this every run also runs their tests.
-export default defineConfig({ test: { exclude: [...configDefaults.exclude, '.worktrees/**'] } });
+// .worktrees/ holds whole copies of the repo and .temp/ holds scratch files; neither is this checkout's suite.
+export default defineConfig({ test: { exclude: [...configDefaults.exclude, '.worktrees/**', '.temp/**'] } });
