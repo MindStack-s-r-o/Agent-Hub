@@ -38,7 +38,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   const dbgFile = path.join(path.dirname(noFolder), 'stop-debug.log'); // [DEBUG-st0p]
-  const dbg = (what: string) => { try { if ((fs.statSync(dbgFile, { throwIfNoEntry: false })?.size ?? 0) > 5_000_000) return; fs.appendFileSync(dbgFile, `${new Date().toISOString()} ${what} ${JSON.stringify(tabInfos())}\n`); } catch { /* [DEBUG-st0p] */ } };
+  const dbg = (what: string) => { try { if ((fs.statSync(dbgFile, { throwIfNoEntry: false })?.size ?? 0) > 5_000_000) fs.renameSync(dbgFile, dbgFile.replace(/\.log$/, '.old.log')); fs.appendFileSync(dbgFile, `${new Date().toISOString()} ${what} ${JSON.stringify(tabInfos())}\n`); } catch { /* [DEBUG-st0p] */ } };
 
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
