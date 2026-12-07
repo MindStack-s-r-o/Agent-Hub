@@ -87,6 +87,16 @@ export class ViewManager {
   /** The editor page, while it exists. */
   contents(): WebContents | null { return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null; }
 
+  /** Whether the editor's bottom panel is showing (the chat terminal lives there); null: no editor page, or the check failed. */
+  async panelVisible(): Promise<boolean | null> {
+    const wc = this.contents();
+    if (!wc) return null;
+    try { return !!(await wc.executeJavaScript("!document.querySelector('.monaco-workbench')?.classList.contains('nopanel')")); } catch { return null; }
+  }
+
+  /** Gives keyboard focus to the editor page. */
+  focus(): void { this.contents()?.focus(); }
+
   reload(): void {
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.reload();
   }

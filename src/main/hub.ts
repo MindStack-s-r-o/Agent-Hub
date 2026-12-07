@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing } from '../shared/types.js';
-import { isUuid } from '../shared/protocol.js';
+import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
+import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { readWorktree } from './jsonl.js';
@@ -16,8 +16,14 @@ import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newCha
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
-  helpers: Pick<HelperServer, 'waitFor'>;
-  views: { show(): void; reveal(): void; hide(): void; reload(): void };
+  helpers: Pick<HelperServer, 'waitFor' | 'get'>;
+  views: {
+    show(): void; reveal(): void; hide(): void; reload(): void;
+    /** Whether the editor's bottom panel shows; null: no editor page, or the check failed. */
+    panelVisible(): Promise<boolean | null>;
+    /** Keyboard focus to the editor page. */
+    focus(): void;
+  };
   /** null: no VS Code installation was found. */
   openFolder: ((folder: string) => Promise<void>) | null;
   /** Opens a file at a line in desktop VS Code's window for the folder. null: no VS Code installation was found. */
@@ -40,6 +46,23 @@ const EMBEDDED = 'embedded';
 
 /** ids with `last` moved to the end (when present), so the chat that should end up on screen opens last. */
 const lastOf = (ids: string[], last: string | undefined): string[] => [...ids.filter((id) => id !== last), ...ids.filter((id) => id === last)];
+
+// The question of a stop: one text for what would be cut off (the chat, its terminal, or both).
+interface StopAsk { chat: string; terminal: string; both: string; buttons: [string, string] }
+const STOP_ASK: StopAsk = {
+  chat: 'This chat is still working. Stopping it ends what it is doing.',
+  terminal: "This chat's terminal is still running a command. Stopping the chat ends it.",
+  both: 'This chat is still working and its terminal is running a command. Stopping it ends both.',
+  buttons: ['Stop', 'Cancel'],
+};
+const ARCHIVE_ASK: StopAsk = {
+  chat: 'This chat is still working. Archiving stops it.',
+  terminal: "This chat's terminal is still running a command. Archiving the chat ends it.",
+  both: 'This chat is still working and its terminal is running a command. Archiving stops both.',
+  buttons: ['Archive', 'Cancel'],
+};
+// Helper calls about terminals must answer quickly: they never hold up what the user clicked.
+const TERMINAL_TIMEOUT_MS = 2000;
 
 const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
 
@@ -80,6 +103,7 @@ export class Hub extends EventEmitter {
   private frozen = false; // quitting: the editor tree is being killed, so captures must not save what they see
   private userPicked = false; // the user selected or started a chat: restore must not take the screen from it
   private afterReload: string[] | undefined; // chats running when Reload editor ran: reopened once the helper is back
+  private panelHidden = new Set<string>(); // chats whose terminal panel the user hid: it stays hidden when the chat comes back
 
   constructor(private d: HubDeps) { super(); }
 
@@ -139,6 +163,7 @@ export class Hub extends EventEmitter {
       // The user picked a chat meanwhile: the reopens after it covered it, so put it back on screen.
       const picked = this.userPicked && this.d.state.state.sessions.find((s) => s.sessionId === this.showing.sessionId);
       if (picked) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { sessionId: picked.sessionId, folder: picked.cwd })));
+      await this.serial(EMBEDDED, () => this.showTerminalFor(this.showing.sessionId));
     })();
   }
 
@@ -198,8 +223,10 @@ export class Hub extends EventEmitter {
       // An archived chat never opens as archived: opening it unarchives it.
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
+      await this.rememberPanel();
       await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
       this.setShowing(sessionId);
+      await this.showTerminalFor(sessionId);
       this.d.state.update(sessionId, { attention: false });
       await this.commit();
       return 'opened';
@@ -221,6 +248,7 @@ export class Hub extends EventEmitter {
       try {
         await this.inEmbedded((c) => c.call('new', { folder }));
         this.showing = { pendingId: p.pendingId };
+        await this.showTerminalFor(undefined);
       } catch (e) {
         this.pending = this.pending.filter((x) => x !== p);
         throw e;
@@ -242,6 +270,68 @@ export class Hub extends EventEmitter {
     if (reloaded?.length) return this.reopenAll(lastOf(reloaded, this.showing.sessionId));
     const id = this.showing.sessionId;
     if (id && this.d.state.state.sessions.some((s) => s.sessionId === id && !s.archived)) await this.selectSession(id);
+  }
+
+  /**
+   * Opens the terminal of the chat on screen, or of `sessionId` (selected first; a refused select opens nothing). With the
+   * panel already showing that chat's terminal, hides the panel instead. Does nothing for a chat that does not run here.
+   */
+  async openTerminal(sessionId?: string): Promise<void> {
+    if (sessionId !== undefined && sessionId !== this.showing.sessionId && await this.selectSession(sessionId) !== 'opened') return;
+    return this.serial(EMBEDDED, async () => {
+      const id = this.showing.sessionId; // resolved here: it can change while a switch waits in the queue
+      const s = id && this.live.has(id) ? this.d.state.state.sessions.find((x) => x.sessionId === id) : undefined;
+      if (!id || !s || !this.d.helpers.get()) return;
+      if ((await this.terminals()).some((t) => t.sessionId === id) && await this.d.views.panelVisible() === true) {
+        await this.term('showTerminal', { sessionId: id, visible: false });
+        this.panelHidden.add(id);
+        return;
+      }
+      await this.term('terminal', { sessionId: id, folder: await this.terminalFolder(s) });
+      this.panelHidden.delete(id);
+      this.d.views.focus(); // the terminal took DOM focus inside the page, which is not keyboard focus while the sidebar has it
+    });
+  }
+
+  /** Whether the chat's terminal is running a command; false without a helper or an answer. */
+  async terminalBusy(sessionId: string): Promise<boolean> {
+    return (await this.terminals().catch((): TerminalInfo[] => [])).some((t) => t.sessionId === sessionId && t.busy);
+  }
+
+  /** The chat's worktree (as of now), or for a chat in a repository subfolder the same subfolder of it when it exists. */
+  private async terminalFolder(s: HubSession): Promise<string> {
+    const w = await this.worktreeOf(s);
+    if (!w) return s.cwd;
+    const sub = path.win32.resolve(w.wt, path.win32.relative(w.top, s.cwd));
+    return statSync(sub, { throwIfNoEntry: false })?.isDirectory() ? sub : w.wt;
+  }
+
+  /** A terminal command on the current helper connection: never waits for one or reveals the editor. undefined without one. */
+  private term(cmd: Command, args?: CmdArgs): Promise<unknown> {
+    return Promise.resolve(this.d.helpers.get()?.call(cmd, args, TERMINAL_TIMEOUT_MS));
+  }
+
+  /** The chats that have a terminal. Throws when the helper fails or does not answer; [] without a connection. */
+  private async terminals(): Promise<TerminalInfo[]> {
+    return ((await this.term('terminals')) as TerminalInfo[] | undefined) ?? [];
+  }
+
+  /** Shows the terminal panel as the chat last had it (hidden when the user hid it; a new chat has none). Best effort. */
+  private async showTerminalFor(id: string | undefined): Promise<void> {
+    try { await this.term('showTerminal', { sessionId: id, visible: id !== undefined && !this.panelHidden.has(id) }); }
+    catch (e) { console.warn('showTerminal failed:', e instanceof Error ? e.message : e); }
+  }
+
+  /** Before another chat takes the screen: whether the user had the panel showing for the one on it. */
+  private async rememberPanel(): Promise<void> {
+    const id = this.showing.sessionId;
+    const visible = id ? await this.d.views.panelVisible() : null;
+    if (id && visible !== null) { if (visible) this.panelHidden.delete(id); else this.panelHidden.add(id); }
+  }
+
+  private async endTerminal(sessionId: string): Promise<void> {
+    await this.term('closeTerminal', { sessionId });
+    this.panelHidden.delete(sessionId);
   }
 
   /** A chat panel opened without the hub asking for it (it has no project folder). */
@@ -273,7 +363,7 @@ export class Hub extends EventEmitter {
     this.session(sessionId);
     // Stop and archive in one step of the editor queue: a reopen queued behind it (restore) then sees the chat archived.
     return this.serial(EMBEDDED, async () => {
-      if (await this.stop(sessionId, { text: 'This chat is still working. Archiving stops it.', buttons: ['Archive', 'Cancel'] }) === 'cancelled') return 'cancelled';
+      if (await this.stop(sessionId, ARCHIVE_ASK) === 'cancelled') return 'cancelled';
       await this.setArchived(sessionId, true);
       if (this.showing.sessionId === sessionId) { this.showing = {}; this.emit('changed'); }
       return 'archived';
@@ -285,36 +375,53 @@ export class Hub extends EventEmitter {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
     return this.serial(this.folderLock(folder), async () => {
       const key = folderKey(folder);
-      const ids = this.d.state.state.sessions.filter((s) => folderKey(s.cwd) === key && !s.archived && !this.live.has(s.sessionId) && !this.restoring.has(s.sessionId)).map((s) => s.sessionId);
+      const terms = await this.terminals().catch((): TerminalInfo[] => []);
+      const busy = new Set(terms.filter((t) => t.busy).map((t) => t.sessionId)); // a running command is not cut off by a bulk archive
+      const ids = this.d.state.state.sessions.filter((s) => folderKey(s.cwd) === key && !s.archived && !this.live.has(s.sessionId) && !this.restoring.has(s.sessionId) && !busy.has(s.sessionId)).map((s) => s.sessionId);
       for (const id of ids) this.d.state.update(id, { archived: true });
       if (this.showing.sessionId && ids.includes(this.showing.sessionId)) this.showing = {};
       if (ids.length) await this.commit();
+      for (const id of ids) if (terms.some((t) => t.sessionId === id)) await this.endTerminal(id);
       return ids.length;
     });
   }
 
   /**
    * Stops a chat that runs in the hub editor by closing its panel (the chat stays in the list and can be opened again).
-   * 'none': it was not running here; 'cancelled': it was busy and the user said no. ask: the question for a busy chat (null: no question).
+   * Its terminal ends with it, also when the chat itself no longer runs here.
+   * 'none': it was not running here; 'cancelled': it (or its terminal) was busy and the user said no. ask: the question
+   * for a busy chat or terminal (null: no question).
    */
-  async close(sessionId: string, ask: { text: string; buttons: [string, string] } | null = { text: 'This chat is still working. Stopping it ends what it is doing.', buttons: ['Stop', 'Cancel'] }): Promise<'closed' | 'none' | 'cancelled'> {
+  async close(sessionId: string, ask: StopAsk | null = STOP_ASK): Promise<'closed' | 'none' | 'cancelled'> {
     this.session(sessionId);
     return this.serial(EMBEDDED, () => this.stop(sessionId, ask));
   }
 
   /** close() inside the editor queue. */
-  private async stop(sessionId: string, ask: { text: string; buttons: [string, string] } | null): Promise<'closed' | 'none' | 'cancelled'> {
+  private async stop(sessionId: string, ask: StopAsk | null): Promise<'closed' | 'none' | 'cancelled'> {
     const s = this.session(sessionId);
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
     const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
-    if (!mine.length) return 'none';
-    if (ask && mine.some((r) => r.status === 'busy') && await this.d.ui.confirm(ask.text, ask.buttons) !== 0) return 'cancelled';
+    // A terminal the helper cannot report on is treated as absent: stopping goes ahead without it.
+    const term = (await this.terminals().catch((): TerminalInfo[] => [])).find((t) => t.sessionId === sessionId);
+    if (!mine.length && !term) return 'none';
+    const chatBusy = mine.some((r) => r.status === 'busy'), termBusy = term?.busy === true;
+    if (ask && (chatBusy || termBusy) && await this.d.ui.confirm(chatBusy && termBusy ? ask.both : chatBusy ? ask.chat : ask.terminal, ask.buttons) !== 0) return 'cancelled';
+    if (mine.length) await this.stopLive(sessionId, s.cwd);
+    if (term) await this.endTerminal(sessionId);
+    // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
+    await this.showTerminalFor(this.showing.sessionId);
+    return mine.length ? 'closed' : 'none';
+  }
+
+  /** The part of stop() for a chat running in the hub editor. */
+  private async stopLive(sessionId: string, folder: string): Promise<void> {
     this.stopping.add(sessionId);
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {
-      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder: s.cwd }); await c.call('closeActive'); });
+      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder }); await c.call('closeActive'); });
     } catch (e) {
       this.stopping.delete(sessionId); // still running: its end of work stays news
       throw e;
@@ -326,7 +433,6 @@ export class Hub extends EventEmitter {
     // Nothing on screen: VS Code has put the next tab forward, so hide the editor and let the hub's "Select a session" panel show.
     if (!this.showing.sessionId && !this.showing.pendingId) { this.d.views.hide(); this.emit('changed'); }
     this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
-    return 'closed';
   }
 
   /** confirmed: the user already said yes to detaching, so a busy chat is stopped without asking again. */
