@@ -41,7 +41,7 @@ export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
   ...[T + 'switchTerminal', T + 'focusNext', T + 'focusPrevious', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => T + 'focusAtIndex' + n), T + 'focusTabs',
     T + 'join', T + 'joinActiveTab', T + 'unsplit', T + 'splitActiveTab', T + 'moveToEditor', T + 'moveIntoNewWindow', T + 'attachToSession',
     T + 'detachSession', T + 'killAll', W + 'movePanelToSecondarySideBar', W + 'movePanelToSidePanel', W + 'positionPanelBottom',
-    W + 'positionPanelLeft', W + 'positionPanelRight', W + 'positionPanelTop', W + 'output.toggleOutput', W + 'problems.focus',
+    W + 'positionPanelLeft', W + 'positionPanelRight', W + 'positionPanelTop', W + 'nextPanelView', W + 'previousPanelView', W + 'output.toggleOutput', W + 'problems.focus',
     'workbench.actions.view.problems', 'workbench.panel.markers.view.focus'],
   // Other views
   ...['workbench.view.explorer', 'revealInExplorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.view.debug',

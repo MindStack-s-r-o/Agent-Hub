@@ -419,6 +419,7 @@ export class Hub extends EventEmitter {
     if (!mine.length && !term) return 'none';
     const chatBusy = mine.some((r) => r.status === 'busy'), termBusy = term?.busy === true;
     if (ask && (chatBusy || termBusy) && await this.d.ui.confirm(chatBusy && termBusy ? ask.both : chatBusy ? ask.chat : ask.terminal, ask.buttons) !== 0) return 'cancelled';
+    await this.rememberPanel(); // a panel the user closed with its x is hidden for the chat on screen, whichever chat stops
     if (mine.length) await this.stopLive(sessionId, s.cwd);
     if (term) await this.endTerminal(sessionId);
     // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
@@ -575,16 +576,24 @@ export class Hub extends EventEmitter {
     await this.commit();
   }
 
-  /** A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it. Best effort. */
+  /**
+   * A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it.
+   * Best effort; the helper part runs in the editor queue and the capture does not wait for it.
+   */
   private async cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): Promise<void> {
     const pid = running.find((r) => r.sessionId === sessionId && hubPids.has(r.pid))?.pid;
     const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
     if (!old || old === sessionId) return;
-    if (this.showing.sessionId === old) this.setShowing(sessionId);
+    if (this.showing.sessionId === old) {
+      await this.rememberPanel(); // the new terminal shows only if the old one was showing
+      if (this.showing.sessionId === old) this.setShowing(sessionId);
+    }
     if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
-    const visible = this.showing.sessionId === sessionId && !this.panelHidden.has(sessionId);
-    try { await this.term('restartTerminal', { from: old, sessionId, visible }); }
-    catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }
+    void this.serial(EMBEDDED, async () => {
+      const visible = this.showing.sessionId === sessionId && !this.panelHidden.has(sessionId);
+      try { await this.term('restartTerminal', { from: old, sessionId, visible }); }
+      catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }
+    }).catch(() => {});
   }
 
   /** Takes a capture's live chats: flags chats that stopped working unseen, and records open/working for the restore. */

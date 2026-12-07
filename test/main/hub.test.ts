@@ -1328,19 +1328,30 @@ describe('chat terminal', () => {
     it('restarts the terminal for the new id and moves the screen to it', async () => {
       await onScreen(); // pid 10 runs S
       registry = [run(10, S3, CWD)]; await hub.refresh(); // /clear: the same process, a new id
-      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: true }]);
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: true }]));
       embedded!.calls.length = 0;
       await hub.openTerminal();
       expect(sent('terminal')).toEqual([{ sessionId: S3, folder: CWD }]);
     });
 
-    it('keeps a hidden panel hidden under the new id', async () => {
+    it('keeps a hidden panel hidden under the new id, also when the user closed it with its own button', async () => {
       await onScreen();
-      (hub as unknown as { panelHidden: Set<string> }).panelHidden.add(S);
+      panelShown = false; // hidden with the panel's x: the hub has not been told
       registry = [run(10, S3, CWD)]; await hub.refresh();
-      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]);
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
       const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
       expect([...hidden]).toEqual([S3]);
+    });
+
+    it('the restart runs in the editor queue, not inside the capture', async () => {
+      await onScreen();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      embedded!.call.mockImplementation(async (cmd: string) => { if (cmd === 'restartTerminal') await gate; return undefined; });
+      registry = [run(10, S3, CWD)];
+      await expect(hub.refresh()).resolves.toBeUndefined(); // does not wait for the helper
+      expect(hub.view().showing).toEqual({ sessionId: S3 });
+      release();
     });
 
     it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {
@@ -1349,7 +1360,7 @@ describe('chat terminal', () => {
       registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S2); embedded!.calls.length = 0;
       registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh();
-      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]);
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
       embedded!.calls.length = 0;
       await hub.openTerminal();
       expect(sent('terminal')).toEqual([{ sessionId: S2, folder: CWD }]);
@@ -1365,7 +1376,7 @@ describe('chat terminal', () => {
       const S4 = '44444444-4444-4444-8444-444444444444';
       registry = [run(10, S4, CWD), run(11, S3, CWD)];
       await expect(hub.refresh()).resolves.toBeUndefined();
-      expect(warn).toHaveBeenCalled();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       warn.mockRestore();
     });
   });
@@ -1407,6 +1418,19 @@ describe('chat terminal', () => {
       expect(await hub.close(S2)).toBe('closed');
       expect(embedded!.calls.slice(-2)).toEqual([['closeTerminal', { sessionId: S2 }], ['showTerminal', { sessionId: S, visible: true }]]);
       expect(asked).toEqual([]);
+    });
+
+    it('stopping another chat after the user closed the on-screen panel with x keeps it closed', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S); embedded!.calls.length = 0;
+      termList = [{ sessionId: S2, busy: false }];
+      panelShown = false; // x on the panel: the hub has not been told
+      expect(await hub.close(S2)).toBe('closed');
+      expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+      embedded!.calls.length = 0;
+      expect(await hub.archive(S2)).toBe('archived'); // archive goes the same way
+      expect(sent('showTerminal').every((a) => (a as { visible: boolean }).visible === false)).toBe(true);
     });
 
     it('stop asks about a busy terminal, closes it, and also handles a chat that is no longer running', async () => {

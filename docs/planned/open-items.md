@@ -45,3 +45,5 @@ which an automated run doesn't have:
 - Integrated terminals inherit the helper token (`AGENT_HUB_HELPER_*` in the server env; Claude's auto-mode terminal and
   chat terminals). Deferred by the owner on 2026-12-07; proposed fix in
   `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`, 'Helper token'.
+  A process that takes over the helper channel with the leaked token also receives the terminal commands: real terminals
+  would not be closed by Stop or Reload, and a fake `terminals` answer could suppress the busy warnings.

@@ -85,7 +85,7 @@ describe('theme, menu bar and command filter', () => {
     for (const id of ['switchTerminal', 'killAll', 'focusNext', 'focusAtIndex9', 'moveToEditor', 'unsplit']) {
       expect(COMMAND_FILTERS['workbench.action.terminal.' + id], id).toBe('off');
     }
-    for (const id of ['workbench.action.positionPanelLeft', 'workbench.action.output.toggleOutput', 'workbench.actions.view.problems']) {
+    for (const id of ['workbench.action.positionPanelLeft', 'workbench.action.output.toggleOutput', 'workbench.actions.view.problems', 'workbench.action.nextPanelView', 'workbench.action.previousPanelView']) {
       expect(COMMAND_FILTERS[id], id).toBe('off');
     }
   });

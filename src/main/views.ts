@@ -11,6 +11,7 @@ const DB = 'vscode-web-db', STORE = 'vscode-userdata-store';
 const SETTINGS_KEY = '/User/settings.json';
 
 const SEED_TIMEOUT_MS = 20_000;
+const PANEL_TIMEOUT_MS = 1000;
 // The panel's own switchers (terminal list, dropdown, split button, view tabs) would reach another chat's terminal or panel view; the command filter cannot hide buttons.
 const PANEL_CSS = [
   '.part.panel>.title>.title-actions .switch-terminal', '.part.panel>.title>.title-actions .monaco-dropdown-with-primary',
@@ -91,7 +92,13 @@ export class ViewManager {
   async panelVisible(): Promise<boolean | null> {
     const wc = this.contents();
     if (!wc) return null;
-    try { return !!(await wc.executeJavaScript("!document.querySelector('.monaco-workbench')?.classList.contains('nopanel')")); } catch { return null; }
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        wc.executeJavaScript("document.querySelector('.monaco-workbench')?.classList.contains('nopanel') === false") as Promise<boolean>,
+        new Promise<null>((r) => { timer = setTimeout(() => r(null), PANEL_TIMEOUT_MS); }), // runs inside the editor queue: a hung page must not block it
+      ]);
+    } catch { return null; } finally { clearTimeout(timer); }
   }
 
   /** Gives keyboard focus to the editor page. */

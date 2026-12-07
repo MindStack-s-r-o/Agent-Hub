@@ -158,7 +158,7 @@ long-running command.
     else interrupt) and Ctrl+V work.
 
 31. Nothing else reaches a terminal. In the panel's "…" menu and the terminal's right-click menu there is nothing that
-    switches, creates, moves or renames a terminal or shows another panel view. A `claude` typed in a hub terminal does not
+    switches, creates or moves a terminal or shows another panel view. A `claude` typed in a hub terminal does not
     add a chat to the list. Open Terminal is missing from the row menu of a stopped chat, and Ctrl+` does nothing in a chat
     that has not started yet.
 
