@@ -470,6 +470,12 @@ describe('attach, archive, detach, list, busy', () => {
     expect(await hub.busySessions()).toEqual([S]);
   });
 
+  it('leaves a busy `claude` typed in a hub terminal (entrypoint cli) out of busySessions', async () => {
+    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy')];
+    d.hubPids = async () => new Set([10, 11]);
+    expect(await hub.busySessions()).toEqual([S2]);
+  });
+
   it('counts a busy hub chat that is no longer listed (detached), so Quit still asks', async () => {
     registry = [run(10, S, CWD, 'busy')];
     state.remove(S);

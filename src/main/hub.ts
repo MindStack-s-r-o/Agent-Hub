@@ -623,7 +623,8 @@ export class Hub extends EventEmitter {
     // Every busy chat in the hub editor, listed or not: a detached or not yet adopted chat dies on Quit just the same.
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
-    const busy = (r: RunningSession) => r.status === 'busy' && hubPids.has(r.pid);
+    // A `claude` typed in a hub terminal is counted through that terminal (busyTerminals), not as a chat.
+    const busy = (r: RunningSession) => r.status === 'busy' && r.entrypoint !== 'cli' && hubPids.has(r.pid);
     return [...new Set(running.filter(busy).map((r) => r.sessionId))];
   }
 
