@@ -8,6 +8,7 @@ export const MACHINE_SETTINGS = {
   'workbench.tips.enabled': false, // the empty editor's shortcut hints name commands the hub switches off
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
+  'terminal.integrated.tabs.enabled': false, 'workbench.panel.defaultLocation': 'bottom', // the panel shows the chat's one terminal, no list to pick another
   'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
   'workbench.preferredLightColorTheme': 'Light+', 'workbench.colorTheme': 'Dark+',
   // The empty editor (once a chat closes) in the chat's colour, the theme's sideBar.background, as the hub's panel card is. Not
@@ -34,8 +35,14 @@ export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
     X + 'installVSIX', X + 'disableAll'],
   // Terminal and panel (newLocal is VS Code's default entry, kept in the list on purpose)
   ...[T + 'new', T + 'newLocal', T + 'split', T + 'newWithProfile', T + 'newInActiveWorkspace', T + 'newWithCwd', T + 'selectDefaultShell',
-    T + 'toggleTerminal', T + 'focus', W + 'createTerminalEditor', W + 'createTerminalEditorSide', W + 'createTerminalEditorSameGroup', W + 'togglePanel',
+    T + 'toggleTerminal', T + 'focus', W + 'createTerminalEditor', W + 'createTerminalEditorSide', W + 'createTerminalEditorSameGroup',
     T + 'newInNewWindow'], // Ctrl+Shift+Alt+` reaches the key filter as AltGr and the bundle binds it to this
+  // Pick, move or kill another chat's terminal, or show another panel view (togglePanel stays allowed: it is the panel's x button)
+  ...[T + 'switchTerminal', T + 'focusNext', T + 'focusPrevious', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => T + 'focusAtIndex' + n), T + 'focusTabs',
+    T + 'join', T + 'joinActiveTab', T + 'unsplit', T + 'splitActiveTab', T + 'moveToEditor', T + 'moveIntoNewWindow', T + 'attachToSession',
+    T + 'detachSession', T + 'killAll', W + 'movePanelToSecondarySideBar', W + 'movePanelToSidePanel', W + 'positionPanelBottom',
+    W + 'positionPanelLeft', W + 'positionPanelRight', W + 'positionPanelTop', W + 'output.toggleOutput', W + 'problems.focus',
+    'workbench.actions.view.problems', 'workbench.panel.markers.view.focus'],
   // Other views
   ...['workbench.view.explorer', 'revealInExplorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.view.debug',
     'workbench.debug.action.toggleRepl', W + 'toggleSidebarVisibility', W + 'toggleAuxiliaryBar'],

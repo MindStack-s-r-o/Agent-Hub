@@ -80,8 +80,19 @@ describe('theme, menu bar and command filter', () => {
     expect(Object.values(COMMAND_FILTERS).every((v) => v === 'off')).toBe(true);
   });
 
+  it('keeps the panel to the chat terminal: no tab list, bottom dock, no door to another terminal or panel view', () => {
+    expect(MACHINE_SETTINGS).toMatchObject({ 'terminal.integrated.tabs.enabled': false, 'workbench.panel.defaultLocation': 'bottom' });
+    for (const id of ['switchTerminal', 'killAll', 'focusNext', 'focusAtIndex9', 'moveToEditor', 'unsplit']) {
+      expect(COMMAND_FILTERS['workbench.action.terminal.' + id], id).toBe('off');
+    }
+    for (const id of ['workbench.action.positionPanelLeft', 'workbench.action.output.toggleOutput', 'workbench.actions.view.problems']) {
+      expect(COMMAND_FILTERS[id], id).toBe('off');
+    }
+  });
+
   it('leaves what the hub and Claude need', () => {
-    for (const id of ['workbench.action.closeSidebar', 'workbench.action.closePanel', 'workbench.action.focusFirstEditorGroup', 'workbench.action.reloadWindow',
+    for (const id of ['workbench.action.closeSidebar', 'workbench.action.closePanel', 'workbench.action.togglePanel', 'workbench.action.terminal.kill',
+      'workbench.action.toggleMaximizedPanel', 'workbench.action.focusFirstEditorGroup', 'workbench.action.reloadWindow',
       'workbench.action.terminal.selectAll', 'workbench.action.terminal.copySelection', 'claude-vscode.editor.open']) {
       expect(Object.keys(COMMAND_FILTERS), id).not.toContain(id);
     }

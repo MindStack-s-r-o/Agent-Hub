@@ -360,3 +360,21 @@ parts by comparing with the previous release's `.blockmap`.
 Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO approved publishing the releases. The
 installer also carries the VSCodium server (MIT) and the patched Claude Code extension from Open VSX, which keep their own
 licences; the README says so.
+
+### D40. A terminal per chat — owner
+Amends D30, which allowed no terminal you can open. The hub, only through the helper, opens one terminal per chat, in the
+chat's folder or its worktree, and it shows only while its chat is on screen; the panel never lists or switches terminals.
+The editor is kept to that by three things: machine settings (`terminal.integrated.tabs.enabled: false`,
+`workbench.panel.defaultLocation: bottom`), the command filter, and CSS the hub injects into the editor page on every load
+(`PANEL_CSS` in `src/main/views.ts`) that hides the terminal picker, the split and new-terminal buttons and the panel's view tabs.
+- The filter still refuses every command that opens, picks, moves or kills another terminal, or shows another panel view
+  (Output, Problems), and the ids that dock the panel elsewhere. `workbench.action.togglePanel` is allowed: it is the panel's
+  × button, and it only shows or hides the panel. The terminal's own kill button stays too.
+- Stop, Archive and Detach end the chat's terminal; `/clear` restarts it in the same place.
+- The key filter is unchanged: the editor accepts the same keys as the chat. Ctrl+` is a hub shortcut, not an editor key.
+- **Known and deferred:** every terminal inherits the server's environment, so it carries the helper's port and token. The
+  owner moved that fix out of this feature (spec, "Helper token").
+
+**Rejected:** an external terminal (`wt -d <folder>`: opens outside the hub and cannot follow the chat); a terminal of the hub's own (xterm.js and node-pty: a native module and a new view to redo what the editor has); full shell keys while the terminal has focus (loosens the key filter). **Cost:** the CSS selectors come from
+the workbench's markup and break silently on a bundle bump (the manual checks cover it).
+Spec: `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`.
