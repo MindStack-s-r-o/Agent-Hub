@@ -60,7 +60,8 @@ describe.runIf(process.platform === 'win32')('ServeWeb with a fake server', () =
   const serverDir = path.join(tmp, 'server');
   fs.mkdirSync(path.join(serverDir, 'out'), { recursive: true });
   fs.copyFileSync(process.execPath, path.join(serverDir, 'node.exe'));
-  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  // The killed processes release node.exe and the log a moment later on Windows: retry instead of failing on EPERM.
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const logFile = path.join(tmp, 'log');
 
   const fake = (script: string, startTimeoutMs?: number) => {
@@ -133,7 +134,7 @@ const vendorServer = path.resolve('vendor', 'server');
 describe.runIf(process.platform === 'win32' && fs.existsSync(path.join(vendorServer, 'node.exe')))('ServeWeb (vendored server)', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-serve-'));
   let sw: ServeWeb | undefined;
-  afterAll(async () => { await sw?.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  afterAll(async () => { await sw?.stop(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 
   it('serves on loopback only with the token, takes the grace flag, and stop() kills the tree', async () => {
     const token = randomBytes(32).toString('hex');
