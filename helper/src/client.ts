@@ -64,7 +64,8 @@ export function createHelperClient(o: HelperClientOptions): {
         return;
       }
       if (m.type !== 'cmd' || typeof m.id !== 'number') return s.terminate();
-      void enqueue(m).then((r) => {
+      // `terminals` only reads memory: it must answer even while a stuck command holds the queue or setup is running.
+      void (m.cmd === 'terminals' ? call(m) : enqueue(m)).then((r) => {
         if (s.readyState !== WebSocket.OPEN) return;
         try { send({ type: 'result', id: m.id, ...r }); } catch {
           // e.g. a non-serialisable value: still answer so the hub call does not hang
@@ -85,15 +86,25 @@ export function createHelperClient(o: HelperClientOptions): {
 
   async function run(m: Cmd): Promise<Result> {
     await setup;
+    return call(m);
+  }
+
+  // Validates, then runs the handler. Never rejects.
+  async function call(m: Cmd): Promise<Result> {
     try {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
-      if (m.cmd === 'open' && !isUuid(m.args?.sessionId)) return { ok: false, error: 'open: sessionId must be a UUID' };
-      if (m.cmd === 'open' || m.cmd === 'new') {
-        const folder = m.args?.folder;
-        if (folder === undefined) return { ok: false, error: `${m.cmd}: folder is required` };
+      const a = m.args;
+      const bad = (what: string) => ({ ok: false, error: `${m.cmd}: ${what}` }) as const;
+      if (['open', 'terminal', 'closeTerminal', 'restartTerminal'].includes(m.cmd) && !isUuid(a?.sessionId)) return bad('sessionId must be a UUID');
+      if (m.cmd === 'showTerminal' && a?.sessionId !== undefined && !isUuid(a.sessionId)) return bad('sessionId must be a UUID');
+      if (m.cmd === 'restartTerminal' && !isUuid(a?.from)) return bad('from must be a UUID');
+      if ((m.cmd === 'showTerminal' || m.cmd === 'restartTerminal') && typeof a?.visible !== 'boolean') return bad('visible must be a boolean');
+      if (m.cmd === 'open' || m.cmd === 'new' || m.cmd === 'terminal') {
+        const folder = a?.folder;
+        if (folder === undefined) return bad('folder is required');
         if (!isDriveDir(folder)) return { ok: false, error: `Folder not found: ${String(folder)}` };
       }
-      return { ok: true, value: await o.handlers[m.cmd](m.args) };
+      return { ok: true, value: await o.handlers[m.cmd](a) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
