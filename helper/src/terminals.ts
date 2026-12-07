@@ -22,6 +22,8 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
   const entries = new Map<string, Entry & { t: T }>();
   /** The chat whose terminal the panel is showing. */
   let shown: string | undefined;
+  /** Terminals this registry disposed after dropping their entry: their close is expected. */
+  const ours = new WeakSet<T>();
 
   const sessionOf = (t: T) => [...entries].find(([, e]) => e.t === t)?.[0];
   const entryOf = (t: T) => { const s = sessionOf(t); return s === undefined ? undefined : entries.get(s); };
@@ -48,7 +50,7 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
       await d.closePanel();
     },
     close(sessionId: string): void { entries.get(sessionId)?.t.dispose(); },
-    closeAll(): void { for (const t of d.all()) t.dispose(); },
+    closeAll(): void { for (const t of d.all()) { ours.add(t); t.dispose(); } },
     /** The chat got a new session id: its terminal moves there, in the same folder, without closing the panel. */
     restart(from: string, to: string, visible: boolean): void {
       const old = entries.get(from);
@@ -56,6 +58,7 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
       // The new id may already have one: Ctrl+` can run between the hub's /clear capture and this restart.
       const t = entries.get(to)?.t ?? add(to, old.folder);
       entries.delete(from); // before dispose: closed(old) must find no entry and leave the panel alone
+      ours.add(old.t);
       old.t.dispose();
       if (visible) {
         shown = to;
@@ -74,7 +77,12 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
     },
     async closed(t: T): Promise<void> {
       const s = sessionOf(t);
-      if (s === undefined) return;
+      if (s === undefined) {
+        // Another extension's terminal (Claude's auto-mode setup, say): VS Code now activates a neighbour, which
+        // can be another chat's only when one exists besides the shown chat's.
+        if (!ours.has(t) && [...entries.keys()].some((id) => id !== shown)) { shown = undefined; await d.closePanel(); }
+        return;
+      }
       entries.delete(s);
       if (shown === s) {
         shown = undefined;

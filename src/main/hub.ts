@@ -551,7 +551,7 @@ export class Hub extends EventEmitter {
       this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created' });
       known.add(m.sessionId);
       if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
-      else await this.cleared(m.sessionId, running, hubPids);
+      else this.cleared(m.sessionId, running, hubPids);
     }
     const unbound = this.pending.filter((p) => !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
     if (unbound.length && now - this.lastScan >= SCAN_EVERY_MS) {
@@ -580,16 +580,15 @@ export class Hub extends EventEmitter {
    * A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it.
    * Best effort; the helper part runs in the editor queue and the capture does not wait for it.
    */
-  private async cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): Promise<void> {
+  private cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): void {
     const pid = running.find((r) => r.sessionId === sessionId && hubPids.has(r.pid))?.pid;
     const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
     if (!old || old === sessionId) return;
-    if (this.showing.sessionId === old) {
-      await this.rememberPanel(); // the new terminal shows only if the old one was showing
-      if (this.showing.sessionId === old) this.setShowing(sessionId);
-    }
+    if (this.showing.sessionId === old) this.setShowing(sessionId);
     if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
     void this.serial(EMBEDDED, async () => {
+      // In the queue: a switch in progress owns the panel until it is done. Until the restart it shows the old terminal.
+      await this.rememberPanel();
       const visible = this.showing.sessionId === sessionId && !this.panelHidden.has(sessionId);
       try { await this.term('restartTerminal', { from: old, sessionId, visible }); }
       catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }

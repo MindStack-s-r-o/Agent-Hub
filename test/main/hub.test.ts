@@ -1354,6 +1354,30 @@ describe('chat terminal', () => {
       release();
     });
 
+    it('reads the panel only when the editor queue gets to it, never during a switch in progress', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      d.hubPids = async () => new Set([10, 11]);
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S);
+      panelShown = true;
+      const reads = vi.fn(async () => panelShown);
+      d.views.panelVisible = reads;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const real = embedded!.call.getMockImplementation()!;
+      embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'open') await gate; return real(cmd, args, t); });
+      const switching = hub.selectSession(S2); // reads S's panel, then waits for the editor
+      await vi.waitFor(() => expect(embedded!.call.mock.calls.some((c) => c[0] === 'open' && (c[1] as { sessionId: string }).sessionId === S2)).toBe(true));
+      reads.mockClear();
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh(); // /clear in S meanwhile
+      expect(reads).not.toHaveBeenCalled(); // what the panel shows now belongs to the switch, not to S
+      release();
+      await switching;
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect(hidden.has(S3)).toBe(false); // S had its panel showing: so does S3 when it comes back
+    });
+
     it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {
       d.hubPids = async () => new Set([10, 11]);
       state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
@@ -1430,7 +1454,7 @@ describe('chat terminal', () => {
       expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
       embedded!.calls.length = 0;
       expect(await hub.archive(S2)).toBe('archived'); // archive goes the same way
-      expect(sent('showTerminal').every((a) => (a as { visible: boolean }).visible === false)).toBe(true);
+      expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
     });
 
     it('stop asks about a busy terminal, closes it, and also handles a chat that is no longer running', async () => {

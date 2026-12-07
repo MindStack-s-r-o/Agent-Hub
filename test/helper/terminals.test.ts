@@ -62,6 +62,30 @@ describe('createTerminals', () => {
     expect(t.list()).toEqual([]);
   });
 
+  it("a terminal it did not create closing closes the panel only when another chat's terminal could take its place", async () => {
+    const { t, state } = setup();
+    await t.closed(new Fake()); // no chat terminals
+    t.open(S, A);
+    await t.closed(new Fake()); // only the shown chat's terminal: it is the one VS Code could show
+    expect(state.closePanel).toBe(0);
+    t.open(S2, A); // S2 shown, S's terminal also exists
+    await t.closed(new Fake()); // e.g. Claude's auto-mode setup terminal
+    expect(state.closePanel).toBe(1);
+  });
+
+  it('terminals it disposes itself never close the panel', async () => {
+    const { t, created, state } = setup();
+    t.open(S, A);
+    t.open(S2, A);
+    const stray = new Fake();
+    created.push(stray);
+    t.closeAll();
+    await t.closed(stray); // first, while both chat terminals are still tracked
+    expect(state.closePanel).toBe(0);
+    for (const f of created.slice(0, 2)) await t.closed(f);
+    expect(state.closePanel).toBe(1); // only for S2, the chat terminal that was shown
+  });
+
   it('close and closeAll dispose', () => {
     const { t, created } = setup();
     t.open(S, A);
