@@ -83,6 +83,13 @@ export function pendingItem(p: PendingChat): HubListItem {
   };
 }
 
+/** The warning text for what a Reload or Quit would stop: chats still working and terminals running a command. */
+export function stillRunning(chats: number, terminals: number): string {
+  const c = `${chats} chat${chats === 1 ? ' is' : 's are'} still working`;
+  const t = `${terminals} terminal${terminals === 1 ? ' is' : 's are'} running a command`;
+  return chats && terminals ? `${c} and ${t}` : chats ? c : t;
+}
+
 export class Hub extends EventEmitter {
   private pending: PendingChat[] = [];
   private detached = new Set<string>(); // detached while still running: refresh must not re-adopt them
@@ -103,6 +110,7 @@ export class Hub extends EventEmitter {
   private frozen = false; // quitting: the editor tree is being killed, so captures must not save what they see
   private userPicked = false; // the user selected or started a chat: restore must not take the screen from it
   private afterReload: string[] | undefined; // chats running when Reload editor ran: reopened once the helper is back
+  private chatOfPid = new Map<number, string>(); // hub-owned pid -> its chat as of the last capture: a pid with a new id ran /clear
   private panelHidden = new Set<string>(); // chats whose terminal panel the user hid: it stays hidden when the chat comes back
 
   constructor(private d: HubDeps) { super(); }
@@ -542,6 +550,7 @@ export class Hub extends EventEmitter {
       this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created' });
       known.add(m.sessionId);
       if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
+      else await this.cleared(m.sessionId, running, hubPids);
     }
     const unbound = this.pending.filter((p) => !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
     if (unbound.length && now - this.lastScan >= SCAN_EVERY_MS) {
@@ -560,9 +569,22 @@ export class Hub extends EventEmitter {
       }
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
+    this.chatOfPid = new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.pid, r.sessionId]));
     this.track(new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.sessionId, r.status])));
     this.warnDualOpen(running, hubPids);
     await this.commit();
+  }
+
+  /** A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it. Best effort. */
+  private async cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): Promise<void> {
+    const pid = running.find((r) => r.sessionId === sessionId && hubPids.has(r.pid))?.pid;
+    const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
+    if (!old || old === sessionId) return;
+    if (this.showing.sessionId === old) this.setShowing(sessionId);
+    if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
+    const visible = this.showing.sessionId === sessionId && !this.panelHidden.has(sessionId);
+    try { await this.term('restartTerminal', { from: old, sessionId, visible }); }
+    catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }
   }
 
   /** Takes a capture's live chats: flags chats that stopped working unseen, and records open/working for the restore. */
@@ -605,11 +627,20 @@ export class Hub extends EventEmitter {
     return [...new Set(running.filter(busy).map((r) => r.sessionId))];
   }
 
+  /** Terminals running a command; 0 without a helper connection. Throws when the helper fails or does not answer. */
+  async busyTerminals(): Promise<number> {
+    return (await this.terminals()).filter((t) => t.busy).length;
+  }
+
   /** Reloads the editor page (the command palette's Reload Window is switched off). Queued behind any open in flight. */
   reloadEditor(): Promise<'reloaded' | 'cancelled'> {
     return this.serial(EMBEDDED, async () => {
       const n = (await this.busySessions()).length;
-      if (n && await this.d.ui.confirm(`${n} chat${n === 1 ? ' is' : 's are'} still working. Reloading the editor stops ${n === 1 ? 'it' : 'them'}.`, ['Reload', 'Cancel']) !== 0) return 'cancelled';
+      const m = await this.busyTerminals().catch((e) => { console.warn('terminals failed:', e instanceof Error ? e.message : e); return 0; });
+      if ((n || m) && await this.d.ui.confirm(`${stillRunning(n, m)}. Reloading the editor stops ${n + m === 1 ? 'it' : 'them'}.`, ['Reload', 'Cancel']) !== 0) return 'cancelled';
+      // The reload kills the terminals anyway; closing them first keeps none behind for the reopened chats to find.
+      await this.term('closeAllTerminals').catch((e) => console.warn('closeAllTerminals failed:', e instanceof Error ? e.message : e));
+      this.panelHidden.clear();
       for (const id of this.live.keys()) this.stopping.add(id);
       this.afterReload = [...this.live.keys()].filter((id) => this.d.state.state.sessions.some((s) => s.sessionId === id));
       this.d.views.reload();

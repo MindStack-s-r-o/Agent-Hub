@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Hub, listItem, type HubDeps } from '../../src/main/hub.js';
+import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
@@ -852,6 +852,49 @@ describe('reloadEditor', () => {
     expect(confirm).toHaveBeenCalledWith('1 chat is still working. Reloading the editor stops it.', ['Reload', 'Cancel']);
   });
 
+  describe('with terminals', () => {
+    const TEXT = '1 chat is still working and 1 terminal is running a command. Reloading the editor stops them.';
+
+    it('asks with chats and terminals, then closes every terminal before reloading', async () => {
+      registry = [run(10, S, CWD, 'busy')];
+      termList = [{ sessionId: S, busy: true }, { sessionId: S2, busy: false }];
+      const confirm = vi.fn(async () => 0);
+      d.ui.confirm = confirm;
+      const order: string[] = [];
+      embedded!.call.mockImplementation(async (cmd: string) => { if (cmd === 'closeAllTerminals') order.push(cmd); return cmd === 'terminals' ? termList : undefined; });
+      d.views.reload = () => { order.push('reload'); };
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(confirm).toHaveBeenCalledWith(TEXT, ['Reload', 'Cancel']);
+      expect(order).toEqual(['closeAllTerminals', 'reload']);
+    });
+
+    it('asks about terminals alone, and Cancel closes nothing', async () => {
+      termList = [{ sessionId: S, busy: true }];
+      const confirm = vi.fn(async () => 1);
+      d.ui.confirm = confirm;
+      expect(await hub.reloadEditor()).toBe('cancelled');
+      expect(confirm).toHaveBeenCalledWith('1 terminal is running a command. Reloading the editor stops it.', ['Reload', 'Cancel']);
+      expect(embedded!.calls.map((c) => c[0])).toEqual(['terminals']);
+    });
+
+    it('forgets the hidden panels, and goes ahead when the terminals cannot be asked or closed', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      (hub as unknown as { panelHidden: Set<string> }).panelHidden.add(S);
+      registry = [run(10, S, CWD, 'busy')];
+      const confirm = vi.fn(async () => 0);
+      d.ui.confirm = confirm;
+      failCmd = 'terminals';
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(confirm).toHaveBeenCalledWith('1 chat is still working. Reloading the editor stops it.', ['Reload', 'Cancel']);
+      failCmd = 'closeAllTerminals';
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(d.reloaded).toBe(2);
+      expect(warn).toHaveBeenCalled();
+      expect((hub as unknown as { panelHidden: Set<string> }).panelHidden.size).toBe(0);
+      warn.mockRestore();
+    });
+  });
+
   it('waits for an open in flight before reloading', async () => {
     let release!: () => void;
     embedded!.call.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); });
@@ -1254,6 +1297,71 @@ describe('chat terminal', () => {
     await hub.restore();
     expect(names()).toEqual(['open', 'showTerminal']);
     expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: true }]);
+  });
+
+  describe('stillRunning and busyTerminals', () => {
+    it('words the counts', () => {
+      expect(stillRunning(1, 0)).toBe('1 chat is still working');
+      expect(stillRunning(2, 1)).toBe('2 chats are still working and 1 terminal is running a command');
+      expect(stillRunning(0, 3)).toBe('3 terminals are running a command');
+    });
+
+    it('busyTerminals counts the busy ones, 0 without a connection, rejects on a helper error', async () => {
+      termList = [{ sessionId: S, busy: true }, { sessionId: S2, busy: false }];
+      expect(await hub.busyTerminals()).toBe(1);
+      failCmd = 'terminals';
+      await expect(hub.busyTerminals()).rejects.toThrow('terminals failed');
+      embedded = undefined;
+      expect(await hub.busyTerminals()).toBe(0);
+    });
+  });
+
+  describe('/clear', () => {
+    const S3 = '33333333-3333-4333-8333-333333333333';
+
+    it('restarts the terminal for the new id and moves the screen to it', async () => {
+      await onScreen(); // pid 10 runs S
+      registry = [run(10, S3, CWD)]; await hub.refresh(); // /clear: the same process, a new id
+      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: true }]);
+      embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S3, folder: CWD }]);
+    });
+
+    it('keeps a hidden panel hidden under the new id', async () => {
+      await onScreen();
+      (hub as unknown as { panelHidden: Set<string> }).panelHidden.add(S);
+      registry = [run(10, S3, CWD)]; await hub.refresh();
+      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]);
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect([...hidden]).toEqual([S3]);
+    });
+
+    it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {
+      d.hubPids = async () => new Set([10, 11]);
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S2); embedded!.calls.length = 0;
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh();
+      expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]);
+      embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S2, folder: CWD }]);
+    });
+
+    it('a brand-new process is a new chat, not a /clear, and a failed restart never fails the capture', async () => {
+      await onScreen();
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; d.hubPids = async () => new Set([10, 11]);
+      await hub.refresh();
+      expect(sent('restartTerminal')).toEqual([]);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      failCmd = 'restartTerminal';
+      const S4 = '44444444-4444-4444-8444-444444444444';
+      registry = [run(10, S4, CWD), run(11, S3, CWD)];
+      await expect(hub.refresh()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 
   describe('a chat in a worktree', () => {

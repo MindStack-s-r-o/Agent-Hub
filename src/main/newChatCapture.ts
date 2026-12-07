@@ -12,6 +12,7 @@ export function matchNewChats(
   const seen = new Set<string>(); // a restarting chat can briefly list one sessionId under two pids
   for (const r of running) {
     if (!hubPids.has(r.pid) || known.has(r.sessionId) || seen.has(r.sessionId)) continue;
+    if (r.entrypoint === 'cli') continue; // a `claude` typed in a hub terminal is not a hub chat
     seen.add(r.sessionId);
     const i = free.findIndex((p) => folderKey(p.folder) === folderKey(r.cwd));
     out.push({ pendingId: i < 0 ? null : free.splice(i, 1)[0].pendingId, sessionId: r.sessionId, cwd: r.cwd });
