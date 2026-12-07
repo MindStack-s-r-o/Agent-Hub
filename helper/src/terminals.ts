@@ -52,8 +52,9 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
     /** The chat got a new session id: its terminal moves there, in the same folder, without closing the panel. */
     restart(from: string, to: string, visible: boolean): void {
       const old = entries.get(from);
-      if (!old) return;
-      const t = add(to, old.folder);
+      if (!old || from === to) return;
+      // The new id may already have one: Ctrl+` can run between the hub's /clear capture and this restart.
+      const t = entries.get(to)?.t ?? add(to, old.folder);
       entries.delete(from); // before dispose: closed(old) must find no entry and leave the panel alone
       old.t.dispose();
       if (visible) {

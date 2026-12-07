@@ -112,4 +112,24 @@ describe('createTerminals', () => {
     t.restart('S3', 'S4', true);
     expect(created).toHaveLength(3);
   });
+
+  it('restart keeps a terminal the new id already has instead of creating a second, untracked one', () => {
+    const { t, created } = setup();
+    t.open(S, A);
+    t.open(S2, A); // Ctrl+` ran on the new id before the queued restart
+    t.restart(S, S2, true);
+    expect(created).toHaveLength(2);
+    expect(created.map((f) => f.disposed)).toEqual([true, false]);
+    expect(created[1].shown.at(-1)).toBe(true);
+    expect(t.list()).toEqual([{ sessionId: S2, busy: false }]);
+  });
+
+  it('restart to the same id does nothing', () => {
+    const { t, created } = setup();
+    t.open(S, A);
+    t.restart(S, S, true);
+    expect(created).toHaveLength(1);
+    expect(created[0].disposed).toBe(false);
+    expect(t.list()).toEqual([{ sessionId: S, busy: false }]);
+  });
 });
