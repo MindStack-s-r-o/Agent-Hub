@@ -122,36 +122,49 @@ describe('createTerminals', () => {
   it('restart moves the chat\'s terminal to the new id in the same folder', async () => {
     const { t, created, opts, state } = setup();
     t.open(S, A);
-    t.restart(S, S2, false);
+    await t.restart(S, S2, false);
     expect(opts[1]).toEqual({ cwd: A, name: 'Terminal' });
     expect(created[0].disposed).toBe(true);
     expect(t.list()).toEqual([{ sessionId: S2, busy: false }]);
     expect(created[1].shown).toEqual([]);
+    expect(state.closePanel).toBe(1); // S's terminal was on show and the new one stays hidden
     await t.closed(created[0]);
-    expect(state.closePanel).toBe(0);
+    expect(state.closePanel).toBe(1); // the disposed terminal's own close adds nothing
 
-    t.restart(S2, S, true);
+    await t.restart(S2, S, true);
     expect(created[2].shown).toEqual([true]);
 
-    t.restart('S3', 'S4', true);
+    await t.restart('S3', 'S4', true);
     expect(created).toHaveLength(3);
   });
 
-  it('restart keeps a terminal the new id already has instead of creating a second, untracked one', () => {
+  it('restart keeps a terminal the new id already has instead of creating a second, untracked one', async () => {
     const { t, created } = setup();
     t.open(S, A);
     t.open(S2, A); // Ctrl+` ran on the new id before the queued restart
-    t.restart(S, S2, true);
+    await t.restart(S, S2, true);
     expect(created).toHaveLength(2);
     expect(created.map((f) => f.disposed)).toEqual([true, false]);
     expect(created[1].shown.at(-1)).toBe(true);
     expect(t.list()).toEqual([{ sessionId: S2, busy: false }]);
   });
 
-  it('restart to the same id does nothing', () => {
+  it('restart without showing closes the panel when the terminal it disposes is the one on show', async () => {
+    const { t, state } = setup();
+    t.open(S2, A); // another chat's terminal VS Code could fall back to
+    t.open(S, A); // shown
+    await t.restart(S, 'S3', false); // a second /clear already moved the chat on: this restart must not show
+    expect(state.closePanel).toBe(1);
+    t.open(S2, A);
+    await t.restart(S2, 'S4', false);
+    await t.restart('S4', 'S5', false); // S4 is no longer shown
+    expect(state.closePanel).toBe(2);
+  });
+
+  it('restart to the same id does nothing', async () => {
     const { t, created } = setup();
     t.open(S, A);
-    t.restart(S, S, true);
+    await t.restart(S, S, true);
     expect(created).toHaveLength(1);
     expect(created[0].disposed).toBe(false);
     expect(t.list()).toEqual([{ sessionId: S, busy: false }]);

@@ -52,7 +52,7 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
     close(sessionId: string): void { entries.get(sessionId)?.t.dispose(); },
     closeAll(): void { for (const t of d.all()) { ours.add(t); t.dispose(); } },
     /** The chat got a new session id: its terminal moves there, in the same folder, without closing the panel. */
-    restart(from: string, to: string, visible: boolean): void {
+    async restart(from: string, to: string, visible: boolean): Promise<void> {
       const old = entries.get(from);
       if (!old || from === to) return;
       // The new id may already have one: Ctrl+` can run between the hub's /clear capture and this restart.
@@ -63,7 +63,11 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
       if (visible) {
         shown = to;
         t.show(true);
-      } else if (shown === from) shown = undefined;
+      } else if (shown === from) {
+        // Its terminal was on show and the new one must not be: VS Code would fall back to a neighbour, maybe another chat's.
+        shown = undefined;
+        await d.closePanel();
+      }
     },
     list(): TerminalInfo[] {
       return [...entries].map(([sessionId, e]) => {
