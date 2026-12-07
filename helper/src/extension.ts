@@ -37,6 +37,9 @@ export function activate(context: vscode.ExtensionContext): void {
     return;
   }
 
+  const dbgFile = path.join(path.dirname(noFolder), 'stop-debug.log'); // [DEBUG-st0p]
+  const dbg = (what: string) => { try { if ((fs.statSync(dbgFile, { throwIfNoEntry: false })?.size ?? 0) > 5_000_000) return; fs.appendFileSync(dbgFile, `${new Date().toISOString()} ${what} ${JSON.stringify(tabInfos())}\n`); } catch { /* [DEBUG-st0p] */ } };
+
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
     await vscode.window.tabGroups.close(tabs);
@@ -46,7 +49,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // The hub opens a chat to reveal it, then closes it: the active Claude tab is that chat.
   const closeActive = async () => {
     const tabs = claudeTabs().filter((t) => t.isActive);
+    dbg(`closeActive closing=${JSON.stringify(tabs.map((t) => t.label))} tabs=`); // [DEBUG-st0p]
     await vscode.window.tabGroups.close(tabs);
+    dbg('closeActive done tabs='); // [DEBUG-st0p]
     return tabs.length;
   };
 
@@ -71,7 +76,9 @@ export function activate(context: vscode.ExtensionContext): void {
     handlers: {
       open: async (args) => {
         if (args?.sessionId && args.folder) hook.remember(args.sessionId, args.folder);
+        dbg(`open ${args?.sessionId} before tabs=`); // [DEBUG-st0p]
         await openClaude(args?.sessionId);
+        dbg(`open ${args?.sessionId} after tabs=`); // [DEBUG-st0p]
       },
       new: async (args) => {
         if (!args?.folder) throw new Error('new: folder is required');
@@ -94,7 +101,7 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   context.subscriptions.push(
-    vscode.window.tabGroups.onDidChangeTabs(() => client.tabsChanged(tabInfos())),
+    vscode.window.tabGroups.onDidChangeTabs(() => { dbg('tabsChanged tabs='); client.tabsChanged(tabInfos()); }), // [DEBUG-st0p]
     { dispose: () => client.stop() },
   );
 }
