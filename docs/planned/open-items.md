@@ -13,6 +13,8 @@ which an automated run doesn't have:
 - The palette keys with focus inside the chat, using the real keyboard (20).
 - The theme following Windows' app mode in System (21).
 - Claude's settings buttons (23) and the auto-mode setup's terminal (24).
+- The chat terminal (25 to 32): all of it needs live chats, and `/clear`, the Czech and Hungarian Ctrl+` and Task Manager
+  checks need the owner's desktop.
 - All of V1–V8 (Agents-window look).
 - Resuming `sdk-py` and `sdk-cli` chats (D23). Attach hides `sdk-cli` chats until one is verified.
 
@@ -38,6 +40,8 @@ which an automated run doesn't have:
   updater refuse an update not signed by MindStack. Needs a certificate (for example Azure Trusted Signing) and MindStack's
   company identity verified.
 
-## Planned features
+## Deferred
 
-- [A terminal in the chat's folder](chat-terminal.md)
+- Integrated terminals inherit the helper token (`AGENT_HUB_HELPER_*` in the server env; Claude's auto-mode terminal and
+  chat terminals). Deferred by the owner on 2026-12-07; proposed fix in
+  `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`, 'Helper token'.
