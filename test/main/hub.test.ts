@@ -1369,6 +1369,7 @@ describe('chat terminal', () => {
       const switching = hub.selectSession(S2); // reads S's panel, then waits for the editor
       await vi.waitFor(() => expect(embedded!.call.mock.calls.some((c) => c[0] === 'open' && (c[1] as { sessionId: string }).sessionId === S2)).toBe(true));
       reads.mockClear();
+      panelShown = false; // what a read during the switch would wrongly record for S
       registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh(); // /clear in S meanwhile
       expect(reads).not.toHaveBeenCalled(); // what the panel shows now belongs to the switch, not to S
       release();
@@ -1376,6 +1377,22 @@ describe('chat terminal', () => {
       await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
       const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
       expect(hidden.has(S3)).toBe(false); // S had its panel showing: so does S3 when it comes back
+    });
+
+    it('a panel read that a /clear overtakes is recorded for the new id', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      d.hubPids = async () => new Set([10, 11]);
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S);
+      let answer!: (v: boolean) => void;
+      d.views.panelVisible = () => new Promise<boolean | null>((r) => { answer = r; });
+      const switching = hub.selectSession(S2); // its read of S's panel is still out
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh(); // /clear moves S to S3 meanwhile
+      answer(false); // the user had S's panel hidden
+      await switching;
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect([...hidden]).toEqual([S3]);
     });
 
     it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {

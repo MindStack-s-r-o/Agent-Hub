@@ -333,8 +333,10 @@ export class Hub extends EventEmitter {
 
   /** Before another chat takes the screen: whether the user had the panel showing for the one on it. */
   private async rememberPanel(): Promise<void> {
+    if (!this.showing.sessionId) return;
+    const visible = await this.d.views.panelVisible();
+    // Read again: a /clear captured meanwhile carries the same chat to a new id, an archive may have taken it off screen.
     const id = this.showing.sessionId;
-    const visible = id ? await this.d.views.panelVisible() : null;
     if (id && visible !== null) { if (visible) this.panelHidden.delete(id); else this.panelHidden.add(id); }
   }
 
