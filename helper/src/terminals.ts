@@ -33,10 +33,18 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
     entries.set(sessionId, { t, folder, createdAt: d.now(), integrated: false, running: 0, logged: false });
     return t;
   }
+  /** Never a second terminal for a chat: a second one would be untracked. */
+  const termFor = (sessionId: string, folder: string) => entries.get(sessionId)?.t ?? add(sessionId, folder);
+  /** A dispose of ours whose close must not touch the panel. */
+  const disposeOurs = (t: T) => { ours.add(t); t.dispose(); };
+  async function hidePanel(): Promise<void> {
+    shown = undefined;
+    await d.closePanel();
+  }
 
   return {
     open(sessionId: string, folder: string): void {
-      (entries.get(sessionId)?.t ?? add(sessionId, folder)).show(false);
+      termFor(sessionId, folder).show(false);
       shown = sessionId;
     },
     async show(sessionId: string | undefined, visible: boolean): Promise<void> {
@@ -46,27 +54,23 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
         e.t.show(true);
         return;
       }
-      shown = undefined;
-      await d.closePanel();
+      await hidePanel();
     },
     close(sessionId: string): void { entries.get(sessionId)?.t.dispose(); },
-    closeAll(): void { for (const t of d.all()) { ours.add(t); t.dispose(); } },
-    /** The chat got a new session id: its terminal moves there, in the same folder, without closing the panel. */
+    closeAll(): void { for (const t of d.all()) disposeOurs(t); },
+    /** The chat got a new session id: its terminal moves there, in the same folder; the panel stays open when it shows. */
     async restart(from: string, to: string, visible: boolean): Promise<void> {
       const old = entries.get(from);
-      if (!old || from === to) return;
+      if (!old || from === to) return; // the hub never sends from === to; without the check it would dispose the chat's terminal
       // The new id may already have one: Ctrl+` can run between the hub's /clear capture and this restart.
-      const t = entries.get(to)?.t ?? add(to, old.folder);
-      entries.delete(from); // before dispose: closed(old) must find no entry and leave the panel alone
-      ours.add(old.t);
-      old.t.dispose();
+      const t = termFor(to, old.folder);
+      entries.delete(from); // before dispose: closed(old) must find no entry
+      disposeOurs(old.t);
       if (visible) {
         shown = to;
         t.show(true);
       } else if (shown === from) {
-        // Its terminal was on show and the new one must not be: VS Code would fall back to a neighbour, maybe another chat's.
-        shown = undefined;
-        await d.closePanel();
+        await hidePanel(); // VS Code would fall back to a neighbour, maybe another chat's
       }
     },
     list(): TerminalInfo[] {
@@ -84,14 +88,11 @@ export function createTerminals<T extends TermLike>(d: TerminalDeps<T>) {
       if (s === undefined) {
         // Another extension's terminal (Claude's auto-mode setup, say): VS Code now activates a neighbour, which
         // can be another chat's only when one exists besides the shown chat's.
-        if (!ours.has(t) && [...entries.keys()].some((id) => id !== shown)) { shown = undefined; await d.closePanel(); }
+        if (!ours.has(t) && [...entries.keys()].some((id) => id !== shown)) await hidePanel();
         return;
       }
       entries.delete(s);
-      if (shown === s) {
-        shown = undefined;
-        await d.closePanel();
-      }
+      if (shown === s) await hidePanel();
     },
     integrated(t: T): void { const e = entryOf(t); if (e) e.integrated = true; },
     started(t: T): void { const e = entryOf(t); if (e) e.running++; },

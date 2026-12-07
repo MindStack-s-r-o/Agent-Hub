@@ -588,11 +588,16 @@ export class Hub extends EventEmitter {
     if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
     void this.serial(EMBEDDED, async () => {
       // In the queue: a switch in progress owns the panel until it is done. Until the restart it shows the old terminal.
-      await this.rememberPanel();
-      const visible = this.showing.sessionId === sessionId && !this.panelHidden.has(sessionId);
-      try { await this.term('restartTerminal', { from: old, sessionId, visible }); }
-      catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }
+      const onScreen = this.showing.sessionId === sessionId;
+      if (onScreen) await this.rememberPanel();
+      await this.restartTerminalFor(old, sessionId, onScreen && !this.panelHidden.has(sessionId));
     }).catch(() => {});
+  }
+
+  /** Best effort, like showTerminalFor. */
+  private async restartTerminalFor(from: string, sessionId: string, visible: boolean): Promise<void> {
+    try { await this.term('restartTerminal', { from, sessionId, visible }); }
+    catch (e) { console.warn('restartTerminal failed:', e instanceof Error ? e.message : e); }
   }
 
   /** Takes a capture's live chats: flags chats that stopped working unseen, and records open/working for the restore. */

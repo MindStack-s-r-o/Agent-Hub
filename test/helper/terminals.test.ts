@@ -77,12 +77,13 @@ describe('createTerminals', () => {
     const { t, created, state } = setup();
     t.open(S, A);
     t.open(S2, A);
+    const [a, b] = created;
     const stray = new Fake();
     created.push(stray);
     t.closeAll();
     await t.closed(stray); // first, while both chat terminals are still tracked
     expect(state.closePanel).toBe(0);
-    for (const f of created.slice(0, 2)) await t.closed(f);
+    for (const f of [a, b]) await t.closed(f);
     expect(state.closePanel).toBe(1); // only for S2, the chat terminal that was shown
   });
 
