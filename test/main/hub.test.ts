@@ -1240,6 +1240,15 @@ describe('chat terminal', () => {
     expect(sent('showTerminal')).toEqual([{ visible: false }]);
   });
 
+  it('a new chat remembers the panel state of the chat it leaves', async () => {
+    await onScreen();
+    panelShown = false; // the user hid the panel with its own close button
+    await hub.newSession(CWD);
+    panelShown = true; embedded!.calls.length = 0;
+    await hub.selectSession(S);
+    expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+  });
+
   it('a restore ends with the chat on screen showing its terminal', async () => {
     state.update(S, { open: true });
     await hub.restore();
@@ -1337,6 +1346,28 @@ describe('chat terminal', () => {
       expect(await hub.close(S)).toBe('closed');
       expect(asked).toEqual([]);
       expect(await hub.terminalBusy(S)).toBe(false);
+    });
+
+    it('a terminal that cannot be closed does not hold back archive, detach or archive stopped', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      state.addSession({ sessionId: S2, cwd: 'D:\Other', origin: 'attached' });
+      const S3 = '33333333-3333-4333-8333-333333333333', S4 = '44444444-4444-4444-8444-444444444444';
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached' });
+      failCmd = 'closeTerminal';
+      registry = [run(10, S, CWD), run(10, S2, 'D:\Other')]; await hub.refresh();
+      await hub.selectSession(S2); embedded!.calls.length = 0;
+      termList = [{ sessionId: S, busy: false }, { sessionId: S2, busy: false }, { sessionId: S3, busy: false }, { sessionId: S4, busy: false }];
+      expect(await hub.archive(S)).toBe('archived'); // the chat is stopped: it must end archived
+      expect(state.state.sessions[0]!.archived).toBe(true);
+      expect(sent('showTerminal')).toEqual([{ sessionId: S2, visible: true }]); // the chat on screen got its terminal back
+      await hub.detach(S2);
+      expect(state.state.sessions.some((x) => x.sessionId === S2)).toBe(false);
+      embedded!.calls.length = 0;
+      expect(await hub.archiveStopped(CWD)).toBe(2);
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S3 }, { sessionId: S4 }]); // each one tried
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
     });
 
     it('no helper connection: stop, archive and detach behave as before', async () => {

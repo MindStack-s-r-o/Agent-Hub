@@ -246,6 +246,7 @@ export class Hub extends EventEmitter {
     this.emit('changed');
     return this.serial(EMBEDDED, async () => {
       try {
+        await this.rememberPanel(); // the chat on screen is about to leave it
         await this.inEmbedded((c) => c.call('new', { folder }));
         this.showing = { pendingId: p.pendingId };
         await this.showTerminalFor(undefined);
@@ -329,8 +330,10 @@ export class Hub extends EventEmitter {
     if (id && visible !== null) { if (visible) this.panelHidden.delete(id); else this.panelHidden.add(id); }
   }
 
+  /** Best effort, like showTerminalFor: a terminal that cannot be closed never holds back the stop or archive it belongs to. */
   private async endTerminal(sessionId: string): Promise<void> {
-    await this.term('closeTerminal', { sessionId });
+    try { await this.term('closeTerminal', { sessionId }); }
+    catch (e) { console.warn('closeTerminal failed:', e instanceof Error ? e.message : e); }
     this.panelHidden.delete(sessionId);
   }
 
