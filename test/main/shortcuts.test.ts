@@ -21,6 +21,13 @@ describe('hubShortcut', () => {
     expect(k({ control: true, key: 'z', code: 'KeyY' })).toBeNull(); // QWERTZ: typed Z, not N
     expect(k({ control: true, key: 'Dead', code: 'Equal' })).toBe('zoomIn'); // Czech layout
   });
+  it('Ctrl+backtick opens a terminal, by physical key, never zoom', () => {
+    expect(k({ control: true, key: '`', code: 'Backquote' })).toBe('openTerminal');
+    expect(k({ control: true, key: ';', code: 'Backquote' })).toBe('openTerminal'); // Czech layout
+    expect(k({ control: true, key: '0', code: 'Backquote' })).toBe('openTerminal'); // Hungarian layout: '0' key must not be zoomReset
+    expect(k({ control: true, shift: true, key: '`', code: 'Backquote' })).toBeNull();
+    expect(k({ alt: true, key: '`', code: 'Backquote' })).toBeNull();
+  });
   it('ignores repeats, key-up, AltGr and everything else', () => {
     expect(k({ control: true, key: 'n', code: 'KeyN', isAutoRepeat: true })).toBeNull();
     expect(k({ type: 'keyUp', control: true, key: 'n', code: 'KeyN' })).toBeNull();

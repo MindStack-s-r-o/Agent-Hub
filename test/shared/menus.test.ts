@@ -8,15 +8,21 @@ const entry = (m: MenuEntry[], label: string) => m.find((e) => 'label' in e && e
 
 describe('menus', () => {
   it('session menu lists every action, Stop only while live, destructive last', () => {
-    expect(labels(sessionMenu(ctx))).toEqual(['Open', '|', 'Stop', 'Archive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
+    expect(labels(sessionMenu(ctx))).toEqual(['Open', 'Open Terminal', '|', 'Stop', 'Archive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
     expect(labels(sessionMenu({ ...ctx, live: false }))).not.toContain('Stop');
+  });
+  it('Open Terminal only while live and ready, never in the archived menu', () => {
+    expect(labels(sessionMenu({ ...ctx, live: false }))).not.toContain('Open Terminal');
+    expect(labels(sessionMenu({ ...ctx, ready: false }))).not.toContain('Open Terminal');
+    expect(labels(archivedMenu(ctx))).not.toContain('Open Terminal');
+    expect(entry(sessionMenu(ctx), 'Open Terminal')).toMatchObject({ id: 'openTerminal', accel: 'Ctrl+`' });
   });
   it('before the hub is ready, Stop, Archive, Unarchive and Detach are left out', () => {
     expect(labels(sessionMenu({ ...ctx, ready: false }))).toEqual(['Open', '|', 'Open Folder in VS Code', 'Copy Session ID']);
     expect(labels(archivedMenu({ ...ctx, ready: false }))).toEqual(['Unarchive and Open', '|', 'Open Folder in VS Code', 'Copy Session ID']);
   });
   it('without VS Code there is no Open Folder item and no double separator', () => {
-    expect(labels(sessionMenu({ ...ctx, vsCode: false }))).toEqual(['Open', '|', 'Stop', 'Archive', '|', 'Copy Session ID', '|', 'Detach']);
+    expect(labels(sessionMenu({ ...ctx, vsCode: false }))).toEqual(['Open', 'Open Terminal', '|', 'Stop', 'Archive', '|', 'Copy Session ID', '|', 'Detach']);
   });
   it('archived menu and its button', () => {
     expect(labels(archivedMenu(ctx))).toEqual(['Unarchive and Open', 'Unarchive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
