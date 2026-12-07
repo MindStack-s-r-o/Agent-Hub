@@ -1,0 +1,115 @@
+import { describe, it, expect, vi } from 'vitest';
+import { createTerminals, NO_INTEGRATION_MS, type TermLike } from '../../helper/src/terminals.js';
+
+const S = 'sess-1';
+const S2 = 'sess-2';
+const A = String.raw`C:\A`;
+
+class Fake implements TermLike {
+  shown: boolean[] = [];
+  disposed = false;
+  show(preserveFocus?: boolean) { this.shown.push(preserveFocus as boolean); }
+  dispose() { this.disposed = true; }
+}
+
+function setup() {
+  const created: Fake[] = [];
+  const opts: { cwd: string; name: string }[] = [];
+  const state = { now: 0, closePanel: 0 };
+  const log = vi.fn();
+  const t = createTerminals<Fake>({
+    create: (o) => { opts.push(o); const f = new Fake(); created.push(f); return f; },
+    all: () => created.filter((f) => !f.disposed),
+    closePanel: async () => { state.closePanel++; },
+    now: () => state.now,
+    log,
+  });
+  return { t, created, opts, state, log };
+}
+
+describe('createTerminals', () => {
+  it('open creates one terminal per chat in the folder and focuses it', () => {
+    const { t, created, opts } = setup();
+    t.open(S, A);
+    t.open(S, A);
+    expect(opts).toEqual([{ cwd: A, name: 'Terminal' }]);
+    expect(created[0].shown).toEqual([false, false]);
+  });
+
+  it('show with visible shows without focus; without a terminal or visible=false it closes the panel', async () => {
+    const { t, created, state } = setup();
+    t.open(S, A);
+    await t.show(S, true);
+    expect(created[0].shown.at(-1)).toBe(true);
+    expect(state.closePanel).toBe(0);
+    await t.show(S2, true);
+    expect(state.closePanel).toBe(1);
+    await t.show(S, false);
+    expect(state.closePanel).toBe(2);
+    await t.show(undefined, true);
+    expect(state.closePanel).toBe(3);
+  });
+
+  it('closing the shown terminal closes the panel; closing another does not', async () => {
+    const { t, created, state } = setup();
+    t.open(S, A);
+    t.open(S2, A);
+    await t.closed(created[0]);
+    expect(state.closePanel).toBe(0);
+    expect(t.list().map((i) => i.sessionId)).toEqual([S2]);
+    await t.closed(created[1]);
+    expect(state.closePanel).toBe(1);
+    expect(t.list()).toEqual([]);
+  });
+
+  it('close and closeAll dispose', () => {
+    const { t, created } = setup();
+    t.open(S, A);
+    t.open(S2, A);
+    t.close(S);
+    expect(created.map((f) => f.disposed)).toEqual([true, false]);
+    const stray = new Fake();
+    created.push(stray);
+    t.closeAll();
+    expect(created.every((f) => f.disposed)).toBe(true);
+  });
+
+  it('busy follows executions', () => {
+    const { t, created } = setup();
+    t.open(S, A);
+    t.integrated(created[0]);
+    t.started(created[0]);
+    expect(t.list()).toEqual([{ sessionId: S, busy: true }]);
+    t.ended(created[0]);
+    expect(t.list()).toEqual([{ sessionId: S, busy: false }]);
+  });
+
+  it('no integration after 5 s counts as busy and is logged once', () => {
+    const { t, state, log } = setup();
+    t.open(S, A);
+    state.now = NO_INTEGRATION_MS - 1;
+    expect(t.list()[0].busy).toBe(false);
+    state.now = NO_INTEGRATION_MS;
+    expect(t.list()[0].busy).toBe(true);
+    t.list();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('restart moves the chat\'s terminal to the new id in the same folder', async () => {
+    const { t, created, opts, state } = setup();
+    t.open(S, A);
+    t.restart(S, S2, false);
+    expect(opts[1]).toEqual({ cwd: A, name: 'Terminal' });
+    expect(created[0].disposed).toBe(true);
+    expect(t.list()).toEqual([{ sessionId: S2, busy: false }]);
+    expect(created[1].shown).toEqual([]);
+    await t.closed(created[0]);
+    expect(state.closePanel).toBe(0);
+
+    t.restart(S2, S, true);
+    expect(created[2].shown).toEqual([true]);
+
+    t.restart('S3', 'S4', true);
+    expect(created).toHaveLength(3);
+  });
+});
