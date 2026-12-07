@@ -5,23 +5,32 @@ import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Hub, listItem, type HubDeps } from '../../src/main/hub.js';
+import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
 import { makeRepo } from './repoFixture.js';
-import type { MessageLevel, RunningSession, SessionMeta } from '../../src/shared/types.js';
+import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
 const CWD = 'C:\\Repos\\Demo';
 
 type Call = [string, unknown];
+let termList: TerminalInfo[]; // what the helper answers to `terminals`
+let failCmd: string | undefined; // a helper command that throws
 const conn = () => {
   const c = { windowId: 'w', calls: [] as Call[],
-    call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => { c.calls.push([cmd, args]); return undefined; }), close() {} };
+    call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => {
+      c.calls.push([cmd, args]);
+      if (failCmd === cmd) throw new Error(`${cmd} failed`);
+      return cmd === 'terminals' ? termList : undefined;
+    }), close() {} };
   return c;
 };
+// The editor commands only: the chat terminal's own helper calls have their tests in 'chat terminal'.
+const TERMINAL_CMDS = new Set(['terminal', 'showTerminal', 'closeTerminal', 'closeAllTerminals', 'restartTerminal', 'terminals']);
+const editorCalls = () => embedded!.calls.filter((c) => !TERMINAL_CMDS.has(c[0]));
 const run = (pid: number, sessionId: string, cwd: string, status = 'idle', entrypoint: string | null = 'claude-vscode'): RunningSession =>
   ({ pid, sessionId, cwd, entrypoint, status, updatedAt: 0 });
 
@@ -34,12 +43,15 @@ let hub: Hub;
 let nowMs: number;
 let focusedFlag: boolean;
 let fileOpens: [string, string, number | undefined][];
+let panelShown: boolean | null; // what views.panelVisible answers
+let editorFocused: number;
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
   embedded = conn();
+  termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
   nowMs = 1000; registry = []; focusedFlag = true;
   const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [];
   fileOpens = [];
@@ -48,8 +60,12 @@ beforeEach(async () => {
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
     helpers: {
       waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
+      get: () => embedded as unknown as HelperConn | undefined,
     },
-    views: { show: () => { d.shown++; }, reveal: () => { d.revealed++; }, hide: () => { d.hidden++; }, reload: () => { d.reloaded++; } },
+    views: {
+      show: () => { d.shown++; }, reveal: () => { d.revealed++; }, hide: () => { d.hidden++; }, reload: () => { d.reloaded++; },
+      panelVisible: async () => panelShown, focus: () => { editorFocused++; },
+    },
     openFolder: async (f) => { opened.push(f); },
     openFile: async (f, file, line) => { fileOpens.push([f, file, line]); },
     hubPids: async () => new Set([10]),
@@ -104,7 +120,7 @@ describe('openInVsCode', () => {
     const before = JSON.stringify(state.state);
     await hub.openInVsCode(S);
     expect(d.opened).toEqual([CWD]);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     expect(JSON.stringify(state.state)).toBe(before);
   });
 
@@ -249,7 +265,7 @@ describe('selectSession', () => {
   it('opens the chat in the embedded view', async () => {
     await hub.selectSession(S);
     expect(d.shown).toBe(1);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('reveals the view only after the chat is open, and also when the open fails', async () => {
@@ -264,7 +280,7 @@ describe('selectSession', () => {
   it('refuses to open a chat running in VS Code, as a warning', async () => {
     registry = [run(99, S, CWD)];
     expect(await hub.selectSession(S)).toBe('refused');
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     expect(d.notes).toEqual(['This chat is open elsewhere. Close it there, then select it again.']);
     expect(d.levels).toEqual(['warning']);
   });
@@ -274,14 +290,14 @@ describe('selectSession', () => {
     expect(await hub.selectSession(S)).toBe('opened');
     expect(d.notes).toEqual(['This chat is also running elsewhere; opening it here too may conflict.']);
     expect(d.levels).toEqual(['warning']);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('does not warn for a chat running in the hub', async () => {
     registry = [run(10, S, CWD)];
     await hub.selectSession(S);
     expect(d.notes).toEqual([]);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('skips the slow process listing for a chat that is not running, and asks about the registry it read', async () => {
@@ -309,7 +325,7 @@ describe('selectSession', () => {
     registry = [run(99, S, CWD)];
     await hub.selectSession(S);
     expect(state.state.sessions[0]!.archived).toBe(true);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('uses the cwd from state, and fails when the embedded helper never connects', async () => {
@@ -321,7 +337,7 @@ describe('selectSession', () => {
 
 describe('after Reload editor', () => {
   const S3 = '33333333-3333-4333-8333-333333333333';
-  const openedIds = () => embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
+  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('reopens every chat that was running, the one on screen last, without flags', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
@@ -357,15 +373,15 @@ describe('the one embedded view', () => {
     embedded!.calls.length = 0;
     helpers.emit('hello', embedded, false);
     await new Promise((r) => setTimeout(r, 10));
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     helpers.emit('hello', embedded, true);
     await new Promise((r) => setTimeout(r, 10));
-    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
   });
 
   it('re-opens nothing when no chat was ever selected', async () => {
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('does nothing when the showing chat was detached meanwhile', async () => {
@@ -373,7 +389,7 @@ describe('the one embedded view', () => {
     await hub.detach(S);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('does nothing when the showing chat was archived meanwhile', async () => {
@@ -381,7 +397,7 @@ describe('the one embedded view', () => {
     await hub.setArchived(S, true);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     expect(state.state.sessions[0]!.archived).toBe(true);
   });
 
@@ -395,7 +411,7 @@ describe('the one embedded view', () => {
 describe('newSession and refresh', () => {
   it('binds the new hub chat from the registry and drops the pending item', async () => {
     const id = await hub.newSession('C:\\Repos\\Demo');
-    expect(embedded!.calls).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
     expect((await hub.list()).filter((i) => i.pendingId === id)).toHaveLength(1);
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
@@ -452,6 +468,12 @@ describe('attach, archive, detach, list, busy', () => {
     await hub.refresh();
     expect((await hub.list())[0]!.state).toBe('working');
     expect(await hub.busySessions()).toEqual([S]);
+  });
+
+  it('leaves a busy `claude` typed in a hub terminal (entrypoint cli) out of busySessions', async () => {
+    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy')];
+    d.hubPids = async () => new Set([10, 11]);
+    expect(await hub.busySessions()).toEqual([S2]);
   });
 
   it('counts a busy hub chat that is no longer listed (detached), so Quit still asks', async () => {
@@ -570,7 +592,7 @@ describe('attention', () => {
 
 describe('quit and restore', () => {
   const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id)!;
-  const openedIds = () => embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
+  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('restores open chats, lastShown last, flags the ones that were working, and leaves archived ones archived and stopped', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
@@ -589,14 +611,14 @@ describe('quit and restore', () => {
 
   it('restores nothing when no chat was open', async () => {
     await hub.restore();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('skips a chat that is now open in VS Code', async () => {
     state.update(S, { open: true });
     registry = [run(99, S, CWD, 'idle', 'claude-vscode')];
     await hub.restore();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     expect(sess(S).open).toBe(false);
   });
 
@@ -641,7 +663,7 @@ describe('quit and restore', () => {
     const created = hub.newSession(CWD); // queued behind reopen(S), before reopen(S2)
     await Promise.all([p, created]);
     expect(openedIds()).toEqual([S]);
-    expect(embedded!.calls.at(-1)![0]).toBe('new');
+    expect(editorCalls().at(-1)![0]).toBe('new');
     expect(sess(S2).open).toBe(false);
   });
 
@@ -657,7 +679,7 @@ describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];
     expect(await hub.close(S)).toBe('closed');
-    expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['closeActive', undefined]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }], ['closeActive', undefined]]);
     expect(d.revealed).toBe(1);
   });
 
@@ -676,7 +698,7 @@ describe('close', () => {
     expect(await hub.close(S)).toBe('none');
     registry = [run(99, S, CWD)];
     expect(await hub.close(S)).toBe('none');
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     await expect(hub.close(S2)).rejects.toThrow('Unknown session');
   });
 
@@ -686,10 +708,10 @@ describe('close', () => {
     d.ui.confirm = confirm;
     expect(await hub.close(S)).toBe('cancelled');
     expect(confirm).toHaveBeenCalledWith('This chat is still working. Stopping it ends what it is doing.', ['Stop', 'Cancel']);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     confirm.mockResolvedValueOnce(0);
     expect(await hub.close(S)).toBe('closed');
-    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
   });
 
   it('does not ask for an idle chat', async () => {
@@ -707,19 +729,19 @@ describe('close', () => {
     await hub.close(S);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     await hub.selectSession(S2);
     await hub.close(S);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: CWD }]]);
   });
 
   it('queues behind other editor commands', async () => {
     registry = [run(10, S, CWD)];
     embedded!.call.mockImplementation(async (c: string, a?: unknown) => { await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]); });
     await Promise.all([hub.newSession('E:/Third'), hub.close(S)]);
-    expect(embedded!.calls.map((c) => c[0])).toEqual(['new', 'open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['new', 'open', 'closeActive']);
   });
 
   it('detach closes a chat running in the hub first; Cancel aborts the detach', async () => {
@@ -727,11 +749,11 @@ describe('close', () => {
     d.ui.confirm = async () => 1;
     await hub.detach(S);
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
     d.ui.confirm = async () => 0;
     await hub.detach(S);
     expect(state.state.sessions).toEqual([]);
-    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
   });
 
   it('detach that the user already confirmed stops a busy chat without a second question', async () => {
@@ -741,13 +763,13 @@ describe('close', () => {
     await hub.detach(S, true);
     expect(confirm).not.toHaveBeenCalled();
     expect(state.state.sessions).toEqual([]);
-    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
   });
 
   it('detach of a chat that is not running only detaches', async () => {
     await hub.detach(S);
     expect(state.state.sessions).toEqual([]);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 });
 
@@ -760,7 +782,7 @@ it('opening and starting chats run in click order across folders', async () => {
   const first = hub.selectSession(S);
   await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled()); // S is already opening when the next clicks come
   await Promise.all([first, hub.selectSession(S2), hub.newSession('E:/Third')]);
-  expect(embedded!.calls).toEqual([['open', { sessionId: S, folder: CWD }], ['new', { folder: 'E:/Third' }]]);
+  expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }], ['new', { folder: 'E:/Third' }]]);
 });
 
 describe('a click that a later click replaced', () => {
@@ -768,7 +790,7 @@ describe('a click that a later click replaced', () => {
     state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached' });
     const [a, b] = await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
     expect([a, b]).toEqual(['refused', 'opened']);
-    expect(embedded!.calls).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
+    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
     expect(hub.view().opening).toBeNull();
   });
 });
@@ -785,7 +807,7 @@ describe('New Session feedback', () => {
     expect(pending).toMatchObject({ cwd: 'E:/Third', title: 'New chat' });
     expect(hub.view().opening).toBe(pending!.pendingId);
     expect(changed).toHaveBeenCalled();
-    expect(embedded!.calls).toEqual([]); // the editor has not been asked yet
+    expect(editorCalls()).toEqual([]); // the editor has not been asked yet
     release(); await busy;
     expect(await created).toBe(pending!.pendingId);
     expect(hub.view().opening).toBeNull();
@@ -836,9 +858,52 @@ describe('reloadEditor', () => {
     expect(confirm).toHaveBeenCalledWith('1 chat is still working. Reloading the editor stops it.', ['Reload', 'Cancel']);
   });
 
+  describe('with terminals', () => {
+    const TEXT = '1 chat is still working and 1 terminal is running a command. Reloading the editor stops them.';
+
+    it('asks with chats and terminals, then closes every terminal before reloading', async () => {
+      registry = [run(10, S, CWD, 'busy')];
+      termList = [{ sessionId: S, busy: true }, { sessionId: S2, busy: false }];
+      const confirm = vi.fn(async () => 0);
+      d.ui.confirm = confirm;
+      const order: string[] = [];
+      embedded!.call.mockImplementation(async (cmd: string) => { if (cmd === 'closeAllTerminals') order.push(cmd); return cmd === 'terminals' ? termList : undefined; });
+      d.views.reload = () => { order.push('reload'); };
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(confirm).toHaveBeenCalledWith(TEXT, ['Reload', 'Cancel']);
+      expect(order).toEqual(['closeAllTerminals', 'reload']);
+    });
+
+    it('asks about terminals alone, and Cancel closes nothing', async () => {
+      termList = [{ sessionId: S, busy: true }];
+      const confirm = vi.fn(async () => 1);
+      d.ui.confirm = confirm;
+      expect(await hub.reloadEditor()).toBe('cancelled');
+      expect(confirm).toHaveBeenCalledWith('1 terminal is running a command. Reloading the editor stops it.', ['Reload', 'Cancel']);
+      expect(embedded!.calls.map((c) => c[0])).toEqual(['terminals']);
+    });
+
+    it('forgets the hidden panels, and goes ahead when the terminals cannot be asked or closed', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      (hub as unknown as { panelHidden: Set<string> }).panelHidden.add(S);
+      registry = [run(10, S, CWD, 'busy')];
+      const confirm = vi.fn(async () => 0);
+      d.ui.confirm = confirm;
+      failCmd = 'terminals';
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(confirm).toHaveBeenCalledWith('1 chat is still working. Reloading the editor stops it.', ['Reload', 'Cancel']);
+      failCmd = 'closeAllTerminals';
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      expect(d.reloaded).toBe(2);
+      expect(warn).toHaveBeenCalled();
+      expect((hub as unknown as { panelHidden: Set<string> }).panelHidden.size).toBe(0);
+      warn.mockRestore();
+    });
+  });
+
   it('waits for an open in flight before reloading', async () => {
     let release!: () => void;
-    embedded!.call.mockImplementation(async () => { await new Promise<void>((r) => { release = r; }); });
+    embedded!.call.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); });
     const opening = hub.selectSession(S);
     await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled());
     const reloading = hub.reloadEditor();
@@ -859,17 +924,17 @@ describe('what reopenShowing re-opens', () => {
     await expect(hub.selectSession(S)).rejects.toThrow();
     embedded = conn();
     await hub.reopenShowing();
-    expect(embedded.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('follows a new chat once the registry gives it an id; nothing while it is only pending', async () => {
     await hub.newSession(CWD);
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
     registry = [run(10, S2, CWD)];
     await hub.refresh();
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([['new', { folder: CWD }], ['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { folder: CWD }], ['open', { sessionId: S2, folder: CWD }]]);
   });
 
   it('a new chat replaces the previously selected one as the showing chat', async () => {
@@ -877,7 +942,7 @@ describe('what reopenShowing re-opens', () => {
     await hub.newSession(CWD);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 });
 
@@ -1063,7 +1128,7 @@ describe('archive', () => {
   it('of a stopped chat archives at once, opens nothing', async () => {
     expect(await hub.archive(S)).toBe('archived');
     expect(state.state.sessions[0]!.archived).toBe(true);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('of a working chat asks with the archive text, then stops and archives', async () => {
@@ -1071,7 +1136,7 @@ describe('archive', () => {
     const asked: string[] = []; d.ui.confirm = async (m) => { asked.push(m); return 0; };
     expect(await hub.archive(S)).toBe('archived');
     expect(asked).toEqual(['This chat is still working. Archiving stops it.']);
-    expect(embedded!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
     expect(state.state.sessions[0]!.archived).toBe(true);
   });
 
@@ -1080,7 +1145,7 @@ describe('archive', () => {
     d.ui.confirm = async () => 1;
     expect(await hub.archive(S)).toBe('cancelled');
     expect(state.state.sessions[0]!.archived).toBe(false);
-    expect(embedded!.calls).toEqual([]);
+    expect(editorCalls()).toEqual([]);
   });
 
   it('of the chat on screen leaves nothing on screen', async () => {
@@ -1097,7 +1162,7 @@ describe('archive', () => {
     const p = hub.restore(); // reopens S, then S2
     expect(await hub.archive(S2)).toBe('archived');
     await p;
-    expect(embedded!.calls.filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId)).toEqual([S]);
+    expect(editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId)).toEqual([S]);
     expect(state.state.sessions[1]).toMatchObject({ archived: true, open: false });
   });
 
@@ -1129,8 +1194,372 @@ describe('close with its own question', () => {
     registry = [run(10, S, CWD, 'busy')];
     const confirm = vi.fn(async () => 1);
     d.ui.confirm = confirm;
-    expect(await hub.close(S, { text: 'Custom?', buttons: ['Yes', 'No'] })).toBe('cancelled');
+    expect(await hub.close(S, { chat: 'Custom?', terminal: 'T?', both: 'B?', buttons: ['Yes', 'No'] })).toBe('cancelled');
     expect(confirm).toHaveBeenCalledWith('Custom?', ['Yes', 'No']);
+  });
+});
+
+describe('chat terminal', () => {
+  const sent = (cmd: string) => embedded!.calls.filter((c) => c[0] === cmd).map((c) => c[1]);
+  const onScreen = async (id = S) => { registry = [run(10, id, CWD)]; await hub.refresh(); await hub.selectSession(id); embedded!.calls.length = 0; editorFocused = 0; };
+  const names = () => embedded!.calls.map((c) => c[0]);
+
+  it('Ctrl+backtick opens a terminal for the chat on screen in its folder and focuses the editor', async () => {
+    await onScreen();
+    await hub.openTerminal();
+    expect(sent('terminal')).toEqual([{ sessionId: S, folder: CWD }]);
+    expect(embedded!.call).toHaveBeenCalledWith('terminals', undefined, 2000);
+    expect(embedded!.call).toHaveBeenCalledWith('terminal', { sessionId: S, folder: CWD }, 2000);
+    expect(editorFocused).toBe(1);
+  });
+
+  it('with the panel showing and a terminal, Ctrl+backtick hides the panel', async () => {
+    await onScreen();
+    termList = [{ sessionId: S, busy: false }]; panelShown = true;
+    await hub.openTerminal();
+    expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+    expect(sent('terminal')).toEqual([]);
+    panelShown = false; embedded!.calls.length = 0;
+    await hub.openTerminal(); // the panel is hidden: show the terminal again
+    expect(sent('terminal')).toEqual([{ sessionId: S, folder: CWD }]);
+  });
+
+  it('nothing on screen, a stopped chat, a pending chat or no helper: nothing happens and no notify', async () => {
+    await hub.openTerminal();
+    expect(embedded!.calls).toEqual([]);
+    await hub.selectSession(S); // opened, but the registry never showed it running: stopped
+    embedded!.calls.length = 0;
+    await hub.openTerminal();
+    void hub.newSession(CWD);
+    await hub.openTerminal();
+    expect(sent('terminal')).toEqual([]);
+    registry = [run(10, S, CWD)]; await hub.refresh(); await hub.selectSession(S); embedded!.calls.length = 0;
+    const gone = embedded; embedded = undefined;
+    await hub.openTerminal();
+    embedded = gone;
+    expect(embedded!.calls).toEqual([]);
+    expect(editorFocused).toBe(0);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('the menu item selects the chat first; a refused select opens no terminal', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
+    await hub.selectSession(S); embedded!.calls.length = 0;
+    await hub.openTerminal(S2);
+    expect(names().filter((n) => n === 'open' || n === 'terminal')).toEqual(['open', 'terminal']);
+    expect(sent('terminal')).toEqual([{ sessionId: S2, folder: CWD }]);
+    embedded!.calls.length = 0;
+    await hub.openTerminal(S2); // already on screen: no select
+    expect(sent('open')).toEqual([]);
+    expect(sent('terminal')).toHaveLength(1);
+    state.addSession({ sessionId: '33333333-3333-4333-8333-333333333333', cwd: CWD, origin: 'attached' });
+    registry = [run(10, S, CWD), run(10, S2, CWD), run(99, '33333333-3333-4333-8333-333333333333', CWD)]; await hub.refresh();
+    embedded!.calls.length = 0;
+    await hub.openTerminal('33333333-3333-4333-8333-333333333333'); // open in VS Code: refused
+    expect(sent('terminal')).toEqual([]);
+  });
+
+  it('switching remembers a hidden panel per chat', async () => {
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    await onScreen();
+    panelShown = false;
+    await hub.selectSession(S2);
+    expect(names().slice(-2)).toEqual(['open', 'showTerminal']);
+    expect(sent('showTerminal')).toEqual([{ sessionId: S2, visible: true }]);
+    panelShown = true; embedded!.calls.length = 0;
+    await hub.selectSession(S);
+    expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+    embedded!.calls.length = 0;
+    await hub.selectSession(S2); // S2 was left with its panel showing
+    expect(sent('showTerminal')).toEqual([{ sessionId: S2, visible: true }]);
+  });
+
+  it('a failed showTerminal is logged and never fails the open', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failCmd = 'showTerminal';
+    expect(await hub.selectSession(S)).toBe('opened');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a new chat hides the panel', async () => {
+    await hub.newSession(CWD);
+    expect(names()).toEqual(['new', 'showTerminal']);
+    expect(sent('showTerminal')).toEqual([{ visible: false }]);
+  });
+
+  it('a new chat remembers the panel state of the chat it leaves', async () => {
+    await onScreen();
+    panelShown = false; // the user hid the panel with its own close button
+    await hub.newSession(CWD);
+    panelShown = true; embedded!.calls.length = 0;
+    await hub.selectSession(S);
+    expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+  });
+
+  it('a restore ends with the chat on screen showing its terminal', async () => {
+    state.update(S, { open: true });
+    await hub.restore();
+    expect(names()).toEqual(['open', 'showTerminal']);
+    expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: true }]);
+  });
+
+  describe('stillRunning and busyTerminals', () => {
+    it('words the counts', () => {
+      expect(stillRunning(1, 0)).toBe('1 chat is still working');
+      expect(stillRunning(2, 1)).toBe('2 chats are still working and 1 terminal is running a command');
+      expect(stillRunning(0, 3)).toBe('3 terminals are running a command');
+    });
+
+    it('busyTerminals counts the busy ones, 0 without a connection, rejects on a helper error', async () => {
+      termList = [{ sessionId: S, busy: true }, { sessionId: S2, busy: false }];
+      expect(await hub.busyTerminals()).toBe(1);
+      failCmd = 'terminals';
+      await expect(hub.busyTerminals()).rejects.toThrow('terminals failed');
+      embedded = undefined;
+      expect(await hub.busyTerminals()).toBe(0);
+    });
+  });
+
+  describe('/clear', () => {
+    const S3 = '33333333-3333-4333-8333-333333333333';
+
+    it('restarts the terminal for the new id and moves the screen to it', async () => {
+      await onScreen(); // pid 10 runs S
+      registry = [run(10, S3, CWD)]; await hub.refresh(); // /clear: the same process, a new id
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: true }]));
+      embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S3, folder: CWD }]);
+    });
+
+    it('keeps a hidden panel hidden under the new id, also when the user closed it with its own button', async () => {
+      await onScreen();
+      panelShown = false; // hidden with the panel's x: the hub has not been told
+      registry = [run(10, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect([...hidden]).toEqual([S3]);
+    });
+
+    it('the restart runs in the editor queue, not inside the capture', async () => {
+      await onScreen();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      embedded!.call.mockImplementation(async (cmd: string) => { if (cmd === 'restartTerminal') await gate; return undefined; });
+      registry = [run(10, S3, CWD)];
+      await expect(hub.refresh()).resolves.toBeUndefined(); // does not wait for the helper
+      expect(hub.view().showing).toEqual({ sessionId: S3 });
+      release();
+    });
+
+    it('reads the panel only when the editor queue gets to it, never during a switch in progress', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      d.hubPids = async () => new Set([10, 11]);
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S);
+      panelShown = true;
+      const reads = vi.fn(async () => panelShown);
+      d.views.panelVisible = reads;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const real = embedded!.call.getMockImplementation()!;
+      embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'open') await gate; return real(cmd, args, t); });
+      const switching = hub.selectSession(S2); // reads S's panel, then waits for the editor
+      await vi.waitFor(() => expect(embedded!.call.mock.calls.some((c) => c[0] === 'open' && (c[1] as { sessionId: string }).sessionId === S2)).toBe(true));
+      reads.mockClear();
+      panelShown = false; // what a read during the switch would wrongly record for S
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh(); // /clear in S meanwhile
+      expect(reads).not.toHaveBeenCalled(); // what the panel shows now belongs to the switch, not to S
+      release();
+      await switching;
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect(hidden.has(S3)).toBe(false); // S had its panel showing: so does S3 when it comes back
+    });
+
+    it('a panel read that a /clear overtakes is recorded for the new id', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      d.hubPids = async () => new Set([10, 11]);
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S);
+      let answer!: (v: boolean) => void;
+      d.views.panelVisible = () => new Promise<boolean | null>((r) => { answer = r; });
+      const switching = hub.selectSession(S2); // its read of S's panel is still out
+      await vi.waitFor(() => expect(answer).toBeDefined());
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh(); // /clear moves S to S3 meanwhile
+      answer(false); // the user had S's panel hidden
+      await switching;
+      const hidden = (hub as unknown as { panelHidden: Set<string> }).panelHidden;
+      expect([...hidden]).toEqual([S3]);
+    });
+
+    it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {
+      d.hubPids = async () => new Set([10, 11]);
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S2); embedded!.calls.length = 0;
+      registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: false }]));
+      embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S2, folder: CWD }]);
+    });
+
+    it('a brand-new process is a new chat, not a /clear, and a failed restart never fails the capture', async () => {
+      await onScreen();
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; d.hubPids = async () => new Set([10, 11]);
+      await hub.refresh();
+      expect(sent('restartTerminal')).toEqual([]);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      failCmd = 'restartTerminal';
+      const S4 = '44444444-4444-4444-8444-444444444444';
+      registry = [run(10, S4, CWD), run(11, S3, CWD)];
+      await expect(hub.refresh()).resolves.toBeUndefined();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      warn.mockRestore();
+    });
+  });
+
+  describe('a chat in a worktree', () => {
+    it("opens the worktree, and for a repository subfolder that subfolder of it when it exists", async () => {
+      const S3 = '33333333-3333-4333-8333-333333333333';
+      const r = await makeRepo(realpathSync.native(dir));
+      await fs.mkdir(path.join(r.repo, 'pkg'));
+      state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached' });
+      state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached' });
+      const file = path.join(dir, 'in-worktree.jsonl');
+      await fs.writeFile(file, JSON.stringify({ type: 'worktree-state', worktreeSession: { worktreePath: r.wt } }) + '\n');
+      d.index.meta = async (id) => (id === S2 || id === S3 ? { file } as SessionMeta : null);
+      registry = [run(10, S2, r.repo), run(10, S3, path.join(r.repo, 'pkg'))]; await hub.refresh();
+      await hub.selectSession(S2); embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S2, folder: r.wt }]);
+      await hub.selectSession(S3); embedded!.calls.length = 0;
+      await hub.openTerminal(); // no pkg in the worktree yet
+      expect(sent('terminal')).toEqual([{ sessionId: S3, folder: r.wt }]);
+      await fs.mkdir(path.join(r.wt, 'pkg')); embedded!.calls.length = 0;
+      await hub.openTerminal();
+      expect(sent('terminal')).toEqual([{ sessionId: S3, folder: path.join(r.wt, 'pkg') }]);
+    });
+  });
+
+  describe('ending with the chat', () => {
+    const TERM_ONLY = "This chat's terminal is still running a command. Stopping the chat ends it.";
+    const BOTH_BUSY = 'This chat is still working and its terminal is running a command. Stopping it ends both.';
+    let asked: string[]; let answer: number;
+    beforeEach(() => { asked = []; answer = 0; d.ui.confirm = async (m) => { asked.push(m); return answer; }; });
+
+    it('stopping a chat that is not on screen leaves the on-screen chat terminal showing', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S); embedded!.calls.length = 0;
+      termList = [{ sessionId: S2, busy: false }];
+      expect(await hub.close(S2)).toBe('closed');
+      expect(embedded!.calls.slice(-2)).toEqual([['closeTerminal', { sessionId: S2 }], ['showTerminal', { sessionId: S, visible: true }]]);
+      expect(asked).toEqual([]);
+    });
+
+    it('stopping another chat after the user closed the on-screen panel with x keeps it closed', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
+      await hub.selectSession(S); embedded!.calls.length = 0;
+      termList = [{ sessionId: S2, busy: false }];
+      panelShown = false; // x on the panel: the hub has not been told
+      expect(await hub.close(S2)).toBe('closed');
+      expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+      embedded!.calls.length = 0;
+      expect(await hub.archive(S2)).toBe('archived'); // archive goes the same way
+      expect(sent('showTerminal')).toEqual([{ sessionId: S, visible: false }]);
+    });
+
+    it('stop asks about a busy terminal, closes it, and also handles a chat that is no longer running', async () => {
+      registry = [run(10, S, CWD)]; await hub.refresh();
+      termList = [{ sessionId: S, busy: true }];
+      answer = 1;
+      expect(await hub.close(S)).toBe('cancelled');
+      expect(asked).toEqual([TERM_ONLY]);
+      expect(sent('closeTerminal')).toEqual([]);
+      answer = 0;
+      expect(await hub.close(S)).toBe('closed');
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
+      registry = [run(10, S, CWD, 'busy')]; await hub.refresh(); asked.length = 0;
+      await hub.close(S);
+      expect(asked).toEqual([BOTH_BUSY]);
+      registry = []; await hub.refresh(); asked.length = 0; embedded!.calls.length = 0;
+      expect(await hub.close(S)).toBe('none'); // not running, terminal still there
+      expect(asked).toEqual([TERM_ONLY]);
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
+    });
+
+    it('a not running chat with no terminal asks nothing and closes nothing', async () => {
+      expect(await hub.close(S)).toBe('none');
+      expect(asked).toEqual([]);
+      expect(sent('closeTerminal')).toEqual([]);
+    });
+
+    it('archive and detach use their own texts', async () => {
+      termList = [{ sessionId: S, busy: true }];
+      answer = 1;
+      expect(await hub.archive(S)).toBe('cancelled'); // a chat that is not running, cancelled at the terminal question
+      expect(state.state.sessions[0]!.archived).toBe(false);
+      expect(asked).toEqual(["This chat's terminal is still running a command. Archiving the chat ends it."]);
+      registry = [run(10, S, CWD, 'busy')]; await hub.refresh(); asked.length = 0; answer = 0;
+      expect(await hub.archive(S)).toBe('archived');
+      expect(asked).toEqual(['This chat is still working and its terminal is running a command. Archiving stops both.']);
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
+    });
+
+    it('Archive Stopped Sessions closes idle terminals and skips a chat whose terminal is busy', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      termList = [{ sessionId: S, busy: false }, { sessionId: S2, busy: true }];
+      expect(await hub.archiveStopped(CWD)).toBe(1);
+      expect(state.state.sessions.map((x) => x.archived)).toEqual([true, false]);
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
+    });
+
+    it('a helper that does not answer does not hold back stop and archive', async () => {
+      registry = [run(10, S, CWD)]; await hub.refresh();
+      failCmd = 'terminals';
+      expect(await hub.close(S)).toBe('closed');
+      expect(asked).toEqual([]);
+      expect(await hub.terminalBusy(S)).toBe(false);
+    });
+
+    it('a terminal that cannot be closed does not hold back archive, detach or archive stopped', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      state.addSession({ sessionId: S2, cwd: 'D:\Other', origin: 'attached' });
+      const S3 = '33333333-3333-4333-8333-333333333333', S4 = '44444444-4444-4444-8444-444444444444';
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached' });
+      failCmd = 'closeTerminal';
+      registry = [run(10, S, CWD), run(10, S2, 'D:\Other')]; await hub.refresh();
+      await hub.selectSession(S2); embedded!.calls.length = 0;
+      termList = [{ sessionId: S, busy: false }, { sessionId: S2, busy: false }, { sessionId: S3, busy: false }, { sessionId: S4, busy: false }];
+      expect(await hub.archive(S)).toBe('archived'); // the chat is stopped: it must end archived
+      expect(state.state.sessions[0]!.archived).toBe(true);
+      expect(sent('showTerminal')).toEqual([{ sessionId: S2, visible: true }]); // the chat on screen got its terminal back
+      await hub.detach(S2);
+      expect(state.state.sessions.some((x) => x.sessionId === S2)).toBe(false);
+      embedded!.calls.length = 0;
+      expect(await hub.archiveStopped(CWD)).toBe(2);
+      expect(sent('closeTerminal')).toEqual([{ sessionId: S3 }, { sessionId: S4 }]); // each one tried
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('no helper connection: stop, archive and detach behave as before', async () => {
+      registry = [run(10, S, CWD)]; await hub.refresh();
+      const gone = embedded; embedded = undefined; d.helpers.waitFor = async () => gone as unknown as HelperConn;
+      expect(await hub.close(S)).toBe('closed'); // waitFor serves the live chat's own close, terminals use get() only
+      expect(asked).toEqual([]);
+      expect(gone!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+      expect(await hub.archive(S)).toBe('archived');
+      await hub.detach(S);
+      expect(asked).toEqual([]);
+      expect(await hub.terminalBusy(S)).toBe(false);
+    });
   });
 });
 

@@ -17,7 +17,7 @@ import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { writeMachineSettings } from './embeddedSetup.js';
 import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
-import { Hub, listItem, pendingItem } from './hub.js';
+import { Hub, listItem, pendingItem, stillRunning } from './hub.js';
 import type { PendingChat } from './newChatCapture.js';
 import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
@@ -233,7 +233,8 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       if (t.confirm === true) {
         const title = (await index.meta(s.sessionId, s.cwd))?.title ?? 'Untitled chat';
         const working = (await h.list()).some((i) => i.sessionId === s.sessionId && i.state === 'working');
-        const text = `Detach '${title}' from the hub? The chat stays on disk.${working ? ' It is still working; detaching stops it.' : ''}`;
+        const terminalBusy = await h.terminalBusy(s.sessionId);
+        const text = `Detach '${title}' from the hub? The chat stays on disk.${working ? ' It is still working; detaching stops it.' : ''}${terminalBusy ? ' Its terminal is running a command; detaching ends it.' : ''}`;
         if (await confirm(text, ['Detach', 'Cancel']) !== 0) return;
       }
       await h.detach(s.sessionId, t.confirm === true); // the Detach question above was the one to ask
@@ -260,6 +261,10 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
     case 'zoomOut': applyZoom(zoomLevel - 1); return;
     case 'zoomReset': applyZoom(0); return;
     case 'reloadEditor': await readyHub().reloadEditor(); return;
+    case 'openTerminal':
+      if (!isReady()) return;
+      await hub!.openTerminal(t.sessionId === undefined ? undefined : sid());
+      return;
     case 'devtools': toggleDevTools(); return;
     case 'update':
       if (updater?.state() === 'ready') { restartForUpdate = true; app.quit(); } else updater?.check(true);
@@ -571,14 +576,15 @@ function init(): void {
     shutdown = (async () => {
       let ask = '';
       let busy: string[] = [];
-      try {
-        busy = hub ? await hub.busySessions() : [];
-        const n = busy.length;
-        if (n) ask = `${n === 1 ? '1 chat is' : `${n} chats are`} still working. Quit anyway?`;
-      } catch (err) {
-        console.error('busySessions failed:', errText(err));
-        ask = "Couldn't check for running chats. Quit anyway?";
-      }
+      let chatsFailed = false, terminalsFailed = false;
+      const [chats, terminals] = await Promise.all([
+        hub ? hub.busySessions().catch((err) => { console.error('busySessions failed:', errText(err)); chatsFailed = true; return []; }) : [],
+        hub ? hub.busyTerminals().catch((err) => { console.error('busyTerminals failed:', errText(err)); terminalsFailed = true; return 0; }) : 0,
+      ]);
+      busy = chats;
+      if (chatsFailed) ask = "Couldn't check for running chats. Quit anyway?";
+      else if (busy.length || terminals) ask = `${stillRunning(busy.length, terminals)}. Quit anyway?`;
+      else if (terminalsFailed) ask = "Couldn't check for running terminals. Quit anyway?";
       if (ask) {
         showWindow(true); // the confirm dialog is modal to the window
         if (await confirm(ask, ['Quit', 'Cancel']) !== 0) { shutdown = undefined; restartForUpdate = false; return; }

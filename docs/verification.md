@@ -124,6 +124,46 @@ Setup for the whole run:
 24. Claude's auto-mode setup opens a terminal. Its toolbar has no working new, split or profile button; closing the
     terminal leaves the chat as it was.
 
+## Chat terminal (D40)
+
+Needs live chats in the hub. Use a chat in a plain folder and one in a git worktree; check 25 uses `npm run dev` or any
+long-running command.
+
+25. Open and switch. In a chat running in the hub, press Ctrl+` (or Open Terminal in its row menu): a terminal opens at the
+    bottom of the editor area in that chat's folder (`pwd` shows it; in the worktree chat, the worktree). Run `npm run dev`
+    in it. Select chat B: B's panel shows no terminal and no trace of A's output. Select A again: the terminal is back with
+    the dev server still running. The panel shows only the terminal: no terminal list, no "+", split or profile picker, no
+    Problems/Output/Debug Console/Ports strip.
+
+26. Hide and end. Ctrl+` (also with focus inside the terminal) and the panel's × hide the panel and keep the terminal
+    running; Ctrl+` shows it again. Hide it in A, switch to B and back: it is still hidden. Show it in A, switch to B and
+    back: it is showing, and the chat still has the keyboard. The kill button (or `exit`) ends the terminal and hides the
+    panel; it never shows another chat's terminal. Ctrl+` then opens a fresh one.
+
+27. Stop, Archive and Detach. With an idle terminal they close it without a question about it. With a command running in
+    it (`npm run dev`), each asks first and names the terminal (alone, or with the chat if that is working too); Cancel
+    changes nothing; confirming ends the terminal's process (Task Manager). The same for a chat that is not running in
+    the hub but still has a terminal. Archive Stopped Sessions on a folder skips a chat whose terminal runs a command.
+
+28. Reload Editor with `npm run dev` running in a terminal: it asks first ("... terminals are running a command"), and
+    afterwards the `node.exe` of the dev server is gone (Task Manager) and no old terminal comes back in any chat.
+    Quit with a busy terminal asks the same and leaves no `node.exe` or shell from the hub's server behind (check 12).
+
+29. `/clear` in a chat that has a terminal: the chat keeps its `claude.exe` and gets a new row; the old terminal is closed
+    (its dev server ends) and the new row has a fresh terminal in the same folder, showing if the old one was showing.
+
+30. Layouts. On a Czech keyboard layout Ctrl+` is Ctrl+; and opens the terminal; on a Hungarian layout it is the key that
+    types `0` and it opens the terminal without resetting the zoom. Ctrl+Shift+` does nothing. In the terminal Ctrl+R and
+    Ctrl+L do nothing (only the chat's keys work there, D40); typing, Enter, Tab, arrows, Ctrl+C (copy with a selection,
+    else interrupt) and Ctrl+V work.
+
+31. Nothing else reaches a terminal. In the panel's "…" menu and the terminal's right-click menu there is nothing that
+    switches, creates or moves a terminal or shows another panel view. A `claude` typed in a hub terminal does not
+    add a chat to the list. Open Terminal is missing from the row menu of a stopped chat, and Ctrl+` does nothing in a chat
+    that has not started yet.
+
+32. Claude's auto-mode setup terminal (check 24) still works, shares the panel and closes as before.
+
 ## Agents-window look (D32, D33)
 
 V1. Menus, pickers and messages over the editor. With a chat open, open File, View and Help (click, then move across the

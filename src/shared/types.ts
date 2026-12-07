@@ -16,6 +16,7 @@ export interface HubListItem { sessionId: string | null; pendingId: string | nul
   live: boolean }
 export interface TabInfo { label: string; active: boolean; column: number | undefined }
 export type MessageLevel = 'info' | 'warning' | 'error';
+export interface TerminalInfo { sessionId: string; busy: boolean }
 export interface Showing { sessionId?: string; pendingId?: string }
 /** opening: the chat of the last click, or a new chat's pending id, until that call settles. stopping: chats whose stop is running now (after any confirm). */
 export interface HubSnapshot { items: HubListItem[]; showing: Showing; opening: string | null; stopping: string[]; ready: boolean; vsCode: boolean }

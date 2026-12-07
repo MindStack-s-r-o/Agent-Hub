@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHelperClient } from './client.js';
 import { createFolderHook } from './folders.js';
+import { createTerminals } from './terminals.js';
 import type { TabInfo } from '../../src/shared/types.js';
 
 const HEAD_BYTES = 16 * 1024;
@@ -68,6 +69,14 @@ export function activate(context: vscode.ExtensionContext): void {
   (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = (file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown) =>
     client.openFile(folder, file, line, raw, sessionId);
 
+  const terminals = createTerminals<vscode.Terminal>({
+    create: (o) => vscode.window.createTerminal(o),
+    all: () => vscode.window.terminals,
+    closePanel: () => Promise.resolve(vscode.commands.executeCommand('workbench.action.closePanel')).then(() => undefined),
+    now: Date.now,
+    log: (m) => console.warn('agent-hub-helper: ' + m),
+  });
+
   let setupDone = false;
   const client: ReturnType<typeof createHelperClient> = createHelperClient({
     port,
@@ -87,6 +96,13 @@ export function activate(context: vscode.ExtensionContext): void {
       closeAllClaude,
       closeActive,
       listTabs: async () => tabInfos(),
+      // The client has validated the args of each terminal command.
+      terminal: async (a) => terminals.open(a!.sessionId!, a!.folder!),
+      showTerminal: (a) => terminals.show(a!.sessionId, a!.visible!),
+      closeTerminal: async (a) => terminals.close(a!.sessionId!),
+      closeAllTerminals: async () => terminals.closeAll(),
+      restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
+      terminals: async () => terminals.list(),
     },
     onHello: () => {
       hook.helloSeen();
@@ -95,6 +111,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return (async () => {
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         await vscode.commands.executeCommand('workbench.action.closePanel');
+        terminals.closeAll(); // terminals revived after a reload or crash
         await closeAllClaude();
       })().catch((e) => console.error('agent-hub-helper: window cleanup failed:', e));
     },
@@ -102,6 +119,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(() => { dbg('tabsChanged tabs='); client.tabsChanged(tabInfos()); }), // [DEBUG-st0p]
+    vscode.window.onDidCloseTerminal((t) => { terminals.closed(t).catch((e) => console.error('agent-hub-helper: closing the terminal panel failed:', e)); }),
+    vscode.window.onDidChangeTerminalShellIntegration((e) => terminals.integrated(e.terminal)),
+    vscode.window.onDidStartTerminalShellExecution((e) => terminals.started(e.terminal)),
+    vscode.window.onDidEndTerminalShellExecution((e) => terminals.ended(e.terminal)),
     { dispose: () => client.stop() },
   );
 }

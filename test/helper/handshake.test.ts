@@ -26,6 +26,12 @@ const handlers = () => ({
   closeAllClaude: vi.fn(async () => 0),
   closeActive: vi.fn(async () => 1),
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
+  terminal: vi.fn(async () => undefined),
+  showTerminal: vi.fn(async () => undefined),
+  closeTerminal: vi.fn(async () => undefined),
+  closeAllTerminals: vi.fn(async () => undefined),
+  restartTerminal: vi.fn(async () => undefined),
+  terminals: vi.fn(async () => [{ sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', busy: false }]),
 });
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
   const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, ...extra });
@@ -157,6 +163,59 @@ describe('createHelperClient', () => {
     const missing = String.raw`C:\no\such\folder-` + Date.now();
     await expect(conn.call('open', { sessionId: UUID, folder: missing })).rejects.toThrow('Folder not found: ' + missing);
     expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it('terminal requires a UUID and an existing folder', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    await expect(conn.call('terminal', { sessionId: 'bad', folder: os.tmpdir() })).rejects.toThrow(/sessionId must be a UUID/);
+    await expect(conn.call('terminal', { sessionId: UUID })).rejects.toThrow(/folder is required/);
+    const missing = String.raw`C:\no\such\folder-` + Date.now();
+    await expect(conn.call('terminal', { sessionId: UUID, folder: missing })).rejects.toThrow('Folder not found: ' + missing);
+    expect(h.terminal).not.toHaveBeenCalled();
+    await expect(conn.call('terminal', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBeUndefined();
+    expect(h.terminal).toHaveBeenCalledWith({ sessionId: UUID, folder: os.tmpdir() });
+  });
+
+  it('showTerminal, closeTerminal and restartTerminal validate their ids', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const OTHER = '11111111-1111-4111-8111-111111111111';
+    await expect(conn.call('showTerminal', { sessionId: 'bad', visible: true })).rejects.toThrow(/sessionId/);
+    await expect(conn.call('showTerminal', { sessionId: UUID })).rejects.toThrow(/visible/);
+    await expect(conn.call('closeTerminal', {})).rejects.toThrow(/sessionId/);
+    await expect(conn.call('restartTerminal', { from: 'bad', sessionId: UUID, visible: true })).rejects.toThrow(/from/);
+    await expect(conn.call('restartTerminal', { from: UUID, sessionId: 'bad', visible: true })).rejects.toThrow(/sessionId/);
+    await expect(conn.call('restartTerminal', { from: UUID, sessionId: OTHER })).rejects.toThrow(/visible/);
+    for (const fn of [h.showTerminal, h.closeTerminal, h.restartTerminal]) expect(fn).not.toHaveBeenCalled();
+
+    await expect(conn.call('showTerminal', { visible: false })).resolves.toBeUndefined(); // no chat: just hide the panel
+    await expect(conn.call('showTerminal', { sessionId: UUID, visible: true })).resolves.toBeUndefined();
+    await expect(conn.call('closeTerminal', { sessionId: UUID })).resolves.toBeUndefined();
+    await expect(conn.call('restartTerminal', { from: UUID, sessionId: OTHER, visible: false })).resolves.toBeUndefined();
+    await expect(conn.call('closeAllTerminals')).resolves.toBeUndefined();
+    expect(h.showTerminal).toHaveBeenCalledTimes(2);
+    expect(h.closeTerminal).toHaveBeenCalledTimes(1);
+    expect(h.restartTerminal).toHaveBeenCalledWith({ from: UUID, sessionId: OTHER, visible: false });
+    expect(h.closeAllTerminals).toHaveBeenCalledTimes(1);
+  });
+
+  it('terminals answers while another command is still running', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    h.open.mockImplementation((() => new Promise(() => { /* never settles */ })) as never);
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    void conn.call('open', { sessionId: UUID, folder: os.tmpdir() }, 100).catch(() => { /* timeout */ });
+    await vi.waitFor(() => expect(h.open).toHaveBeenCalledTimes(1));
+    await expect(conn.call('terminals', undefined, 2000)).resolves.toEqual([{ sessionId: UUID, busy: false }]);
   });
 
   it('forwards strayPanel reports to the hub, dropping a non-UUID id', async () => {

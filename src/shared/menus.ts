@@ -3,7 +3,7 @@ import type { ThemePref } from './theme.js';
 
 export type ActionId = 'open' | 'stop' | 'archive' | 'unarchive' | 'unarchiveOpen' | 'openFolder' | 'copyId' | 'detach'
   | 'newHere' | 'copyPath' | 'archiveStopped' | 'new' | 'attach' | 'collapseAll' | 'expandAll' | 'exit'
-  | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'devtools'
+  | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'devtools' | 'openTerminal'
   | 'filter:all' | 'filter:needs' | 'filter:working' | 'update';
 export type MenuEntry =
   | { id: ActionId; label: string; accel?: string; checked?: boolean; button?: 'stop' | 'archive' | 'unarchive' }
@@ -29,7 +29,7 @@ const common = (c: MenuCtx): (MenuEntry | false)[] => [c.vsCode && item('openFol
 const detach = (c: MenuCtx): (MenuEntry | false)[] => [c.ready && item('detach', 'Detach', { accel: 'Delete' })];
 
 export const sessionMenu = (c: MenuCtx): MenuEntry[] => groups(
-  [item('open', 'Open', { accel: 'Enter' })],
+  [item('open', 'Open', { accel: 'Enter' }), c.ready && c.live && item('openTerminal', 'Open Terminal', { accel: 'Ctrl+`' })],
   [c.ready && c.live && item('stop', 'Stop', { button: 'stop' }), c.ready && item('archive', 'Archive', { button: 'archive' })],
   common(c), detach(c));
 

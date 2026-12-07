@@ -19,6 +19,11 @@ describe('matchNewChats', () => {
     expect(matchNewChats([], R, new Set([10]), new Set())).toEqual([{ pendingId: null, sessionId: 'S-hub', cwd: 'c:\\repos\\demo\\' }]);
   });
 
+  it('does not adopt a claude typed in a hub terminal', () => {
+    const cli = { ...run(10, 'S-cli', 'C:\Repos\Demo'), entrypoint: 'cli' };
+    expect(matchNewChats(P, [cli], new Set([10]), new Set())).toEqual([]);
+  });
+
   it('never returns known sessions', () => {
     expect(matchNewChats(P, R, new Set([10]), new Set(['S-hub']))).toEqual([]);
   });

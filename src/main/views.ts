@@ -11,6 +11,12 @@ const DB = 'vscode-web-db', STORE = 'vscode-userdata-store';
 const SETTINGS_KEY = '/User/settings.json';
 
 const SEED_TIMEOUT_MS = 20_000;
+const PANEL_TIMEOUT_MS = 1000;
+// The panel's own switchers (terminal list, dropdown, split button, view tabs) would reach another chat's terminal or panel view; the command filter cannot hide buttons.
+const PANEL_CSS = [
+  '.part.panel>.title>.title-actions .switch-terminal', '.part.panel>.title>.title-actions .monaco-dropdown-with-primary',
+  '.part.panel>.title>.title-actions li.action-item:has(.codicon-split-horizontal)', '.part.panel>.title>.composite-bar-container',
+].join(',') + '{display:none!important}';
 
 const redact = (s: string) => s.replace(/tkn=[^&\s"']*/g, 'tkn=***');
 
@@ -81,6 +87,22 @@ export class ViewManager {
 
   /** The editor page, while it exists. */
   contents(): WebContents | null { return this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null; }
+
+  /** Whether the editor's bottom panel is showing (the chat terminal lives there); null: no editor page, or the check failed. */
+  async panelVisible(): Promise<boolean | null> {
+    const wc = this.contents();
+    if (!wc) return null;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        wc.executeJavaScript("document.querySelector('.monaco-workbench')?.classList.contains('nopanel') === false") as Promise<boolean>,
+        new Promise<null>((r) => { timer = setTimeout(() => r(null), PANEL_TIMEOUT_MS); }), // runs inside the editor queue: a hung page must not block it
+      ]);
+    } catch { return null; } finally { clearTimeout(timer); }
+  }
+
+  /** Gives keyboard focus to the editor page. */
+  focus(): void { this.contents()?.focus(); }
 
   reload(): void {
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.reload();
@@ -167,7 +189,10 @@ export class ViewManager {
     this.o.window.contentView.addChildView(view);
     this.guardView(wc, true);
     // Zoom is applied per page: before the first navigation entry it does nothing, so apply it again once each load finishes (also after a reload).
-    wc.on('did-finish-load', () => { const l = this.o.zoomLevel(); if (wc.getZoomLevel() !== l) wc.setZoomLevel(l); });
+    wc.on('did-finish-load', () => {
+      const l = this.o.zoomLevel(); if (wc.getZoomLevel() !== l) wc.setZoomLevel(l);
+      wc.insertCSS(PANEL_CSS).catch((e) => console.warn('panel css failed', e)); // injected CSS is lost on reload
+    });
     wc.on('before-input-event', (e, input) => { this.o.onKey(e, input); if (isBlockedKey(input)) e.preventDefault(); });
 
     this.seed()
