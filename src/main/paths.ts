@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { envGet } from './cleanEnv.js';
 
 // Deliberately no electron import: usable from tests and the helper.
 export function hubDataDir(): string {
@@ -15,7 +16,7 @@ export function claudeDir(): string {
  * hooks/band/register.tsx: `home`, `ledgerDir`), `??` included. Undefined without any home; existence is not checked.
  */
 export function ponytailBoard(env: Record<string, string>): string | undefined {
-  const get = (name: string) => env[Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase()) ?? ''];
+  const get = (name: string) => envGet(env, name);
   const home = get('HOME') ?? get('USERPROFILE');
   const config = get('XDG_CONFIG_HOME') ?? (home === undefined ? undefined : `${home}/.config`);
   return config === undefined ? undefined : path.win32.normalize(`${config}/ponytail/band/board.html`);

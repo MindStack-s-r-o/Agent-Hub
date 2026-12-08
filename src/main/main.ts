@@ -70,9 +70,9 @@ let restartForUpdate = false; // Restart to Update: the hub's own shutdown runs 
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
 let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
-let childEnv: Record<string, string> | undefined; // the registry env chats run under, set at startup
-// Ponytail runs inside the chats, so its board is looked up in their env, not this process's (Git Bash's HOME differs).
-const boardFile = () => { const f = childEnv && ponytailBoard(childEnv); return f && fs.existsSync(f) ? f : undefined; };
+// Ponytail runs inside the chats, so its board is found from their env (set at startup), not this process's (Git Bash's HOME differs).
+let boardPath: string | undefined;
+const boardFile = () => (boardPath !== undefined && fs.existsSync(boardPath) ? boardPath : undefined);
 let browsed: string | null = null; // last folder picked with Browse: the only free-form folder a new session accepts besides known ones
 // Actions that need the hub wait here; start() resolves it as soon as the hub exists.
 let hubReadyResolve!: (h: Hub) => void;
@@ -310,7 +310,7 @@ async function openMenu(req: MenuRequest): Promise<void> {
       break;
     }
     case 'more': entries = moreMenu(); break;
-    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null, board: boardFile() !== undefined }); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null, board: req.kind === 'file' && boardFile() !== undefined }); break;
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
@@ -497,7 +497,7 @@ async function start(): Promise<void> {
   const serverDir = path.join(vendorDir, 'server');
   if (!fs.existsSync(path.join(serverDir, 'node.exe'))) throw new Error(`The editor server is missing (${serverDir}). Run "npm run vendor".`);
   const env = buildCleanEnv();
-  childEnv = env;
+  boardPath = ponytailBoard(env);
   const install = findVsCode();
   const code = install && new VsCodeCli(install, env);
   vsCode = code;
