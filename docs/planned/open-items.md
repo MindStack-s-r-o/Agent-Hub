@@ -47,3 +47,6 @@ which an automated run doesn't have:
   `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`, 'Helper token'.
   A process that takes over the helper channel with the leaked token also receives the terminal commands: real terminals
   would not be closed by Stop or Reload, and a fake `terminals` answer could suppress the busy warnings.
+- Unit tests next to the code they test (`src/**/x.test.ts` beside `x.ts`) instead of the mirrored `test/` tree. The owner's
+  preference; deferred on 2026-12-08 as churn without a behaviour change. Needs `vitest.config.ts` (now `dir: 'test'`) to
+  find them, and the build and packaging to leave `*.test.ts` out. `test/e2e/`, `test/fixtures/` and `test/docs/` would stay.
