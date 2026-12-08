@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, rowButtons, sessionMenu, sidebarMenu, type MenuEntry, type UpdateState } from '../../src/shared/menus.js';
 
 const ctx = { live: true, ready: true, vsCode: true };
-const dev = { version: '0.1.0', update: null };
+const dev = { version: '0.1.0', update: null, board: false };
 const labels = (m: MenuEntry[]) => m.map((e) => 'separator' in e ? '|' : 'header' in e ? `#${e.header}` : e.label);
 const entry = (m: MenuEntry[], label: string) => m.find((e) => 'label' in e && e.label === label);
 
@@ -29,6 +29,12 @@ describe('menus', () => {
     expect(rowButtons(archivedMenu(ctx))).toEqual(['unarchive']);
     expect(rowButtons(sessionMenu(ctx))).toEqual(['stop', 'archive']);
   });
+  it('File menu shows Ponytail Board only when the board exists', () => {
+    const withBoard = menuBar('file', 'system', { ...dev, board: true });
+    expect(labels(withBoard)).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Ponytail Board', '|', 'Exit']);
+    expect(entry(withBoard, 'Ponytail Board')).toMatchObject({ id: 'ponytailBoard' });
+    expect(labels(menuBar('file', 'system', dev))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
+  });
   it('menu bar', () => {
     expect(labels(menuBar('file', 'system', dev))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
     expect(labels(menuBar('view', 'dark', dev))).toEqual(['#Theme', 'System', 'Light', 'Dark', '|', 'Zoom In', 'Zoom Out', 'Reset Zoom', '|', 'Reload Editor']);
@@ -37,12 +43,12 @@ describe('menus', () => {
     expect(labels(menuBar('help', 'system', dev))).toEqual(['#Version 0.1.0', '|', 'Toggle Developer Tools']);
   });
   it('help menu: version header, the update item follows the updater, none in the dev build', () => {
-    const help = (update: UpdateState) => labels(menuBar('help', 'system', { version: '0.2.0', update }));
+    const help = (update: UpdateState) => labels(menuBar('help', 'system', { version: '0.2.0', update, board: false }));
     expect(help('idle')).toEqual(['#Version 0.2.0', 'Check for Updates…', '|', 'Toggle Developer Tools']);
     expect(help('checking')[1]).toBe('Checking for Updates…');
     expect(help('downloading')[1]).toBe('Downloading Update…');
     expect(help('ready')[1]).toBe('Restart to Update');
-    expect(entry(menuBar('help', 'system', { version: '0.2.0', update: 'ready' }), 'Restart to Update')).toMatchObject({ id: 'update' });
+    expect(entry(menuBar('help', 'system', { version: '0.2.0', update: 'ready', board: false }), 'Restart to Update')).toMatchObject({ id: 'update' });
   });
   it('folder, filter, more, sidebar menus', () => {
     expect(labels(folderMenu('Agent-Hub', ctx))).toEqual(['New Session in Agent-Hub', '|', 'Open Folder in VS Code', 'Copy Path', '|', 'Archive Stopped Sessions']);

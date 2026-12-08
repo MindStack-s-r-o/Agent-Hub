@@ -24,13 +24,16 @@ const HKCU = 'HKCU\\Environment';
 
 const readKey = (key: string) => parseRegQuery(execFileSync('reg', ['query', key], { encoding: 'utf8', windowsHide: true }));
 
+// Windows env names are case-insensitive; these find a name in a plain-object env the way Windows would.
+export const envKey = (env: Record<string, string>, name: string) => Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
+export const envGet = (env: Record<string, string>, name: string) => { const k = envKey(env, name); return k === undefined ? undefined : env[k]; };
+
 // Environment for child processes: what a fresh login would see (registry), not what this
 // (Claude-launched, Electron-flavoured) process inherited.
 export function buildCleanEnv(): Record<string, string> {
   const env: Record<string, string> = {};
-  // Windows env names are case-insensitive.
-  const find = (name: string) => Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase());
-  const get = (name: string) => { const k = find(name); return k === undefined ? undefined : env[k]; };
+  const find = (name: string) => envKey(env, name);
+  const get = (name: string) => envGet(env, name);
   const set = (name: string, value: string) => { env[find(name) ?? name] = value; };
   const expand = (s: string) => s.replace(/%([^%]+)%/g, (all, n: string) => get(n) ?? all);
 
