@@ -1,4 +1,4 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,7 @@ import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
-import { claudeDir, hubDataDir } from './paths.js';
+import { claudeDir, hubDataDir, ponytailBoard } from './paths.js';
 import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
@@ -70,6 +70,9 @@ let restartForUpdate = false; // Restart to Update: the hub's own shutdown runs 
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
 let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
+let childEnv: Record<string, string> | undefined; // the registry env chats run under, set at startup
+// Ponytail runs inside the chats, so its board is looked up in their env, not this process's (Git Bash's HOME differs).
+const boardFile = () => { const f = childEnv && ponytailBoard(childEnv); return f && fs.existsSync(f) ? f : undefined; };
 let browsed: string | null = null; // last folder picked with Browse: the only free-form folder a new session accepts besides known ones
 // Actions that need the hub wait here; start() resolves it as soon as the hub exists.
 let hubReadyResolve!: (h: Hub) => void;
@@ -266,6 +269,13 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       await hub!.openTerminal(t.sessionId === undefined ? undefined : sid());
       return;
     case 'devtools': toggleDevTools(); return;
+    case 'ponytailBoard': { // ignores the target: the path is worked out here, never taken from the page
+      const file = boardFile();
+      if (file === undefined) throw new Error('The ponytail board was not found');
+      const err = await shell.openPath(file);
+      if (err) throw new Error(err);
+      return;
+    }
     case 'update':
       if (updater?.state() === 'ready') { restartForUpdate = true; app.quit(); } else updater?.check(true);
       return;
@@ -300,7 +310,7 @@ async function openMenu(req: MenuRequest): Promise<void> {
       break;
     }
     case 'more': entries = moreMenu(); break;
-    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null }); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null, board: boardFile() !== undefined }); break;
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
@@ -487,6 +497,7 @@ async function start(): Promise<void> {
   const serverDir = path.join(vendorDir, 'server');
   if (!fs.existsSync(path.join(serverDir, 'node.exe'))) throw new Error(`The editor server is missing (${serverDir}). Run "npm run vendor".`);
   const env = buildCleanEnv();
+  childEnv = env;
   const install = findVsCode();
   const code = install && new VsCodeCli(install, env);
   vsCode = code;

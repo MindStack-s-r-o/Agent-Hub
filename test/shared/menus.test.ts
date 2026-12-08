@@ -29,6 +29,11 @@ describe('menus', () => {
     expect(rowButtons(archivedMenu(ctx))).toEqual(['unarchive']);
     expect(rowButtons(sessionMenu(ctx))).toEqual(['stop', 'archive']);
   });
+  it('File menu shows Ponytail Board only when the board exists', () => {
+    expect(labels(menuBar('file', 'system', { ...dev, board: true }))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Ponytail Board', '|', 'Exit']);
+    expect(entry(menuBar('file', 'system', { ...dev, board: true }), 'Ponytail Board')).toMatchObject({ id: 'ponytailBoard' });
+    expect(labels(menuBar('file', 'system', { ...dev, board: false }))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
+  });
   it('menu bar', () => {
     expect(labels(menuBar('file', 'system', dev))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
     expect(labels(menuBar('view', 'dark', dev))).toEqual(['#Theme', 'System', 'Light', 'Dark', '|', 'Zoom In', 'Zoom Out', 'Reset Zoom', '|', 'Reload Editor']);
