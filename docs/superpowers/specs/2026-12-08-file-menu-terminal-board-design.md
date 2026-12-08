@@ -1,4 +1,4 @@
-# Open Terminal and Ponytail Board in the File menu
+# Open Terminal, Open Folder in VS Code and Ponytail Board in the File menu
 
 Marked **(owner)**: decided by the owner. Marked **(call)**: a call made while writing this, open to correction.
 
@@ -6,17 +6,20 @@ Marked **(owner)**: decided by the owner. Marked **(call)**: a call made while w
 
 The ponytail plugin keeps a local "board" page with cost, agent time and tokens of every task. Its only button for it
 lives in ponytail's band, which does not show in the VS Code chat panel, so a hub user has no way to open it. Open
-Terminal (Ctrl+`) also has no menu-bar entry today: only the chat's right-click menu shows it.
+Terminal (Ctrl+`) also has no menu-bar entry today: only the chat's right-click menu shows it. The owner wants the
+"open this elsewhere" actions in one place, the File menu, instead of a button in the top bar.
 
 ## Goals
 
-- File menu gains **Open Terminal** (Ctrl+`) and **Ponytail Board** **(owner)**, between Attach Existing Chats… and Exit:
+- File menu gains **Open Terminal** (Ctrl+`), **Open Folder in VS Code** and **Ponytail Board** **(owner)**, between
+  Attach Existing Chats… and Exit:
 
   ```
   New Session…            Ctrl+N
   Attach Existing Chats…
   ─────────
   Open Terminal           Ctrl+`
+  Open Folder in VS Code
   Ponytail Board
   ─────────
   Exit
@@ -25,12 +28,15 @@ Terminal (Ctrl+`) also has no menu-bar entry today: only the chat's right-click 
 - An item that does not apply is left out, not greyed out, as everywhere else in the hub's menus **(owner)**:
   - Open Terminal shows when the hub is ready and the chat on screen runs here (the same condition the right-click
     menu uses: `ready && live`).
+  - Open Folder in VS Code shows when a chat is on screen and VS Code was found; it opens that chat's folder, as the
+    top-bar button does today.
   - Ponytail Board shows when the board file exists.
+- The top bar's **Open in VS Code button is removed** **(owner)**; the folder name of the chat on screen stays. The chat's
+  right-click menu keeps its Open Folder in VS Code item, unchanged.
 - Ponytail Board opens the file in the default browser (`shell.openPath`), as ponytail itself does (`cmd /c start`).
 
 ## Non-goals
 
-- Open Folder in VS Code in the File menu: the top bar already has that button for the chat on screen **(call)**.
 - A ponytail icon or top-bar button; a separate "Open" menu (considered, see Approaches).
 - Embedding the board in the hub, rebuilding it, or watching for it to appear.
 
@@ -70,5 +76,10 @@ setting off the plugin is there but the file is not **(call)**.
 - `menuBar('file', …)` takes the two flags; main computes them in `openMenu` and handles a new `ponytailBoard` action.
 - The `ponytailBoard` action ignores `Target` and works the path out in main (the renderer can send any action).
   `shell.openPath` returns an error string rather than rejecting: pass a non-empty result to the existing `fail`.
-- A `menus.test.ts` case for the File menu with each flag on and off, and a test for the path resolution (XDG set, XDG
+- Removing the button: its markup in `left.html`, its rules in `left.css` (`.vsc`, `#vscode`, the reduced-motion rule
+  for `#vscode .lbl`, and the `#where > :not(.vsc)` exception), and its click handler and `hidden` toggle in `topbar.ts`.
+- Open Folder in VS Code from the File menu acts on `showing.sessionId`, like Open Terminal. A pending new chat (no id
+  yet) does not get the item, unlike the old button, which opened its folder by path **(call)**: a pending chat lasts
+  seconds, and the right-click menu covers the rest.
+- A `menus.test.ts` case for the File menu with each of the three flags on and off, and a test for the path resolution (XDG set, XDG
   empty, HOME vs USERPROFILE, lowercase names).
