@@ -95,11 +95,11 @@ export function createHelperClient(o: HelperClientOptions): {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
       const a = m.args;
       const bad = (what: string) => ({ ok: false, error: `${m.cmd}: ${what}` }) as const;
-      if (['open', 'terminal', 'closeTerminal', 'restartTerminal'].includes(m.cmd) && !isUuid(a?.sessionId)) return bad('sessionId must be a UUID');
+      if (['open', 'close', 'terminal', 'closeTerminal', 'restartTerminal'].includes(m.cmd) && !isUuid(a?.sessionId)) return bad('sessionId must be a UUID');
       if (m.cmd === 'showTerminal' && a?.sessionId !== undefined && !isUuid(a.sessionId)) return bad('sessionId must be a UUID');
       if (m.cmd === 'restartTerminal' && !isUuid(a?.from)) return bad('from must be a UUID');
       if ((m.cmd === 'showTerminal' || m.cmd === 'restartTerminal') && typeof a?.visible !== 'boolean') return bad('visible must be a boolean');
-      if (m.cmd === 'open' || m.cmd === 'new' || m.cmd === 'terminal') {
+      if (m.cmd === 'open' || m.cmd === 'close' || m.cmd === 'new' || m.cmd === 'terminal') {
         const folder = a?.folder;
         if (folder === undefined) return bad('folder is required');
         if (!isDriveDir(folder)) return { ok: false, error: `Folder not found: ${String(folder)}` };

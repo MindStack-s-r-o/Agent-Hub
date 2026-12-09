@@ -679,7 +679,7 @@ describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];
     expect(await hub.close(S)).toBe('closed');
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }], ['closeActive', undefined]]);
+    expect(editorCalls()).toEqual([['close', { sessionId: S, folder: CWD }]]);
     expect(d.revealed).toBe(1);
   });
 
@@ -711,7 +711,7 @@ describe('close', () => {
     expect(editorCalls()).toEqual([]);
     confirm.mockResolvedValueOnce(0);
     expect(await hub.close(S)).toBe('closed');
-    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['close']);
   });
 
   it('does not ask for an idle chat', async () => {
@@ -741,7 +741,7 @@ describe('close', () => {
     registry = [run(10, S, CWD)];
     embedded!.call.mockImplementation(async (c: string, a?: unknown) => { await new Promise((r) => setTimeout(r, 10)); embedded!.calls.push([c, a]); });
     await Promise.all([hub.newSession('E:/Third'), hub.close(S)]);
-    expect(editorCalls().map((c) => c[0])).toEqual(['new', 'open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['new', 'close']);
   });
 
   it('detach closes a chat running in the hub first; Cancel aborts the detach', async () => {
@@ -753,7 +753,7 @@ describe('close', () => {
     d.ui.confirm = async () => 0;
     await hub.detach(S);
     expect(state.state.sessions).toEqual([]);
-    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['close']);
   });
 
   it('detach that the user already confirmed stops a busy chat without a second question', async () => {
@@ -763,7 +763,7 @@ describe('close', () => {
     await hub.detach(S, true);
     expect(confirm).not.toHaveBeenCalled();
     expect(state.state.sessions).toEqual([]);
-    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['close']);
   });
 
   it('detach of a chat that is not running only detaches', async () => {
@@ -1104,7 +1104,7 @@ describe('live, a new chat opening and a stop running', () => {
     const p = hub.close(S);
     await vi.waitFor(() => expect(answer).toBeDefined());
     expect(hub.view().stopping).toEqual([]);
-    embedded!.call.mockImplementation(async (c: string) => { if (c === 'closeActive') await gate; });
+    embedded!.call.mockImplementation(async (c: string) => { if (c === 'close') await gate; });
     const changed = vi.fn(); hub.on('changed', changed);
     answer(0);
     await vi.waitFor(() => expect(hub.view().stopping).toEqual([S]));
@@ -1136,7 +1136,7 @@ describe('archive', () => {
     const asked: string[] = []; d.ui.confirm = async (m) => { asked.push(m); return 0; };
     expect(await hub.archive(S)).toBe('archived');
     expect(asked).toEqual(['This chat is still working. Archiving stops it.']);
-    expect(editorCalls().map((c) => c[0])).toEqual(['open', 'closeActive']);
+    expect(editorCalls().map((c) => c[0])).toEqual(['close']);
     expect(state.state.sessions[0]!.archived).toBe(true);
   });
 
@@ -1554,7 +1554,7 @@ describe('chat terminal', () => {
       const gone = embedded; embedded = undefined; d.helpers.waitFor = async () => gone as unknown as HelperConn;
       expect(await hub.close(S)).toBe('closed'); // waitFor serves the live chat's own close, terminals use get() only
       expect(asked).toEqual([]);
-      expect(gone!.calls.map((c) => c[0])).toEqual(['open', 'closeActive']);
+      expect(gone!.calls.map((c) => c[0])).toEqual(['close']);
       expect(await hub.archive(S)).toBe('archived');
       await hub.detach(S);
       expect(asked).toEqual([]);

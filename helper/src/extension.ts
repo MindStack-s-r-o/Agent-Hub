@@ -47,13 +47,26 @@ export function activate(context: vscode.ExtensionContext): void {
     return tabs.length;
   };
 
-  // The hub opens a chat to reveal it, then closes it: the active Claude tab is that chat.
-  const closeActive = async () => {
-    const tabs = claudeTabs().filter((t) => t.isActive);
-    dbg(`closeActive closing=${JSON.stringify(tabs.map((t) => t.label))} tabs=`); // [DEBUG-st0p]
-    await vscode.window.tabGroups.close(tabs);
-    dbg('closeActive done tabs='); // [DEBUG-st0p]
-    return tabs.length;
+  // Closes the chat's own panel (the session-panel patch), which ends its claude.exe like the tab's x.
+  // Fallback when Claude has no panel bound to the id: open it, then close the focused column's tab.
+  // shortcut: the fallback trusts that the open has made the chat active (the reveal can land late), use the panel lookup.
+  const close = async (sessionId: string) => {
+    const panelOf = (globalThis as { __agentHubPanel?: (s: string) => { dispose(): void } | undefined }).__agentHubPanel;
+    let panel = panelOf?.(sessionId);
+    if (!panel) {
+      await openClaude(sessionId);
+      panel = panelOf?.(sessionId);
+    }
+    if (panel) {
+      dbg(`close ${sessionId} panel tabs=`); // [DEBUG-st0p]
+      panel.dispose();
+      return 1;
+    }
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    dbg(`close ${sessionId} fallback closing=${JSON.stringify(tab?.label)} tabs=`); // [DEBUG-st0p]
+    if (!tab || !isClaudeTab(tab)) return 0;
+    await vscode.window.tabGroups.close(tab);
+    return 1;
   };
 
   // Hook the patched Claude extension calls (via globalThis) for each panel it creates, to learn the chat's folder.
@@ -94,7 +107,10 @@ export function activate(context: vscode.ExtensionContext): void {
         await hook.openNew(args.folder, () => openClaude(undefined));
       },
       closeAllClaude,
-      closeActive,
+      close: async (a) => {
+        if (a?.folder) hook.remember(a.sessionId!, a.folder);
+        return close(a!.sessionId!);
+      },
       listTabs: async () => tabInfos(),
       // The client has validated the args of each terminal command.
       terminal: async (a) => terminals.open(a!.sessionId!, a!.folder!),

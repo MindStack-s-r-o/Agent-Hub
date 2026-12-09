@@ -30,6 +30,12 @@ const OPEN_FILE_WINDOW = 1500; // shortcut: the editor part sits ~1000 chars int
 const PROGRAMMATIC = /get includeProgrammaticSessions\(\)\{return Boolean\(\w+\("claudeProcessWrapper"\)\)\}/g;
 const PROGRAMMATIC_DONE = 'get includeProgrammaticSessions(){return!0}';
 
+// Stop closes a chat by its id (globalThis.__agentHubPanel), not "the active tab after opening it": the open reveals the
+// tab only after the command resolves, so the active tab was still another chat. Same lookup as createPanel.
+const PANELS = 'sessionPanels=new Map;';
+const PANELS_DONE = 'globalThis.__agentHubPanel=';
+const PANELS_PATCHED = `sessionPanels=(${PANELS_DONE}(s)=>this.sessionPanels.get(this.resolveTeleportedCopy(s)),new Map);`;
+
 /** Files whose content is hashed into the vendor stamp (the patches and the build glue): a change here re-runs the build. */
 export const PATCH_FILES = ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs', '../assets/mark.svg'].map((f) => fileURLToPath(new URL(f, import.meta.url)));
 
@@ -101,6 +107,9 @@ export function patchExtensionJs(src) {
   const programmatic = [...out.matchAll(PROGRAMMATIC)].length;
   if (programmatic === 1) out = out.replace(PROGRAMMATIC, () => PROGRAMMATIC_DONE);
   else if (programmatic > 0 || count(out, PROGRAMMATIC_DONE) < 2) missing.push('programmatic-sessions'); // already patched: the base-class getter plus ours
+  if (count(out, 'resolveTeleportedCopy(e){') !== 1) missing.push('session-panel');
+  else if (count(out, PANELS) === 1) out = out.replace(PANELS, () => PANELS_PATCHED);
+  else if (count(out, PANELS_PATCHED) !== 1) missing.push('session-panel');
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 
