@@ -53,8 +53,10 @@ The hub creates one `WebContentsView` loaded as an empty window (`<origin>/?tkn=
 chat runs in it, each in its own folder (D23): one extension host instead of one per folder (≈280 MB and
 2–13 s saved per extra folder; switching chats boots nothing). The editor is the VSCodium `reh-web` server (own
 `node.exe`) plus the Claude extension, both from the pins in `vendor.json` (D22); nothing is downloaded, installed or
-patched at run time, and VS Code need not be installed. The hub closes a chat on request: Stop opens the chat and closes the
-active Claude tab (`closeActive`), which ends its `claude.exe`; Detach does the same first, and Quit counts every busy chat
+patched at run time, and VS Code need not be installed. The hub closes a chat on request: Stop closes the chat's own panel, found by its
+id through the patched extension (`close`), which ends its `claude.exe`. "Open it, then close the active tab" closed
+another chat: the open resolves before the tab is revealed. Only when no panel is bound to the id does Stop still open the chat
+and close the focused column's active Claude tab; Detach does the same first, and Quit counts every busy chat
 in the hub editor, listed or not. The main frame may load only the empty-window URL (`ew=true`); any same-origin navigation
 with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn it into a folder window.
 Chat frames: D16. Browser storage is the partition `persist:agent-hub-codium`. The server data dir is

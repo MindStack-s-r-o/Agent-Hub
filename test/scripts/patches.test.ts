@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -57,6 +57,16 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(out)).toEqual({ ok: true, out });
     const twice = FIXTURE + 'get includeProgrammaticSessions(){return Boolean(at("claudeProcessWrapper"))}';
     expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['programmatic-sessions'] });
+  });
+
+  it('session-panel patch exposes the panel of a chat id, through its teleported copy', () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class P{'))!;
+    const g: { __agentHubPanel?: (s: string) => unknown } = {};
+    vm.runInNewContext(`${cls};const p=new P();p.teleports=new Map([['old','new']]);p.sessionPanels.set('new','panel')`, g);
+    expect(g.__agentHubPanel?.('old')).toBe('panel');
+    expect(g.__agentHubPanel?.('other')).toBeUndefined();
+    expect(patchExtensionJs(FIXTURE.replace('sessionPanels=new Map;', 'sessions=new Map;'))).toEqual({ ok: false, missing: ['session-panel'] });
+    expect(patchExtensionJs(FIXTURE.replace('resolveTeleportedCopy(e){', 'resolve(e){'))).toEqual({ ok: false, missing: ['session-panel'] });
   });
 
   it('handler patch makes both requests return at once', () => {

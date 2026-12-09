@@ -435,7 +435,7 @@ export class Hub extends EventEmitter {
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {
-      await this.inEmbedded(async (c) => { await c.call('open', { sessionId, folder }); await c.call('closeActive'); });
+      await this.inEmbedded(async (c) => { await c.call('close', { sessionId, folder }); });
     } catch (e) {
       this.stopping.delete(sessionId); // still running: its end of work stays news
       throw e;
