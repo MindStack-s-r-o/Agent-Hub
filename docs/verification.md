@@ -164,6 +164,12 @@ long-running command.
 
 32. Claude's auto-mode setup terminal (check 24) still works, shares the panel and closes as before.
 
+33. View > Close Open Files (D31). Open a memory file and a long tool output from a chat, switch to another chat: both
+    still show beside it. Close Open Files closes them; the chat and its terminal stay. With an Edit waiting for
+    permission (in a chat, and from a `claude` typed in a hub terminal), Close Open Files leaves the diff and Accept still
+    works. Type into a memory file without saving, then Close Open Files: the save prompt appears, and opening another
+    chat while it is up still works.
+
 ## Agents-window look (D32, D33)
 
 V1. Menus, pickers and messages over the editor. With a chat open, open File, View and Help (click, then move across the

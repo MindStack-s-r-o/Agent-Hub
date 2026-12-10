@@ -21,9 +21,11 @@ const isClaudeTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
 const claudeTabs = () => allTabs().filter(isClaudeTab);
 // Close Open Files keeps chats, terminals and pending permission diffs (closing one rejects the edit; answered, it closes itself).
-// The scheme is the extension's own for a proposed edit; the vendor build fails when it is gone (DIFF_SCHEME in scripts/patches.mjs).
+// The extension's own test for a proposed edit (its panel's diffs and the CLI's through its IDE server); the vendor build fails
+// when either scheme is gone (DIFF_SCHEMES in scripts/patches.mjs).
+const DIFF_SCHEMES = ['_claude_vscode_fs_right', '_claude_fs_right'];
 const keepTab = (t: vscode.Tab) => isClaudeTab(t) || t.input instanceof vscode.TabInputTerminal
-  || (t.input instanceof vscode.TabInputTextDiff && t.input.modified.scheme === '_claude_vscode_fs_right');
+  || (t.input instanceof vscode.TabInputTextDiff && DIFF_SCHEMES.includes(t.input.modified.scheme));
 const tabInfos = (): TabInfo[] =>
   vscode.window.tabGroups.all.flatMap((g) => g.tabs.filter(isClaudeTab).map((t) => ({ label: t.label, active: t.isActive, column: g.viewColumn })));
 const openClaude = (sessionId: string | undefined) =>

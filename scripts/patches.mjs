@@ -36,8 +36,8 @@ const PANELS = 'sessionPanels=new Map;';
 const PANELS_DONE = 'globalThis.__agentHubPanel=';
 const PANELS_PATCHED = `sessionPanels=(${PANELS_DONE}(s)=>this.sessionPanels.get(this.resolveTeleportedCopy(s)),new Map);`;
 
-// Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by this scheme (closing it rejects the edit).
-const DIFF_SCHEME = '"_claude_vscode_fs_right"';
+// Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by these schemes (closing it rejects the edit).
+const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
 
 /** Files whose content is hashed into the vendor stamp (the patches and the build glue): a change here re-runs the build. */
 export const PATCH_FILES = ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs', '../assets/mark.svg'].map((f) => fileURLToPath(new URL(f, import.meta.url)));
@@ -113,7 +113,7 @@ export function patchExtensionJs(src) {
   if (count(out, 'resolveTeleportedCopy(e){') !== 1) missing.push('session-panel');
   else if (count(out, PANELS) === 1) out = out.replace(PANELS, () => PANELS_PATCHED);
   else if (count(out, PANELS_PATCHED) !== 1) missing.push('session-panel');
-  if (!out.includes(DIFF_SCHEME)) missing.push('diff-scheme');
+  if (!DIFF_SCHEMES.every((s) => out.includes(s))) missing.push('diff-scheme');
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 

@@ -20,7 +20,9 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(out)).toEqual({ ok: true, out });
     expect(patchExtensionJs('nothing here')).toEqual({ ok: false, missing: ALL_MISSING });
     expect(patchExtensionJs(FIXTURE.replace('includePartialMessages:!X.env.remoteName', 'other'))).toEqual({ ok: false, missing: ['streaming'] });
-    expect(patchExtensionJs(FIXTURE.replace('"_claude_vscode_fs_right"', '"other"'))).toEqual({ ok: false, missing: ['diff-scheme'] });
+    for (const scheme of ['"_claude_vscode_fs_right"', '"_claude_fs_right"']) {
+      expect(patchExtensionJs(FIXTURE.replace(scheme, '"other"'))).toEqual({ ok: false, missing: ['diff-scheme'] });
+    }
   });
 
   it("folder patch passes the definition's session parameter, not the call site's", () => {

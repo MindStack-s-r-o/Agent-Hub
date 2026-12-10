@@ -315,7 +315,7 @@ export class Hub extends EventEmitter {
     return statSync(sub, { throwIfNoEntry: false })?.isDirectory() ? sub : w.wt;
   }
 
-  /** A quick helper command (terminals, closeFiles) on the current connection: never waits for one or reveals the editor. undefined without one. */
+  /** A terminal command on the current helper connection: never waits for one or reveals the editor. undefined without one. */
   private term(cmd: Command, args?: CmdArgs): Promise<unknown> {
     return Promise.resolve(this.d.helpers.get()?.call(cmd, args, TERMINAL_TIMEOUT_MS));
   }
@@ -665,8 +665,9 @@ export class Hub extends EventEmitter {
     });
   }
 
-  /** Closes the editors opened beside the chats (see the helper's closeFiles). No helper connection: nothing is open. */
-  closeFiles(): Promise<unknown> { return this.term('closeFiles'); }
+  /** Closes the editors opened beside the chats (see the helper's closeFiles). No helper connection: nothing is open.
+   *  The default timeout, not term()'s: the helper queues it behind a chat that is still opening. */
+  closeFiles(): Promise<unknown> { return Promise.resolve(this.d.helpers.get()?.call('closeFiles')); }
 
   private session(sessionId: string) {
     if (!isUuid(sessionId)) throw new Error('Invalid session id');
