@@ -665,6 +665,10 @@ export class Hub extends EventEmitter {
     });
   }
 
+  /** Closes the editors opened beside the chats (see the helper's closeFiles). No helper connection: nothing is open.
+   *  The default timeout, not term()'s: the helper queues it behind a chat that is still opening. */
+  closeFiles(): Promise<unknown> { return Promise.resolve(this.d.helpers.get()?.call('closeFiles')); }
+
   private session(sessionId: string) {
     if (!isUuid(sessionId)) throw new Error('Invalid session id');
     const s = this.d.state.state.sessions.find((x) => x.sessionId === sessionId);

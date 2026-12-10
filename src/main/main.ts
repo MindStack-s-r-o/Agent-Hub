@@ -264,6 +264,7 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
     case 'zoomOut': applyZoom(zoomLevel - 1); return;
     case 'zoomReset': applyZoom(0); return;
     case 'reloadEditor': await readyHub().reloadEditor(); return;
+    case 'closeFiles': await readyHub().closeFiles(); return;
     case 'openTerminal':
       if (!isReady()) return;
       await hub!.openTerminal(t.sessionId === undefined ? undefined : sid());

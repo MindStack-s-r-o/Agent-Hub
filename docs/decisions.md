@@ -282,8 +282,10 @@ hidden, D30). The patched `open_file` request hands the resolved path to the hub
 `code <chat folder> -g <file>:<line>`: VS Code reuses the window showing that folder or opens one. The hub accepts only a
 folder one of its chats (pending included) is in, and only an existing file on a drive path, with no other `:` and not a
 `.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
-diffs still open in the embedded editor. Since D34 the request also carries the link as the chat page sent it
-and the panel's session, and links of a chat in a worktree open there.
+diffs still open in the embedded editor, beside every chat (editors belong to the window); View > Close Open Files closes
+them all except a permission diff still waiting for an answer, since closing that one rejects the edit. Since D34 the
+request also carries the link as the chat page sent it and the panel's session, and links of a chat in a worktree open
+there.
 
 ### D34. A chat in a git worktree: Open in VS Code and file links follow it — owner
 A chat can enter or leave a worktree whenever it wants (Claude Code's EnterWorktree / ExitWorktree), but "Open in VS

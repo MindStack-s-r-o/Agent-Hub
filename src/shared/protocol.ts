@@ -2,7 +2,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { TabInfo } from './types.js';
 
-export type Command = 'open' | 'new' | 'closeAllClaude' | 'close' | 'listTabs'
+export type Command = 'open' | 'new' | 'closeAllClaude' | 'close' | 'listTabs' | 'closeFiles'
   | 'terminal' | 'showTerminal' | 'closeTerminal' | 'closeAllTerminals' | 'restartTerminal' | 'terminals';
 // from: the chat's old session id (restartTerminal); sessionId is then the new one.
 export interface CmdArgs { sessionId?: string; folder?: string; visible?: boolean; from?: string }

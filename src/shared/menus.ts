@@ -3,7 +3,7 @@ import type { ThemePref } from './theme.js';
 
 export type ActionId = 'open' | 'stop' | 'archive' | 'unarchive' | 'unarchiveOpen' | 'openFolder' | 'copyId' | 'detach'
   | 'newHere' | 'copyPath' | 'archiveStopped' | 'new' | 'attach' | 'collapseAll' | 'expandAll' | 'exit'
-  | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'devtools' | 'openTerminal'
+  | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'closeFiles' | 'devtools' | 'openTerminal'
   | 'filter:all' | 'filter:needs' | 'filter:working' | 'update' | 'ponytailBoard';
 export type MenuEntry =
   | { id: ActionId; label: string; accel?: string; checked?: boolean; button?: 'stop' | 'archive' | 'unarchive' }
@@ -64,7 +64,7 @@ export function menuBar(name: 'file' | 'view' | 'help', theme: ThemePref, bar: B
   return groups(
     [{ header: 'Theme' }, item('theme:system', 'System', { checked: theme === 'system' }), item('theme:light', 'Light', { checked: theme === 'light' }), item('theme:dark', 'Dark', { checked: theme === 'dark' })],
     [item('zoomIn', 'Zoom In', { accel: 'Ctrl+=' }), item('zoomOut', 'Zoom Out', { accel: 'Ctrl+-' }), item('zoomReset', 'Reset Zoom', { accel: 'Ctrl+0' })],
-    [item('reloadEditor', 'Reload Editor')]);
+    [item('closeFiles', 'Close Open Files'), item('reloadEditor', 'Reload Editor')]);
 }
 
 export const rowButtons = (entries: MenuEntry[]): ('stop' | 'archive' | 'unarchive')[] =>

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -20,6 +20,9 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(out)).toEqual({ ok: true, out });
     expect(patchExtensionJs('nothing here')).toEqual({ ok: false, missing: ALL_MISSING });
     expect(patchExtensionJs(FIXTURE.replace('includePartialMessages:!X.env.remoteName', 'other'))).toEqual({ ok: false, missing: ['streaming'] });
+    for (const scheme of ['"_claude_vscode_fs_right"', '"_claude_fs_right"']) {
+      expect(patchExtensionJs(FIXTURE.replace(scheme, '"other"'))).toEqual({ ok: false, missing: ['diff-scheme'] });
+    }
   });
 
   it("folder patch passes the definition's session parameter, not the call site's", () => {
