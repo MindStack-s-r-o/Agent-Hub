@@ -9,6 +9,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "vitest run",
+    "test:unit": "vitest run --exclude \"**/e2e/**\"",
+    "test:changed": "npm run test:unit -- --changed",
     "start": "node scripts/start.mjs",
     "build:helper": "node helper/build.mjs",
     "vendor": "node scripts/vendor.mjs",
