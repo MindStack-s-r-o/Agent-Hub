@@ -828,6 +828,18 @@ describe('New Session feedback', () => {
   });
 });
 
+describe('closeFiles', () => {
+  it('asks the helper to close the editors beside the chats', async () => {
+    await hub.closeFiles();
+    expect(editorCalls()).toEqual([['closeFiles', undefined]]);
+  });
+
+  it('does nothing without a helper connection', async () => {
+    embedded = undefined;
+    await expect(hub.closeFiles()).resolves.toBeUndefined();
+  });
+});
+
 describe('reloadEditor', () => {
   it('reloads the editor at once when no chat is busy', async () => {
     registry = [run(10, S, CWD)];

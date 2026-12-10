@@ -37,7 +37,7 @@ describe('menus', () => {
   });
   it('menu bar', () => {
     expect(labels(menuBar('file', 'system', dev))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);
-    expect(labels(menuBar('view', 'dark', dev))).toEqual(['#Theme', 'System', 'Light', 'Dark', '|', 'Zoom In', 'Zoom Out', 'Reset Zoom', '|', 'Reload Editor']);
+    expect(labels(menuBar('view', 'dark', dev))).toEqual(['#Theme', 'System', 'Light', 'Dark', '|', 'Zoom In', 'Zoom Out', 'Reset Zoom', '|', 'Close Open Files', 'Reload Editor']);
     expect(menuBar('view', 'dark', dev).find((e) => 'id' in e && e.id === 'theme:dark')).toMatchObject({ checked: true });
     expect(menuBar('view', 'dark', dev).find((e) => 'id' in e && e.id === 'theme:light')).toMatchObject({ checked: false });
     expect(labels(menuBar('help', 'system', dev))).toEqual(['#Version 0.1.0', '|', 'Toggle Developer Tools']);

@@ -18,7 +18,12 @@ const readHead = (file: string): string | null => {
 };
 
 const isClaudeTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('claudeVSCodePanel');
-const claudeTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs.filter(isClaudeTab));
+const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+const claudeTabs = () => allTabs().filter(isClaudeTab);
+// Close Open Files keeps chats, terminals and pending permission diffs (closing one rejects the edit; answered, it closes itself).
+// The scheme is the extension's own for a proposed edit; the vendor build fails when it is gone (DIFF_SCHEME in scripts/patches.mjs).
+const keepTab = (t: vscode.Tab) => isClaudeTab(t) || t.input instanceof vscode.TabInputTerminal
+  || (t.input instanceof vscode.TabInputTextDiff && t.input.modified.scheme === '_claude_vscode_fs_right');
 const tabInfos = (): TabInfo[] =>
   vscode.window.tabGroups.all.flatMap((g) => g.tabs.filter(isClaudeTab).map((t) => ({ label: t.label, active: t.isActive, column: g.viewColumn })));
 const openClaude = (sessionId: string | undefined) =>
@@ -44,6 +49,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const closeAllClaude = async () => {
     const tabs = claudeTabs();
     await vscode.window.tabGroups.close(tabs);
+    return tabs.length;
+  };
+
+  // The editors the extension opens beside the chats (memory files, tool output, previews): with tabs hidden nothing else closes them.
+  // Not awaited: a dirty editor's save prompt would block the command queue.
+  const closeFiles = async () => {
+    const tabs = allTabs().filter((t) => !keepTab(t));
+    vscode.window.tabGroups.close(tabs).then(undefined, (e) => console.error('agent-hub-helper: closing files failed:', e));
     return tabs.length;
   };
 
@@ -107,6 +120,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await hook.openNew(args.folder, () => openClaude(undefined));
       },
       closeAllClaude,
+      closeFiles,
       close: async (a) => {
         if (a?.folder) hook.remember(a.sessionId!, a.folder);
         return close(a!.sessionId!);

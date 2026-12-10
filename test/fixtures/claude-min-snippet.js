@@ -9,3 +9,4 @@ case"open_file":{let{filePath:n,location:r}=e.request,s=n;if(s===null)this.warnC
 class Is{cwd;channels=new Map;heldSend=void 0}
 async openFile(e,t,n){let o=e;o=un.resolve(o);let s=J.Uri.file(o),i=!0;try{if(Ps.statSync(o).isDirectory()){return}}catch(p){i=!1}let l;try{l=this.panelTab?.viewColumn}catch{}J.window.showTextDocument(s,{})}
 class P{sessionPanels=new Map;resolveTeleportedCopy(e){return this.teleports?.get(e)??e}}
+var hV="_claude_vscode_fs_left",Jl="_claude_vscode_fs_right";
