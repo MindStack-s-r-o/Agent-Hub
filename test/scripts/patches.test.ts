@@ -82,14 +82,14 @@ describe('patchExtensionJs', () => {
 
   it('open-file patch hands only the open_file request to the hub', () => {
     const out = patched(FIXTURE);
-    expect(out).toContain('else this.openFile(s,r,{agentHub:!0});return{type:"open_file_response"}');
+    expect(out).toContain('else this.openFile(s,r,{cwd:c,workedOn:i,agentHub:!0});return{type:"open_file_response"}');
     expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]]));return}let l;try{l=this.panelTab');
     expect(out.match(/__agentHubOpenFile/g)).toHaveLength(1);
     expect(patchExtensionJs(FIXTURE.replace('channels=new Map', 'chans=new Map'))).toEqual({ ok: false, missing: ['open-file'] });
-    const call = 'else this.openFile(s,r);return{type:"open_file_response"}';
+    const call = 'else this.openFile(s,r,{cwd:c,workedOn:i});return{type:"open_file_response"}';
     expect(patchExtensionJs(`${FIXTURE}\n${call}`)).toEqual({ ok: false, missing: ['open-file'] });
     expect(patchExtensionJs(FIXTURE.replace('let l;try{l=this.panelTab?.viewColumn}catch{}', ''))).toEqual({ ok: false, missing: ['open-file'] });
-    expect(patchExtensionJs(FIXTURE.replace('o=un.resolve(o);', ''))).toEqual({ ok: false, missing: ['open-file'] });
+    expect(patchExtensionJs(FIXTURE.replace('o=un.resolve(o),', ''))).toEqual({ ok: false, missing: ['open-file'] });
   });
 
   it('patched openFile calls the hub only when the open_file marker is passed', async () => {
@@ -240,7 +240,7 @@ it('PATCH_FILES lists the patch code and the build glue, and the files exist', (
   for (const f of PATCH_FILES) expect(existsSync(f)).toBe(true);
 });
 
-const VSIX = 'vendor/downloads/Anthropic.claude-code-2.1.337@win32-x64.vsix';
+const VSIX = 'vendor/downloads/Anthropic.claude-code-2.1.345@win32-x64.vsix';
 describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
   it('applies cleanly to the pinned extension', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ah-vsix-'));

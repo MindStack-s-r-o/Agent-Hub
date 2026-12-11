@@ -15,15 +15,15 @@ const BODY_WINDOW = 600; // shortcut: the folder read sits ~170 chars into setup
 const HANDLERS = ['new_conversation_tab', 'open_in_editor'];
 // File links: the open_file request marks its openFile call, and openFile hands a marked call to the hub (helper global)
 // instead of opening a split the hub cannot close. openFile's other callers (settings, memory files, plans) are untouched.
-const OPEN_FILE_CALL = /else this\.openFile\((\w+),(\w+)\);return\{type:"open_file_response"\}/g;
+const OPEN_FILE_CALL = /else this\.openFile\((\w+),(\w+),\{([^{}]+)\}\);return\{type:"open_file_response"\}/g;
 const OPEN_FILE_DEF = /async openFile\((\w+),(\w+),(\w+)\)\{/g;
-const OPEN_FILE_PATH = /(\w+)=\w+\.resolve\(\1\);let \w+=\w+\.Uri\.file\(\1\)/;
+const OPEN_FILE_PATH = /(\w+)=\w+\.resolve\(\1\)[,;][\s\S]*?let \w+=\w+\.Uri\.file\(\1\)/; // the hub gets the resolved path
 const OPEN_FILE_EDITOR = /let (\w+);try\{\1=this\.panelTab\?\.viewColumn\}catch\{\}/;
 const OPEN_FILE_DONE = 'globalThis.__agentHubOpenFile?.(';
 // The panel's session, so the hub knows which chat a link came from: only when the panel holds exactly one chat.
 // Guarded: if `channels` (base class Is) is renamed, the hub gets no id and falls back, the click still works.
 const OPEN_FILE_SID = '(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]])';
-const OPEN_FILE_WINDOW = 1500; // shortcut: the editor part sits ~1000 chars into openFile (2.1.337); the version pin makes a window enough
+const OPEN_FILE_WINDOW = 4000; // shortcut: the editor part sits ~1600 chars into openFile (2.1.345); the version pin makes a window enough
 
 // The panel lists only transcripts of the interactive entrypoints unless this getter says otherwise; chats written by the SDK
 // (entrypoint sdk-ts, sdk-py, sdk-cli) would not resolve and open as an empty new chat. The base-class getter already returns !0.
@@ -76,8 +76,8 @@ function patchOpenFile(src) {
   if (!file || !editor) return null;
   const at = start + editor.index;
   const out = src.slice(0, at) + `if(${opts}?.agentHub){${OPEN_FILE_DONE}${file},${loc}?.startLine,this.cwd,${raw},${OPEN_FILE_SID});return}` + src.slice(at);
-  const [call, s, r] = calls[0];
-  return out.replace(call, () => `else this.openFile(${s},${r},{agentHub:!0});return{type:"open_file_response"}`);
+  const [call, s, r, given] = calls[0];
+  return out.replace(call, () => `else this.openFile(${s},${r},{${given},agentHub:!0});return{type:"open_file_response"}`);
 }
 
 function patchHandler(src, type) {
