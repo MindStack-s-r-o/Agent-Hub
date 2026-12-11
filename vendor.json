@@ -4,9 +4,9 @@
     "sha256": "391348e8fcecce9a6a14907d9663d5d0a67726abb2a001a71aaabe2616613489"
   },
   "claude": {
-    "version": "2.1.337",
-    "dir": "anthropic.claude-code-2.1.337-win32-x64",
-    "url": "https://open-vsx.org/api/Anthropic/claude-code/win32-x64/2.1.337/file/Anthropic.claude-code-2.1.337@win32-x64.vsix",
-    "sha256": "44cef3637e964b85bcdf6bb4e16d9d5e66665337fe506a00accf8911726be53a"
+    "version": "2.1.345",
+    "dir": "anthropic.claude-code-2.1.345-win32-x64",
+    "url": "https://open-vsx.org/api/Anthropic/claude-code/win32-x64/2.1.345/file/Anthropic.claude-code-2.1.345@win32-x64.vsix",
+    "sha256": "01e518f638fff50562e2bdc7709864b9cf1b64fa59a91f5073160ea14ee48222"
   }
 }

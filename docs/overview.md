@@ -50,7 +50,7 @@ MindStack Agent Hub (Electron)
 └─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
    ├─ server/                      VSCodium 1.143.17232 reh-web with its own node.exe (letterpress: the MindStack mark)
    └─ extensions/
-      ├─ Claude Code extension     Anthropic's 2.1.337 from Open VSX, patched at build time
+      ├─ Claude Code extension     Anthropic's 2.1.345 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
