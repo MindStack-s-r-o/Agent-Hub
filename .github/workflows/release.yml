@@ -23,7 +23,6 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       release: ${{ steps.version.outputs.release }}
-      previous: ${{ steps.version.outputs.previous }}
     steps:
       # The commit Tests passed on, not whatever main is now.
       - uses: actions/checkout@v7
@@ -36,7 +35,6 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           # Release tags are made only by this workflow, after a successful build (pushed last).
           latest=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
-          echo "previous=$latest" >> "$GITHUB_OUTPUT"
           if [ -z "$latest" ] || { [ "$tag" != "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$tag" ]; }; then
             echo "release=true" >> "$GITHUB_OUTPUT"; echo "Releasing $tag (latest: ${latest:-none})"
           else
@@ -78,30 +76,34 @@ jobs:
         run: |
           $env:HUB_EXE = "$PWD\release\win-unpacked\MindStack Agent Hub.exe"
           npx vitest run test/e2e/smoke.test.ts
-      # One draft with all three files and its description: GitHub's generated notes (PRs merged since the previous
+      # One draft with all three files and its description: GitHub's generated notes (PRs merged since the last published
       # release) under a short install header. A draft left by an earlier failed run is replaced, keeping its description
       # if it has one. Drafts are found by listing: the releases/tags endpoint returns published releases only.
       - name: Upload a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
           $repo = $env:GITHUB_REPOSITORY
           $version = $env:TAG.Substring(1)
           $exe = "MindStack-Agent-Hub-Setup-$version.exe"
           $files = @("release/$exe", 'release/latest.yml', "release/$exe.blockmap")
           foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Missing $f" } }
-          # shortcut: the newest 100 releases only; a leftover draft is always among them.
+          # shortcut: the newest 100 releases only; a leftover draft and the last published release are always among them.
           $list = gh api "repos/$repo/releases?per_page=100"
           if ($LASTEXITCODE) { throw 'Listing the releases failed' }
-          $old = $list | ConvertFrom-Json | Where-Object tag_name -eq $env:TAG
+          $releases = $list | ConvertFrom-Json
+          $old = $releases | Where-Object tag_name -eq $env:TAG
           if ($old | Where-Object { -not $_.draft }) { throw "$env:TAG is already published" }
           $kept = $old | Where-Object body | Select-Object -First 1
           if ($kept) {
             $kept.body | Set-Content -Encoding utf8NoBOM notes.md
           } else {
+            # From the newest published release, not the newest tag: a release left as a draft or deleted still has its
+            # tag, and its changes reached no user, so they belong in these notes.
+            $previous = $releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' } |
+              Sort-Object { [version]$_.tag_name.Substring(1) } | Select-Object -Last 1 -ExpandProperty tag_name
             $params = @('-f', "tag_name=$env:TAG", '-f', "target_commitish=$env:SHA")
-            if ($env:PREVIOUS) { $params += @('-f', "previous_tag_name=$env:PREVIOUS") }
+            if ($previous) { $params += @('-f', "previous_tag_name=$previous") }
             $generated = gh api -X POST "repos/$repo/releases/generate-notes" @params --jq .body
             if ($LASTEXITCODE) { throw 'Generating the release notes failed' }
             @(
