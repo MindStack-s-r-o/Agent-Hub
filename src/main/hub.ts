@@ -489,9 +489,10 @@ export class Hub extends EventEmitter {
   /**
    * A file link clicked in a chat (via the helper): never throws, reports through ui.notify. file: the path the extension
    * resolved; link.raw: the link as sent, link.sessionId: the panel's chat (both absent from an older patch).
-   * A drive-absolute link opens as written. A relative one, from a chat in a worktree, resolves in that worktree only:
-   * the extension resolved it against the chat's main folder, but Claude wrote it from where it works. Anything else keeps
-   * the extension's resolution. The window is the worktree the file lies in, else the chat's folder.
+   * A drive-absolute link opens as written. A relative one, from a chat in a worktree, opens only a file in that worktree:
+   * the extension resolved it against the chat's main folder, but Claude usually writes it from where it works. The
+   * extension's resolution is kept when it already lies in the worktree (.claude/worktrees/<name>/… written from the main
+   * folder). Anything else keeps the extension's resolution. The window is the worktree the file lies in, else the chat's folder.
    */
   async openFile(folder: string, file: string, line?: number, isFile?: (p: string) => boolean, link: { raw?: string; sessionId?: string } = {}): Promise<void> {
     const name = path.win32.basename(link.raw ?? file);
@@ -511,7 +512,12 @@ export class Hub extends EventEmitter {
           // From the worktree's top, or, for a chat in a repository subfolder, from the same subfolder of the worktree.
           const sub = path.win32.relative(w.top, held);
           const tries = [path.win32.resolve(w.wt, raw), path.win32.resolve(w.wt, sub, raw)];
-          const ok = tries.map((t) => { try { return fileLinkTarget(t, isFile); } catch { return null; } }).find((t) => t !== null);
+          const open = (t: string) => { try { return fileLinkTarget(t, isFile); } catch { return null; } };
+          // Else the extension's resolution, when it lies in this same worktree: a link written from the main folder (.claude/worktrees/<name>/…).
+          let ok = tries.map(open).find((t) => t !== null) ?? null;
+          const own = ok ? null : open(file);
+          const ownWt = own && worktreeContaining(own, held);
+          if (ownWt && folderKey(ownWt.wt) === folderKey(w.wt)) ok = own;
           // A folder link opens nothing, as the extension does for folders under the chat's main folder.
           if (!ok && tries.some((t) => statSync(t, { throwIfNoEntry: false })?.isDirectory())) return void console.log(`folder link ignored: ${raw}`);
           if (!ok) throw new Error(`not in the worktree ${w.wt}`);

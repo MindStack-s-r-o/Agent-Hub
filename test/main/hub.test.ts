@@ -9,7 +9,7 @@ import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
-import { makeRepo } from './repoFixture.js';
+import { addWorktree, makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
 
 const S = '11111111-1111-4111-8111-111111111111';
@@ -209,6 +209,21 @@ describe('a chat in a worktree', () => {
 
   it('a relative link missing from the worktree is refused, not opened from the main folder', async () => {
     await hub.openFile(r.repo, main(), 3, only(main()), { raw: 'src/a.ts', sessionId: S2 });
+    expect(fileOpens).toEqual([]);
+    expect(d.notes).toEqual(["Couldn't open a.ts."]);
+  });
+
+  it("a relative link written from the main folder into the chat's worktree (.claude/worktrees/<name>/...) opens there", async () => {
+    await hub.openFile(r.repo, inWt(), 5, only(inWt()), { raw: '.claude/worktrees/wt/src/a.ts', sessionId: S2 });
+    expect(fileOpens).toEqual([[r.wt, inWt(), 5]]);
+    expect(d.notes).toEqual([]);
+  });
+
+  it("a relative link from the main folder into another worktree is refused", async () => {
+    const wt2 = path.join(r.repo, '.claude', 'worktrees', 'wt2');
+    await addWorktree(r.repo, wt2);
+    const in2 = path.join(wt2, 'src', 'a.ts');
+    await hub.openFile(r.repo, in2, 5, only(in2), { raw: '.claude/worktrees/wt2/src/a.ts', sessionId: S2 });
     expect(fileOpens).toEqual([]);
     expect(d.notes).toEqual(["Couldn't open a.ts."]);
   });
