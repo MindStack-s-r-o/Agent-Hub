@@ -203,6 +203,13 @@ const WEBVIEW_DROPS = [
 ];
 const WEBVIEW_REPLACEMENT = { fork: 'null,', 'worktree-banner': '!1&&' }; // every other anchor is dropped
 
+// A panel that switches from chat A to chat B (Session history) leaves A's process running. This effect ends every chat
+// the panel left once it is idle, through the webview's own endIdleProcess (it re-checks idleness and an empty prompt box).
+// The host may still see a chat busy, so it retries (5 times, 3 s apart); `ahEnding` keeps one attempt per chat, and a
+// chat that became active again is never ended.
+const END_LEFT_ANCHOR = 'let s;Ze(()=>{let h=this.activeSession.value,g=s;';
+export const END_LEFT_INS = 'Ze(()=>{let h=this.activeSession.value;for(let k of this.sessions.value)if(k!==h&&k.claudeChannelIdSignal.value!==void 0&&!k.holdsWorkInProcess())hn(()=>{if(k.ahEnding)return;k.ahEnding=!0;let t=0,go=()=>k.endIdleProcess(()=>k!==this.activeSession.peek()).catch((x)=>console.error("Agent Hub: could not end a left session:",x)).then(()=>{if(++t<5&&k.claudeChannelIdSignal.peek()!==void 0&&k!==this.activeSession.peek()&&!k.holdsWorkInProcess())setTimeout(go,3000);else k.ahEnding=!1});go()})});';
+
 /** @param {string} src @returns {{ ok: true, out: string } | { ok: false, missing: string[] }} */
 export function patchWebviewJs(src) {
   const missing = [];
@@ -211,6 +218,8 @@ export function patchWebviewJs(src) {
     if ([...out.matchAll(re)].length === 1) out = out.replace(re, () => WEBVIEW_REPLACEMENT[name] ?? '');
     else missing.push(name);
   }
+  if (count(out, END_LEFT_ANCHOR) === 1) out = out.replace(END_LEFT_ANCHOR, () => END_LEFT_INS + END_LEFT_ANCHOR);
+  else if (!out.includes(END_LEFT_INS)) missing.push('end-left-chat');
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 

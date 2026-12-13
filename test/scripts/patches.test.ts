@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
-import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs, REQUIRED_LABELS } from '../../scripts/patches.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { CHAT_SELECTORS, chatCss, checkSelectors, END_LEFT_INS, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs, REQUIRED_LABELS } from '../../scripts/patches.mjs';
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
@@ -363,7 +363,8 @@ const WEB =
   'x.registerAction({id:"export"},"Context",()=>{jt(!0)}),t.commandRegistry.registerAction({id:h6,label:"Open Claude in Terminal",description:"Open a new Claude instance in the Terminal",trailingComponent:d(xB,{size:24})},"Customize",()=>{t.openClaudeInTerminal(void 0,void 0,"bottom")}),t.commandRegistry.registerAction({id:Gs.btw,label:"/btw"},"Slash Commands",()=>{rv(e)})' +
   ';children:[d("button",{className:Is.popupOption,onClick:K,children:d("span",{className:Is.optionText,children:"Fork session from here"})}),F&&g(D,{children:[d("button",{className:Is.popupOption,onClick:U,children:d("span",{className:Is.optionText,children:"Rewind code to here"})}),d("button",{className:Is.popupOption,onClick:V,children:d("span",{className:Is.optionText,children:"Fork session and rewind code"})})]}),iW&&w()?d(iW.MenuKeys,{arrows:!0}):null]}' +
   ';d(oot,{ariaLabel:"Session history",iconSize:20}),d(Tr,{ariaLabel:"New session",iconSize:20})' +
-  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]';
+  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]' +
+  ';let s;Ze(()=>{let h=this.activeSession.value,g=s;if(s=h,g!==h)hn(()=>g?.endStartAtKey());if(h===void 0||g===void 0||g===h)return;hn(()=>{})});';
 
 describe('patchWebviewJs', () => {
   it('drops the two fork buttons and the slash-menu new-chat entries, and keeps "Rewind code to here"', () => {
@@ -386,9 +387,103 @@ describe('patchWebviewJs', () => {
   });
 
   it('names every anchor that is missing or appears twice', () => {
-    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
-    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
+    const all = ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner', 'end-left-chat'];
+    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: all });
+    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: all });
     expect(patchWebviewJs(WEB.replace('Fork session and rewind code', 'Other'))).toEqual({ ok: false, missing: ['fork+rewind'] });
+    expect(patchWebviewJs(WEB.replace('let s;Ze(', 'let s;Zf('))).toEqual({ ok: false, missing: ['end-left-chat'] });
+  });
+
+  it('inserts the left-chat effect once, before the activeSession effect', () => {
+    const r = patchWebviewJs(WEB);
+    if (!r.ok) throw new Error(r.missing.join());
+    expect(r.out.split(END_LEFT_INS)).toHaveLength(2);
+    expect(r.out).toContain(`${END_LEFT_INS}let s;Ze(()=>{let h=this.activeSession.value,g=s;`);
+  });
+
+  // The inserted effect run on a fake panel: Ze and hn run their callback at once, timers are queued by hand.
+  const leftWorld = () => {
+    const timers: [() => void, number][] = [], errors: unknown[][] = [], ended: any[] = [];
+    let current: any;
+    const session = () => {
+      const k: any = { channel: 'ch', working: false };
+      k.claudeChannelIdSignal = { get value() { return k.channel; }, peek: () => k.channel };
+      k.holdsWorkInProcess = () => k.working;
+      k.endIdleProcess = vi.fn(async (pred: () => boolean) => { if (pred()) { ended.push(k); k.channel = undefined; } });
+      return k;
+    };
+    const ctx = { activeSession: { get value() { return current; }, peek: () => current }, sessions: { value: [] as any[] } };
+    const g = { Ze: (f: () => void) => f(), hn: (f: () => void) => f(), setTimeout: (f: () => void, ms: number) => timers.push([f, ms]), console: { error: (...a: unknown[]) => errors.push(a) } };
+    const run = () => vm.runInNewContext(`(function(){${END_LEFT_INS}})`, g).call(ctx);
+    const settle = () => new Promise((r) => setImmediate(r));
+    return { ctx, run, settle, session, timers, errors, ended, show: (k: any) => { current = k; } };
+  };
+
+  it('ends an idle left chat', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(w.ended).toEqual([a]); // the shown chat stays
+    expect(b.endIdleProcess).not.toHaveBeenCalled();
+    expect(a.ahEnding).toBe(false);
+    expect(w.timers).toEqual([]);
+  });
+
+  it('leaves a working left chat alone', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.working = true;
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).not.toHaveBeenCalled();
+  });
+
+  it('does not end a chat that became active again', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async (pred: () => boolean) => { w.show(a); if (pred()) w.ended.push(a); }); // the panel returns to it while the page asks the host
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(1);
+    expect(w.ended).toEqual([]);
+    expect(w.timers).toEqual([]); // no retry for the active chat
+    expect(a.ahEnding).toBe(false);
+  });
+
+  it('retries a left chat the host still sees busy at most 5 times, then lets a later change try again', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async () => undefined); // the host answers busy: nothing ends
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    w.run(); // a second effect run while the first is retrying does not start another
+    await w.settle();
+    while (w.timers.length) { w.timers.shift()![0](); await w.settle(); }
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(5);
+    expect(a.ahEnding).toBe(false);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(6);
+  });
+
+  it('retries after 3000 ms and logs a failed end', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async () => { throw new Error('host'); });
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(w.errors).toHaveLength(1);
+    expect(w.timers.map(([, ms]) => ms)).toEqual([3000]);
   });
 });
 
@@ -481,7 +576,13 @@ describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
       execFileSync('C:\\Windows\\System32\\tar.exe', ['-xf', path.resolve(VSIX), '-C', dir, 'extension/extension.js', 'extension/package.json', 'extension/webview/index.js']);
       const read = (f: string) => readFileSync(path.join(dir, 'extension', f), 'utf8');
       expect(() => new vm.Script(patched(read('extension.js')), { filename: 'extension.js' })).not.toThrow(); // the splice leaves valid JavaScript
-      expect(patchWebviewJs(read('webview/index.js')).ok).toBe(true);
+      const web = patchWebviewJs(read('webview/index.js'));
+      expect(web.ok).toBe(true);
+      if (web.ok) {
+        const file = path.join(dir, 'extension', 'webview', 'patched.mjs');
+        writeFileSync(file, web.out);
+        execFileSync(process.execPath, ['--check', file]); // the webview is an ES module
+      }
       const pkg = JSON.parse(read('package.json'));
       expect(`${pkg.publisher}.${pkg.name}-${pkg.version}-win32-x64`.toLowerCase()).toBe(CLAUDE_PIN.dir); // the folder vendor.json names
       expect(() => patchPackageJson(pkg)).not.toThrow();

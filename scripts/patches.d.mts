@@ -3,6 +3,7 @@ export const CHAT_SELECTORS: string[];
 export const REQUIRED_LABELS: string[];
 export type PatchResult = { ok: true; out: string } | { ok: false; missing: string[] };
 export function patchExtensionJs(src: string): PatchResult;
+export const END_LEFT_INS: string;
 export function patchWebviewJs(src: string): PatchResult;
 export function patchPackageJson(pkg: Record<string, any>): Record<string, any>;
 export function chatCss(selectors: string[]): string;
