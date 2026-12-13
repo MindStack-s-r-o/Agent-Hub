@@ -23,7 +23,7 @@ in the main checkout. A working throwaway prototype of the tap is `helper/src/sp
 ## Global Constraints
 
 - Never create, read or write the developer's own `~\.codex` or `~\.claude` in a test or a manual run; tests use temp copies of `test/fixtures/`.
-- D10: the hub never writes under an agent's home; never opens `state_5.sqlite` or another database, `auth.json`, `config.toml`, `history.jsonl`; never opens, creates, deletes or renames a writer lock (Task 8 states the one exception the owner must approve, else none).
+- D10: the hub never writes under an agent's home; never opens `state_5.sqlite` or another database, `auth.json`, `config.toml`, `history.jsonl`; never creates, writes, deletes or renames a writer lock; Task 8 reads one to tell held from leftover (owner, 2026-12-14).
 - The tap never logs a request or response body, a notification's params, or an account reply (S10 captured auth tokens that way). Log method names, ids and counts only.
 - Binding is exact: a Codex chat binds only through the helper's `chatStarted` (D43); no rollout or transcript fallback; Claude's matchers keep taking Claude's pending chats only.
 - Activation stays lazy (D45): nothing at the helper's hello activates Codex; the first Codex `new` or `open` does.
@@ -379,19 +379,18 @@ Spec "Handover" (H1–H5, owner kinds, texts), D44, Q4, F21, F22.
 
 **Interfaces:**
 - Produces: `Proc.cmd?: string` (`CommandLine` added to the `Get-CimInstance` select); `chatBoundary` also matches `codex.exe`; `ancestors(procs: Proc[], pid: number): Proc[]`; `EDITOR_EXES = /^(code|code - insiders|vscodium|cursor|windsurf)\.exe$/i`; `codexHolder(procs: Proc[], hubPids: Set<number>, sessionId: string): 'editor' | 'other' | null` — a `codex.exe` outside the hub tree whose command line contains the id; `editor` if an ancestor matches `EDITOR_EXES`, else `other`.
-- Produces `HubDeps.codexHolder(sessionId: string): Promise<'editor' | 'other' | null>` (main: one `listProcesses` with the hub tree); with the probe, `HubDeps.codexLock` (below).
+- Produces `HubDeps.codexHolder(sessionId: string): Promise<'editor' | 'other' | null>` (main: one `listProcesses` with the hub tree); and `HubDeps.codexLock` (below).
 
 **Decisions:**
 - `selectSession` for Codex (H1 first: the snapshot has the id → open, no check): editor → refuse with the D17 text; other → warn and open; H4 (`meta.lastTurn === 'open'`, rollout mtime within 2 min, not in `codexLive`, and the hub's state does not say `open`) → warn and open; else open.
 - `reopen` (restore) skips a Codex chat whose holder is `editor`; H4 never applies there (the hub had it open).
 - No `warnDualOpen` branch for Codex (H5: Codex refuses the second writer itself).
-- **Writer lock (H2): the owner decides at plan review** (D10 as proposed forbids opening a lock even to probe it). A stat alone cannot tell a held lock from the file a killed holder leaves (F21), and every Quit leaves one per loaded thread, so a stat-based "unknown" would skip every Codex chat at restore and warn on every select. Hence:
-  - **Probe approved (recommended):** `HubDeps.codexLock(id): 'held' | 'stale' | 'absent'` reads `<codexHome>\thread-writer-locks\<id>.lock` with `fs.readFileSync` (libuv shares read, write and delete, so Codex is never blocked): `EBUSY` → held, read → stale, `ENOENT` → absent. Never for an id in `codexSeen` (the hub's own app-server holds it for about 60 s after Stop, F31). `held` with no H3 pid → refuse with the D17 refuse text on select and skip on restore. D10's amendment then reads "never taken, created, written, deleted or renamed; read once to tell held from stale".
-  - **Probe declined:** no H2 at all (no stat); Codex's own refusal (H5) shows in the panel.
+- **Writer lock (H2): read probe approved by the owner (2026-12-14).** A stat alone cannot tell a held lock from the file a killed holder leaves (F21), and every Quit leaves one per loaded thread, so a stat-based "unknown" would skip every Codex chat at restore and warn on every select. Hence:
+  - `HubDeps.codexLock(id): 'held' | 'stale' | 'absent'` reads `<codexHome>\thread-writer-locks\<id>.lock` with `fs.readFileSync` (libuv shares read, write and delete, so Codex is never blocked): `EBUSY` → held, read → stale, `ENOENT` → absent. Never for an id in `codexSeen` (the hub's own app-server holds it for about 60 s after Stop, F31). `held` with no H3 pid → refuse with the D17 refuse text on select and skip on restore. D10's amendment then reads "never taken, created, written, deleted or renamed; read once to tell held from stale".
 
 - [ ] **Step 1: Write the failing tests**
   - `test/main/processTree.test.ts`: `it('codex.exe is a boundary: a claude.exe under it is not the hub's')`; `it('codexHolder finds a codex resume of the id outside the hub tree and classes it by its ancestors')` (Code.exe → editor, Cursor.exe → editor, pwsh.exe → other, the hub's own codex.exe → null).
-  - `test/main/hub.test.ts`: `it('reopens at start every Codex chat that was open at Quit, though their lock files remain')`; `it('opens a chat stopped a moment ago without a lock check')`; `it('refuses a Codex chat whose lock is held by someone else')` (probe branch); `it('refuses a Codex chat open in an editor')`; `it('warns and opens a Codex chat held by a terminal')`; `it('warns for an open turn written in the last 2 minutes by someone else')`; `it('restore skips a Codex chat held by an editor, silently')`; `it('a chat in the snapshot opens without a holder check')`.
+  - `test/main/hub.test.ts`: `it('reopens at start every Codex chat that was open at Quit, though their lock files remain')`; `it('opens a chat stopped a moment ago without a lock check')`; `it('refuses a Codex chat whose lock is held by someone else')`; `it('refuses a Codex chat open in an editor')`; `it('warns and opens a Codex chat held by a terminal')`; `it('warns for an open turn written in the last 2 minutes by someone else')`; `it('restore skips a Codex chat held by an editor, silently')`; `it('a chat in the snapshot opens without a holder check')`.
 - [ ] **Step 2: Run** `npm run test:changed -- main`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm run test:changed -- main`. Expected: PASS.
@@ -444,7 +443,7 @@ Spec "Tests", e2e. The real extension needs an account; the fake drives the same
 **Files:**
 - Modify: `docs/decisions.md` (D43, D44 as built, D45 as built; amendments D1, D3, D4, D5, D7, D10, D11, D15, D17, D21, D23, D24, D26, D30, D35, D41), `docs/verification.md` (new "Codex chats" section X1–X18; checks 4, 4a, 14), `docs/overview.md`, `README.md` (Known limitations: Codex's Windows sandbox setup, what it leaves — users `CodexSandboxOffline`/`CodexSandboxOnline`, group `CodexSandboxUsers`, firewall rules, read access on the profile — that it is Codex's own and stays after uninstalling the hub), the spec's M3 row and status lines.
 
-- [ ] **Step 1: Write** the docs. `verification.md` takes the spec's "Manual checks" list with the Windows-run facts (approval card texts, 60 s unload, S16 banner). The release notes of the version that enables Codex say that an older hub reading the same `state.json` sends Codex chats to Claude (spec "Availability", older hubs).
+- [ ] **Step 1: Write** the docs. `verification.md` takes the spec's "Manual checks" list with the Windows-run facts (approval card texts, 60 s unload, S16 banner). D45 records the accepted cost (owner, 2026-12-14): a Codex tab open at Quit is restored at the next start and starts Codex, which the helper then closes and unloads. `docs/planned/open-items.md` says the release is held until M3 ships. The release notes of the version that enables Codex say that an older hub reading the same `state.json` sends Codex chats to Claude (spec "Availability", older hubs).
 - [ ] **Step 2: Run** `npm test` (PowerShell) for `test/docs/lockdown.test.ts`. Expected: PASS.
 - [ ] **Step 3: Ask `core:time-reviewer`** to review `src/main/codexRollout.ts`, `src/main/codexIndex.ts` and Task 4's `fullAccess` read. Expected: no finding, or each fixed with a failing test first.
 - [ ] **Step 4: Run** `npm run build`, then `npm test` from PowerShell at `C:\`. Expected: both exit 0.
