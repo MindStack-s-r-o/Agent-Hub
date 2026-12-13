@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Patches applied to the Codex extension (openai.chatgpt) at build time (`npm run vendor`), design spec C1-C8.
-// For now only the manifest (C7): every in-editor way of opening, starting or listing a Codex chat is removed, so
-// Codex stays unusable until the hub opens Codex chats itself. extension.js is not touched yet.
+// For now only the manifest (C7): every in-editor way of opening, starting or listing a Codex chat is removed, and the
+// extension no longer activates on its own, so Codex stays unusable and idle until the hub opens Codex chats itself.
+// extension.js is not touched yet.
 
 /** Files whose content is hashed into the vendor stamp: a change here re-runs the build. */
 export const PATCH_FILES = [fileURLToPath(import.meta.url)];
@@ -31,13 +32,21 @@ const CHAT_SESSION_TYPES = ['openai-codex'];
 const API_PROPOSALS = ['chatSessionsProvider', 'languageModelProxy'];
 // Codex dictation is a separate extension the hub does not vendor; as a pack entry the editor would try to install it.
 const EXTENSION_PACK = ['openai.codex-audio'];
+// Activation starts the app-server at once (codex.exe, which creates and migrates the databases in the Codex home), so
+// these go: the extension activates only through the implicit events of its commands and chat tab, which nothing in
+// the editor can trigger until the hub runs one (D45, D10).
+const ACTIVATION_EVENTS = ['onStartupFinished', 'onUri'];
+// Settings whose default the patch turns off: the "Implement with Codex" CodeLens above every TODO comment runs
+// chatgpt.implementTodo through executeCommand, past the hidden palette entry.
+const SETTINGS_OFF = ['chatgpt.commentCodeLensEnabled'];
 /** The chat tab itself: kept, the hub opens Codex chats in it. */
 export const CONVERSATION_EDITOR = 'chatgpt.conversationEditor';
 
 const sameSet = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
 
 /**
- * The extension's package.json with every in-editor way of opening, starting or listing a chat switched off (C7).
+ * The extension's package.json with every in-editor way of opening, starting or listing a chat switched off (C7), and
+ * no activation of its own.
  * Throws when a listed entry is absent, and when the manifest contributes a command, keybinding, view or menu entry
  * that is not listed here, so a pin bump that adds one fails the build until it is reviewed.
  */
@@ -54,6 +63,15 @@ export function patchCodexPackageJson(pkg) {
   if (!sameSet(c.chatSessions?.map((s) => s.type), CHAT_SESSION_TYPES)) throw new Error(`package.json: chatSessions is not ${CHAT_SESSION_TYPES.join(', ')}`);
   delete c.chatSessions;
   delete c.walkthroughs; // none in this build; a later one would reach the sidebar or a new chat
+  if (!sameSet(out.activationEvents, ACTIVATION_EVENTS)) throw new Error(`package.json: activationEvents is not ${ACTIVATION_EVENTS.join(', ')}`);
+  out.activationEvents = [];
+
+  const settings = [c.configuration ?? []].flat().map((x) => x?.properties ?? {});
+  for (const name of SETTINGS_OFF) {
+    const setting = settings.find((p) => p[name])?.[name];
+    if (setting?.type !== 'boolean') throw new Error(`package.json: no boolean setting ${name}`);
+    setting.default = false;
+  }
 
   const commands = (c.commands ?? []).map((x) => x.command);
   for (const name of HIDDEN_COMMANDS) if (!commands.includes(id(name))) throw new Error(`package.json: no command ${id(name)}`);

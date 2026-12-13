@@ -55,7 +55,8 @@ MindStack Agent Hub (Electron)
       ├─ Claude Code extension     Anthropic's 2.1.345 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
       ├─ Codex extension           OpenAI's openai.chatgpt 26.51209.41427 from Open VSX, with codex.exe; manifest
-      │                            patched (no in-editor chat opening or chat list); no hub chats yet
+      │                            patched (no in-editor chat opening or chat list, never activated, so codex.exe
+      │                            does not run); no hub chats yet
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 

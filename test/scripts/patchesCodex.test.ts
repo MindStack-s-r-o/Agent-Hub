@@ -20,7 +20,10 @@ const miniPkg = (): Pkg => ({
   contributes: {
     commands: COMMANDS.map((command) => ({ command, title: command })),
     keybindings: [{ command: 'chatgpt.newChat', key: 'ctrl+n', mac: 'cmd+n', when: 'chatgpt.supportsNewChatKeyShortcut' }],
-    configuration: { properties: { 'chatgpt.openOnStartup': { type: 'boolean', default: false } } },
+    configuration: { properties: {
+      'chatgpt.commentCodeLensEnabled': { type: 'boolean', default: true },
+      'chatgpt.openOnStartup': { type: 'boolean', default: false },
+    } },
     viewsContainers: {
       activitybar: [{ id: 'codexViewContainer', title: 'Codex' }],
       secondarySidebar: [{ id: 'codexSecondaryViewContainer', title: 'Codex' }],
@@ -53,8 +56,11 @@ describe('patchCodexPackageJson', () => {
     for (const gone of ['keybindings', 'viewsContainers', 'views', 'chatSessions', 'walkthroughs']) expect(out.contributes).not.toHaveProperty(gone);
     expect(out.contributes.menus).toEqual({ commandPalette: COMMANDS.map((command) => ({ command, when: 'false' })) });
     expect(out.contributes.customEditors).toEqual(miniPkg().contributes.customEditors);
-    for (const kept of ['commands', 'configuration', 'grammars', 'languages']) expect(out.contributes[kept]).toEqual(miniPkg().contributes[kept]);
-    expect(out.activationEvents).toEqual(['onStartupFinished', 'onUri']);
+    for (const kept of ['commands', 'grammars', 'languages']) expect(out.contributes[kept]).toEqual(miniPkg().contributes[kept]);
+    // no "Implement with Codex" CodeLens; the other settings as they were
+    expect(out.contributes.configuration.properties).toEqual({ ...miniPkg().contributes.configuration.properties, 'chatgpt.commentCodeLensEnabled': { type: 'boolean', default: false } });
+    // it never activates on its own (activation starts codex.exe): only its commands and chat tab activate it
+    expect(out.activationEvents).toEqual([]);
     expect(out.main).toBe('./out/extension.js');
     expect(patchCodexPackageJson(miniPkg())).toEqual(out);
   });
@@ -88,6 +94,9 @@ describe('patchCodexPackageJson', () => {
     fails((p) => { p.enabledApiProposals = ['chatSessionsProvider']; }, /enabledApiProposals/);
     fails((p) => { p.contributes.customEditors = []; }, new RegExp(`no custom editor ${CONVERSATION_EDITOR}`));
     fails((p) => { delete p.contributes; }, /no contributes/);
+    fails((p) => { p.activationEvents = ['onStartupFinished', 'onUri', 'onView:chatgpt.historyView']; }, /activationEvents is not onStartupFinished, onUri/);
+    fails((p) => { p.activationEvents = ['onUri']; }, /activationEvents/);
+    fails((p) => { delete p.contributes.configuration.properties['chatgpt.commentCodeLensEnabled']; }, /no boolean setting chatgpt\.commentCodeLensEnabled/);
   });
 
   it('throws on a command, keybinding, menu, view or dependency it does not know, so a bump that adds one is reviewed', () => {
@@ -149,6 +158,8 @@ describe.skipIf(!pinned)('pinned Codex extension', () => {
       const out = patchCodexPackageJson(pkg);
       expect(out.contributes.customEditors.map((e: Pkg) => e.viewType)).toEqual([CONVERSATION_EDITOR]);
       expect(Object.keys(out.contributes.menus)).toEqual(['commandPalette']);
+      expect(out.activationEvents).toEqual([]);
+      expect(out.contributes.configuration.properties['chatgpt.commentCodeLensEnabled'].default).toBe(false);
       if (UNPACKED) for (const f of patcher.required) expect(existsSync(path.join(root, f))).toBe(true);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });

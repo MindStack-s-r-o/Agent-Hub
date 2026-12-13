@@ -499,7 +499,9 @@ Proposed, numbered after D41. Amendments to owner decisions apply only once the 
   own lock as an accepted risk.
 - **D45. Codex activates on first use (conditional).** Only if S18 shows a large idle cost (more than about 50 MB
   **(call)**): C7 narrows `activationEvents` to the helper's first Codex `new` or `open`, and the status reads `ready`
-  for an installed, not yet active extension.
+  for an installed, not yet active extension. Until M3, C7 already empties `activationEvents` (`onStartupFinished`, `onUri`) whatever S18 shows:
+  activation spawns `codex app-server`, which creates and migrates the Codex home's databases, for every user at every
+  hub start (review of M2). M3 decides whether that stays (D45) or the helper activates the extension at its hello.
 
 **Amended**
 

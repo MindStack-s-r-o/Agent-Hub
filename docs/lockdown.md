@@ -131,7 +131,8 @@ the hub (D24).
 ## 7. Codex extension patches (`scripts/patchesCodex.mjs`)
 
 The Codex extension (`openai.chatgpt`) is in every build (D42). For now only its manifest is patched (spec C7); the hub
-does not open Codex chats yet, so with these removed Codex cannot be used from the editor at all. A listed entry that is
+does not open Codex chats yet, so with these removed Codex cannot be used from the editor at all, and it never
+activates, so `codex.exe` does not run. A listed entry that is
 missing fails the build, and so does a command, keybinding, menu entry or view the patch does not know (a pin bump that
 adds one must be reviewed). The extension's commands are still registered in code; filtering them is still to do.
 
@@ -143,6 +144,8 @@ adds one must be reviewed). The extension's commands are still registered in cod
 | Editor-title Codex button, "Add to Codex Chat" in the editor and tab menus, "New chat" in the sidebar's menu, the native sessions view's new-session button | menu entries removed, `MENUS_REMOVED` | `patchesCodex.mjs` | They open the sidebar or start a chat | Remove an entry | D24 |
 | Native chat-sessions list | `contributes.chatSessions` and `enabledApiProposals` deleted | `patchesCodex.mjs` | It lists Codex chats in the editor's own chat view; the extension guards both proposed-API calls | n/a | D24, D42 |
 | Codex dictation companion | `extensionPack` (`openai.codex-audio`) deleted | `patchesCodex.mjs` | It is not vendored, and nothing is installed from the network | No Codex dictation | D42 |
+| Activation on start and on a `vscode://` link | `activationEvents` (`onStartupFinished`, `onUri`) emptied, list `ACTIVATION_EVENTS` | `patchesCodex.mjs` | Activation starts `codex app-server` at once, which creates and migrates the databases in the Codex home (or creates `~\.codex`) for every user, Codex used or not. Only the implicit events of its commands and chat tab remain, which nothing in the editor triggers until the hub runs one | n/a | D10, D45 |
+| "Implement with Codex" CodeLens above TODO comments (`chatgpt.commentCodeLensEnabled`) | setting's default set to `false`, list `SETTINGS_OFF` | `patchesCodex.mjs` | Clicking it runs `chatgpt.implementTodo` through `executeCommand`, past the hidden palette entry | Remove the name from the list | D24 |
 
 The chat tab itself (custom editor `chatgpt.conversationEditor`) stays; the build fails if it is gone.
 
