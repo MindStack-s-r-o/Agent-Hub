@@ -1,8 +1,8 @@
 * { box-sizing: border-box; }
 /* TOP, SIDEBAR and GAP are the values in src/main/layout.ts: main places the editor panel at the same spot. */
 :root { --top: 36px; --side: 300px; --gap: 4px; --blue: var(--vscode-progressBar-background); --stopped: var(--vscode-descriptionForeground);
-  --agent-claude: #b4532f; --agent-codex: #16825d; }
-@media (prefers-color-scheme: dark) { :root { --agent-claude: #e0896a; --agent-codex: #4ec9b0; } }
+  --agent-claude: #c15f3c; --agent-codex: var(--vscode-sideBar-foreground); }
+@media (prefers-color-scheme: dark) { :root { --agent-claude: #d97757; } }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 /* The window is a frame in the title bar's colour; the sidebar and the panel are rounded cards on it, so the frame showing between them is the separator. */
 body { position: relative; background: var(--vscode-titleBar-activeBackground); color: var(--vscode-sideBar-foreground); font: 13px "Segoe UI", sans-serif; user-select: none; }

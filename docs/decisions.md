@@ -391,8 +391,9 @@ that folder selected and Start focused, so "+" then Enter starts at once; otherw
 selected and the filter has the keyboard. Model, effort, permissions and modes such as ultracode are **not** in the
 dialog: they differ per agent and the agent's own chat sets them.
 - Every chat records its agent (`agent` in `state.json`, `HubSession`); chats saved before 0.1.11 are migrated to
-  `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: plain
-  glyphs drawn in the app, a spark for Claude and a terminal prompt for Codex, not the vendors' logos), and Attach is one list
+  `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: the
+  vendors' own marks, Claude's for Claude and OpenAI's for Codex, as they name the products; plain glyphs drawn in the app
+  were tried first and read as less clear), and Attach is one list
   over every agent the hub reads (only Claude's transcripts today). The dialog's agent cards carry the same icon beside the
   name, not a second label.
 - Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
