@@ -113,9 +113,9 @@ which an automated run doesn't have:
     with terms not yet checked: the LGPL-2.1 GStreamer and GLib voice runtime (with opus, zlib, PCRE2, libffi and
     proxy-libintl) in `codex-resources\voice`, and Microsoft's `vcruntime140.dll` there, whose notice says Microsoft's
     runtime terms alone do not grant redistribution (D39).
-  - **For the owner to confirm:** the size. Codex adds about 380 MB compressed to every installer (from 323 MB to about
-    700 MB; the VSIX download itself is 465 MB, and all downloads went from about 270 MB to about 720 MB) and 1.3 GB
-    unpacked; each user also keeps a cached installer of about 700 MB in `%LOCALAPPDATA%\agent-hub-updater`, and every
+  - **For the owner to confirm:** the size. Codex adds about 500 MB compressed to every installer (from 323 MB to about
+    830 MB; the VSIX download itself is 465 MB, and all downloads went from about 270 MB to about 720 MB) and 1.3 GB
+    unpacked; each user also keeps a cached installer of about 830 MB in `%LOCALAPPDATA%\agent-hub-updater`, and every
     install unpacks the full payload under `%TEMP%` first. The owner accepted Codex in every build; there is no run-time
     copy any more (D22). Also: whether to leave Codex's own telemetry on once it runs (it is on unless the user's Codex
     config turns it off), Attach's filter (`source` or `originator`, spec Q6), and the handover rule for a lock that

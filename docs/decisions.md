@@ -355,7 +355,7 @@ SHA-512 in the release's `latest.yml` only, so whoever can publish a release in 
 **Rejected:** MSIX (needs a certificate every machine trusts, and its container redirects AppData writes for the app and,
 likely, the `claude.exe`, `node.exe` and VS Code it starts); a portable single exe (unpacks the ~3,900 vendor files to
 `%TEMP%` on every start, and cannot update itself); a per-machine install (every update needs admin).
-**Cost:** an installer of about 700 MB with Codex (323 MB before it, D42), a cached copy of the same size per user in
+**Cost:** an installer of about 830 MB with Codex (828 MB measured for 0.1.11 with Codex; 323 MB before it, D42), a cached copy of the same size per user in
 `%LOCALAPPDATA%\agent-hub-updater`, and the full app unpacked under `%TEMP%` during every install; no publisher check
 until the builds are signed.
 
@@ -481,7 +481,7 @@ Built so far:
 because an agent that is not usable yet must not touch the user's Codex home. **Rejected:** a dev-only or
 licence-gated build; installing from Open VSX on first use (D21, D22); the Codex CLI in a terminal as the chat surface
 (D1, D24); the hub running its own `codex app-server` (a second writer).
-**Cost:** every installer grows by about 380 MB compressed (from 323 MB to about 700 MB; the VSIX download itself is
+**Cost:** every installer grows by about 500 MB compressed (from 323 MB to about 830 MB; the VSIX download itself is
 465 MB) and the installed app by 1.3 GB; OpenAI's extension is closed and minified: anchors written with `\w+` for
 mangled names held on every build from 26.51117 to 26.51209, so its patches need re-fitting when the code's structure
 changes, not on most bumps; once active it sends its

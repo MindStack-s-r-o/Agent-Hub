@@ -60,7 +60,7 @@ MindStack Agent Hub (Electron)
       ├─ Codex extension           OpenAI's openai.chatgpt 26.51209.41427 from Open VSX, with codex.exe; manifest
       │                            patched (no in-editor chat opening or chat list, no activation events and no
       │                            .rules language, so it never activates and codex.exe does not run); about
-      │                            380 MB of the installer (a 465 MB download), 1.3 GB unpacked; no hub chats yet
+      │                            500 MB of the installer (a 465 MB download), 1.3 GB unpacked; no hub chats yet
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 

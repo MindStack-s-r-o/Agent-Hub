@@ -592,9 +592,9 @@ can end it, so an update tried while it runs stops at "cannot be closed". It als
 ACLs that outlive uninstalling the hub and need admin to remove. M3 handles both with S16.
 
 **Packaging and licence (S1 done):** the VSIX is 465 MB (464 912 521 bytes) and unpacks to 1.3 GB in some 18,000 files
-(`bin` 474 MB with the 372 MB `codex.exe`, `webview` 785 MB). The installer grows by about 380 MB as electron-builder
-packs it (7z LZMA2 -mx=9), from 323 MB (v0.1.11) to about 700 MB; all pinned downloads went from about 270 MB to about
-720 MB, and CI's cache with them. Each user also keeps a cached copy of the installer (about 700 MB) in
+(`bin` 474 MB with the 372 MB `codex.exe`, `webview` 785 MB). The installer grows by about 500 MB as electron-builder
+packs it (7z LZMA2 -mx=9), from 323 MB (v0.1.11) to about 830 MB; all pinned downloads went from about 270 MB to about
+720 MB, and CI's cache with them. Each user also keeps a cached copy of the installer (about 830 MB) in
 `%LOCALAPPDATA%\agent-hub-updater`, and every install unpacks the full payload under `%TEMP%` first. At run time the
 editor server runs `vendor\extensions` in place in the install folder; D22's stamped copy under `%APPDATA%` is gone
 (owner, Q13), and the copies earlier versions made are deleted after the editor starts (a locked one at a later start). The longest path inside the extension is 105
@@ -709,7 +709,7 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
 - **D34:** Claude only.
 - **D35:** the title becomes "derived from each agent's live source and transcripts"; the table gains the Codex rows
   from "Row states".
-- **D36:** installer size (about 380 MB more compressed, about 700 MB in all; 1.3 GB more unpacked; applied).
+- **D36:** installer size (about 500 MB more compressed, about 830 MB in all; 1.3 GB more unpacked; applied).
 - **D39:** the Codex extension under OpenAI's terms, `codex.exe` and its helpers Apache-2.0, `rg.exe` MIT or Unlicense,
   the voice runtime's LGPL-2.1 libraries and `vcruntime140.dll` (applied in M2, the helpers and voice runtime after it).
 - **D41:** Codex is selectable when its status allows; the cards show a status line; `startableAgent` takes the
@@ -953,9 +953,9 @@ a bump also re-runs S2, S3, S4 and S6.
   now: 26.51209.41427 (bundled CLI 0.177.4), the newest at the time, a pre-release on Open VSX whose stable twin
   26.1209.41427 has the same `extension.js` and `bin/`; it activates and completes a turn on Linux reh-web 1.143.17232,
   and S2/S3 on Windows are still to run.
-- **Q13. Size.** Every installer grows by about 380 MB compressed (from 323 MB to about 700 MB; the VSIX download
+- **Q13. Size.** Every installer grows by about 500 MB compressed (from 323 MB to about 830 MB; the VSIX download
   itself is 465 MB; all downloads from about 270 MB to about 720 MB), and the installed app by 1.3 GB in some 18,000
-  files; each user also keeps a cached installer of about 700 MB. **Decided (owner, 2026-12-13): no run-time copy.** The
+  files; each user also keeps a cached installer of about 830 MB. **Decided (owner, 2026-12-13): no run-time copy.** The
   editor server runs the extensions in place from the install folder (D22); the `%APPDATA%` copies of earlier versions
   are deleted after the editor starts (a locked one at a later start). The owner accepted Codex in every build (Q1); please confirm the size.
 - **Q14. Codex telemetry.** Once active, the extension sends its logs to OpenAI unless the user's `config.toml` turns
