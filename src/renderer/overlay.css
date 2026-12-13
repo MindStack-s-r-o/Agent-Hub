@@ -117,7 +117,6 @@ button:disabled { opacity: .5; cursor: default; }
 .agent-claude { color: var(--agent-claude); }
 .agent-codex { color: inherit; }
 .it.f .agent-icon { color: inherit; }
-.qp .it .r { min-width: 11ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- message ---------- */
 /* Bottom-right of the view. Always 440 px wide (main clamps the view to the window), so the box measures the same whatever

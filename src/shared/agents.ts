@@ -8,7 +8,7 @@ export interface AgentInfo {
   id: AgentId;
   /** The name in the New Session dialog. */
   label: string;
-  /** The short name on a session's marker (sidebar rows, Attach list). */
+  /** The short name: a term the Attach filter matches, so typing "codex" lists the Codex chats. */
   short: string;
   /** Whether a session can be started on it now. */
   available: boolean;
