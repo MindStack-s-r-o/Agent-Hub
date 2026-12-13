@@ -160,7 +160,7 @@ custom editor appears.
 
 | Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
 |---|---|---|---|---|---|
-| Restored side bar, bottom panel, terminals and Claude tabs | On the first hello of a window, the helper runs `workbench.action.closeSidebar`, `workbench.action.closePanel`, disposes every terminal (revived ones from before a reload or a crash) and closes every Claude tab | `helper/src/extension.ts` (`onHello`) | VS Code restores the last layout; the hub shows chats only when it asks | Nothing. A failure is logged, not fatal | D21, D27, D40 |
+| Restored side bar, bottom panel, terminals and chat tabs | On the first hello of a window, the helper runs `workbench.action.closeSidebar`, `workbench.action.closePanel`, disposes every terminal (revived ones from before a reload or a crash) and closes every chat tab | `helper/src/extension.ts` (`onHello`; the Claude tabs in `helper/src/agents/claude.ts`) | VS Code restores the last layout; the hub shows chats only when it asks | Nothing. A failure is logged, not fatal | D21, D27, D40 |
 
 ## Left on purpose
 

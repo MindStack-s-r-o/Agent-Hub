@@ -83,8 +83,7 @@ which an automated run doesn't have:
     and an existing one on `openai-codex://route/local/<id>`, binding at the first message, the row states, Stop
     (interrupt, unsubscribe, close the tab), the Quit and Reload counts, handover, the C4 in-chat lockdown, command
     filters for every `chatgpt.*` command, dropping `SHELL` from the server environment, the cards' status line, and
-    turning Attach on for Codex. Also left over from M0/M1: Claude's helper code into its own module, the
-    `[DEBUG-st0p]` logging, the `Sessions` facade with watch and recent folders, and the time review of
+    turning Attach on for Codex. Also left over from M0/M1: the `Sessions` facade with watch and recent folders, and the time review of
     `codexRollout.ts` and `codexIndex.ts`. Gated on the Windows spikes (S2 activation in the hub's editor, S3 tabs,
     S4–S8 at run time, S10, S13, S14, S16, S17). Changes the Linux runs of the Codex audit found (spec, "Spike
     results"):

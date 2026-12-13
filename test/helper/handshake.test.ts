@@ -23,7 +23,7 @@ const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', re
 const handlers = () => ({
   open: vi.fn(async () => 'opened'),
   new: vi.fn(async () => 'new'),
-  closeAllClaude: vi.fn(async () => 0),
+  closeAllChats: vi.fn(async () => 0),
   closeFiles: vi.fn(async () => 0),
   close: vi.fn(async () => 1),
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
