@@ -86,6 +86,12 @@ Setup for the whole run:
     under the current login. Archive, Unarchive and Detach behave. Restart the hub: the list, archive
     flags and port are unchanged, and no restored Claude tabs reappear uninvited.
 
+14a. Unknown and unavailable agents (D41). With the hub quit, edit a scratch `state.json`: set one chat's `agent` to
+     `"gemini"` and another's to `"codex"` (with `attention: true`). Start the hub: the gemini row shows the plain ring,
+     greyed, with `Unknown agent "gemini"` in its tooltip; neither row opens when selected (a message says the agent is
+     not supported, or that Codex sessions are not available yet), neither shows the attention flag, and Archive and
+     Detach work on both. Quit: `state.json` still has both agents as written.
+
 ## Your normal VS Code
 
 15. With VS Code installed: "Open Folder in VS Code" on a chat opens its folder there, closes nothing in the hub
@@ -100,8 +106,20 @@ Setup for the whole run:
 
 ## The bundle
 
-17. `npm run vendor` on a clean checkout (no `vendor/`) downloads both pins, passes the hash check and
-    ends with a stamp; a second run prints "up to date". **On bump** (hashes and patches).
+17. `npm run vendor` on a clean checkout (no `vendor/`) downloads every pin (the server, the Claude extension and the
+    Codex extension), passes the hash checks and ends with a stamp; `vendor\extensions` holds both extensions, the
+    Codex one with `bin\windows-x86_64\codex.exe`. A second run prints "up to date". **On bump** (hashes and patches).
+
+17b. Codex stays idle (D42). Start the hub and open a Claude chat, with Codex never used: Task Manager shows no
+     `codex.exe` under the hub's server, the extension host log shows no "Activating Codex extension", and the Codex
+     home is unchanged (compare a listing with sizes and modification times of `%USERPROFILE%\.codex`, or of
+     `CODEX_HOME`, from before and after; on a machine without one, no `.codex` folder appears). New Session still shows
+     Codex as "Coming soon", and Attach lists no Codex chats even when the Codex home has some. **On bump.**
+
+17c. The first start after a new stamp (a fresh vendor build, or an update): the panel area shows "Setting up the
+     editor for this version…" while `vendor\extensions` is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>`
+     (about 1.6 GB), then the editor starts; the previous stamp's folder is gone. Note how long the copy takes. The next
+     start copies nothing.
 
 18. Task Manager while a chat runs: no VS Code agent host or `copilot-runtime.exe` under the hub's
     server.

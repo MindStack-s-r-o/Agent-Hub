@@ -72,12 +72,15 @@ Open VSX, checks the hashes, extracts them, applies each extension's patches (Cl
 streaming, folder hook, in-editor chat opening off, programmatic transcripts, from `scripts/patches.mjs`;
 Codex: the manifest, from `scripts/patchesCodex.mjs`), strips `extensionsGallery` from the server's
 `product.json`, builds the helper extension and writes `vendor/stamp.json`. `npm start` runs it first; it
-does nothing when the stamp matches the pins, the helper build, the patch code and every patched file on disk. A patch that doesn't fit **fails the build**,
-so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
+does nothing when the stamp matches the pins, the helper build, the patch code and every patched file on disk, and
+every extension's required files (`codex.exe` included) are there; a pin list without Claude's or Codex's fails. A
+patch that doesn't fit **fails the build**, so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
 is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (older stamps removed): Claude's `claude.exe`
 sits inside the extension folder and would lock a folder replaced in place. **Cost:** with Codex the copy is about
 1.6 GB (Codex alone 1.3 GB in some 18,000 files, `codex.exe` 372 MB), made on the first start after every update,
-before the editor starts ("Setting up the editor for this version…"), and kept in the roaming profile. Extension auto-update is off
+before the editor starts ("Setting up the editor for this version…"), and kept in the roaming profile. Where it goes
+(Roaming or `%LOCALAPPDATA%`) and whether Codex joins it before Codex chats work is for the owner to confirm
+(open-items.md). The downloads grew from about 270 MB to about 720 MB. Extension auto-update is off
 (seed settings), and Python is never needed.
 **Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
 [verification.md](verification.md). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the
@@ -367,9 +370,13 @@ parts by comparing with the previous release's `.blockmap`.
 
 ### D39. MIT licence; bundled parts keep theirs — owner
 Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO approved publishing the releases. The
-installer also carries the VSCodium server (MIT) and the patched Claude Code extension from Open VSX, which keep their own
-licences; the README says so. The agent icons' path data comes from lobe-icons (MIT, LobeHub): its notice is a `/*! */`
-comment in `agentIcon.ts`, which esbuild keeps in the shipped bundle; the Claude and OpenAI marks stay their owners'
+installer also carries the VSCodium server (MIT), the patched Claude Code extension (Anthropic's terms) and the patched
+Codex extension (D42), both from Open VSX, which keep their own licences; the README says so. The Codex extension is
+under OpenAI's terms: its `LICENSE.md` says only "See https://openai.com/policies/row-terms-of-use." The programs it
+bundles keep theirs: `codex.exe` is built from openai/codex (Apache-2.0, with its NOTICE) and `rg.exe` is ripgrep (MIT
+or the Unlicense). The other helper programs in its `bin` folder are not named, as their source was not confirmed.
+**Not yet:** the licence and NOTICE texts inside the installer (no notices file yet). The agent icons' path data comes
+from lobe-icons (MIT, LobeHub): its notice is a `/*! */` comment in `agentIcon.ts`, which esbuild keeps in the shipped bundle; the Claude and OpenAI marks stay their owners'
 trademarks (D41).
 
 ### D40. A terminal per chat — owner
@@ -393,7 +400,8 @@ Spec: `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`.
 ### D41. New Session is a dialog: a workspace and an agent, nothing agent-specific — owner
 New Session (Ctrl+N, the sidebar button, File and the sidebar's right-click menu) and a folder's "+" (and its menu's
 New Session in …) open one dialog in the overlay. It asks two things: the **workspace** (recent folders, filtered by
-typing, or Browse…) and the **agent** (Claude Code; Codex shows as "Coming soon" and cannot be picked). A folder's "+" opens it with
+typing, or Browse…) and the **agent** (Claude Code; Codex shows as "Coming soon" and cannot be picked until Codex chats
+work, D42). A folder's "+" opens it with
 that folder selected and Start focused, so "+" then Enter starts at once; otherwise the folder of the chat on screen is
 selected and the filter has the keyboard. Model, effort, permissions and modes such as ultracode are **not** in the
 dialog: they differ per agent and the agent's own chat sets them.
@@ -401,12 +409,17 @@ dialog: they differ per agent and the agent's own chat sets them.
   `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: the
   vendors' own marks, Claude's for Claude and OpenAI's for Codex, as they name the products; plain glyphs drawn in the app
   were tried first and read as less clear), and Attach is one list
-  over every agent the hub reads (only Claude's transcripts today). The dialog's agent cards carry the same icon beside the
-  name, not a second label.
+  over every agent the hub reads. The hub can read Codex's own chat files (read-only, D42), but Attach lists an agent
+  only while it can be started, so today it lists Claude's chats alone and Codex's appear when Codex chats work. The
+  dialog's agent cards carry the same icon beside the name, not a second label.
 - A chat's agent is kept as saved. One this version does not know (a newer hub's, or a hand edit) is never read as
   Claude: its row shows "Unknown agent" (a plain ring, greyed), selecting it only says the agent is not supported, restore
-  skips it, and the hub sends the helper no command for it; Archive and Detach still work. A saved Codex chat is refused
-  the same way while Codex is not available. An id already saved under one agent is not added under another.
+  skips it, it never shows the attention flag (the saved flag is kept for a later version), and the hub sends the
+  helper no command for it; Archive and Detach still work. A saved Codex chat is refused the same way while Codex is
+  not available. An id already saved under one agent is not added under another, and Attach adds nothing from a batch
+  in which one id is. Every helper `open`, `new` and `close` names the chat's agent (D15). **Why:** before this, an
+  unknown agent read as Claude, and a Codex id handed to Claude's extension opens a wrong, empty chat. **Cost:** a chat
+  saved by a newer hub cannot be used in an older one, only archived or detached.
 - Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
   too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
 - **Not yet:** a first message typed in the dialog. Passing it needs the pinned extension's `claude-vscode.editor.open`
@@ -414,3 +427,30 @@ dialog: they differ per agent and the agent's own chat sets them.
 **Rejected:** a session-shaped page in the panel instead of a dialog (it would sit where the chat appears and look like
 one); per-agent settings in the dialog (vendor-specific, and the chat already has them).
 **Cost:** a click on "+" no longer starts a chat by itself; it takes Enter or Start Session.
+
+### D42. Codex is vendored beside Claude in every build, patched like Claude's — owner
+Owner decision, 2026-12-13: OpenAI's Codex extension (`openai.chatgpt`, with its own `codex.exe`) is bundled in every
+build from the start, public installers included, with no dev-only flag and no build switch, and the hub patches its
+copy wherever it needs to, as it does Claude's (D7). The pin is the win32-x64 VSIX from Open VSX, sha256-checked
+(D22). Codex chats will run in the extension's own chat tab (`chatgpt.conversationEditor`) in the one window (D21).
+Built so far:
+- Only the manifest is patched (`scripts/patchesCodex.mjs`, lockdown.md section 7): every in-editor way to open, start
+  or list a Codex chat is removed or hidden, the dictation companion (`openai.codex-audio`) and the native
+  chat-sessions list with its proposed APIs are dropped, and the extension has **no activation events**. Activating
+  it starts `codex app-server` at once, which creates or migrates the databases in the Codex home for every user,
+  Codex used or not (D10). So until Codex chats work the extension never activates and `codex.exe` never runs.
+- The New Session card shows Codex as "Coming soon" until Codex chats work end to end; until then no Codex chat can be
+  started, listed in Attach or opened (D41).
+- The hub can read Codex's chat files for Attach (`codexIndex.ts`, `codexRollout.ts`): only the rollouts under
+  `sessions\` and `archived_sessions\` and `session_index.jsonl` in the Codex home (`CODEX_HOME`, else `~\.codex`),
+  opened read-only. Never the databases, `auth.json`, `config.toml` or lock files, and nothing is written there (D10).
+  Times come from the records (UTC with `Z`), never from the file name, whose time is local.
+
+**Why:** "dual Claude and Codex support" in one hub, with the real extension, as D1 does for Claude. Activation off,
+because an agent that is not usable yet must not touch the user's Codex home. **Rejected:** a dev-only or
+licence-gated build; installing from Open VSX on first use (D21, D22); the Codex CLI in a terminal as the chat surface
+(D1, D24); the hub running its own `codex app-server` (a second writer).
+**Cost:** every installer grows by about 465 MB compressed and 1.3 GB unpacked, and D22's run-time copy by as much;
+OpenAI's extension is closed and minified, so its patches will need re-fitting on most bumps; once active it sends its
+own telemetry to OpenAI unless the user's Codex config turns it off. Design and the rest of the plan:
+`docs/superpowers/specs/2026-12-13-codex-sessions-design.md`.
