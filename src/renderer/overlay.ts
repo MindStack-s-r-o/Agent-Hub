@@ -1,4 +1,4 @@
-import { agentInfo, type AgentId } from '../shared/agents.js';
+import { agentInfo, canStart, cardNote, noAgentReason, type AgentId } from '../shared/agents.js';
 import { folderKey } from '../shared/paths.js';
 import { agentIcon } from './agentIcon.js';
 import { relTime } from '../shared/listModel.js';
@@ -206,7 +206,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   const agents = el('div', 'dlg-agents');
   agents.setAttribute('role', 'radiogroup');
   agents.setAttribute('aria-labelledby', 'ns-agent-label');
-  const hint = el('div', 'dlg-hint', 'Model, effort and permissions are set in the chat itself.');
+  const hint = el('div', 'dlg-hint', noAgentReason(c.agents) ?? 'Model, effort and permissions are set in the chat itself.');
 
   // ----- buttons -----
   const cancel = el('button', undefined, 'Cancel') as HTMLButtonElement;
@@ -230,7 +230,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   if (c.folder !== null && !offered.some((f) => sameFolder(f.cwd, c.folder!))) offered.unshift({ cwd: c.folder, lastActivity: 0 });
   let folder: string | null = c.folder === null ? null : offered.find((f) => sameFolder(f.cwd, c.folder!))!.cwd;
   let onBrowse = false; // Up/Down reached the Browse… row: Enter opens the folder picker (the selected folder stays as it is)
-  let agent = c.agents.find((a) => a.available)?.id ?? null;
+  let agent = c.agents.find((a) => canStart(a.status))?.id ?? null;
   let browsing = false;
   let browsed: string | null = null; // main accepts only the last Browse result besides the folders it offered: a new one replaces it
   let rows: { e: HTMLElement; cwd: string | null }[] = []; // cwd null: the Browse… row
@@ -310,13 +310,16 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   for (const a of c.agents) {
     const card = el('div', 'card');
     card.setAttribute('role', 'radio');
-    if (!a.available) card.setAttribute('aria-disabled', 'true');
+    const ok = canStart(a.status);
+    if (!ok) card.setAttribute('aria-disabled', 'true');
+    const note = cardNote(a);
     const txt = el('span', 'txt');
-    txt.append(el('span', 'nm', a.label), el('span', 'nt', a.note));
+    txt.append(el('span', 'nm', a.label), el('span', 'nt', note.text));
+    if (note.tooltip) card.title = note.tooltip;
     card.append(agentIcon(a.id, false), txt, el('span', 'radio'));
-    if (a.available) card.addEventListener('click', () => pickAgent(a.id));
+    if (ok) card.addEventListener('click', () => pickAgent(a.id));
     else card.addEventListener('mousedown', (e) => e.preventDefault()); // a card that cannot be picked does not take focus either
-    cards.push({ e: card, id: a.id, ok: a.available });
+    cards.push({ e: card, id: a.id, ok });
     agents.append(card);
   }
   paintCards();

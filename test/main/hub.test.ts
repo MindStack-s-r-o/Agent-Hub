@@ -9,15 +9,9 @@ import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
+import type { AgentStatus } from '../../src/shared/protocol.js';
 import { addWorktree, makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
-
-// No build can start a Codex chat yet; the capture tests stand in for the one that will (codexStarts.on).
-const codexStarts = vi.hoisted(() => ({ on: false }));
-vi.mock('../../src/shared/agents.js', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../src/shared/agents.js')>();
-  return { ...real, startableAgent: (v: unknown) => (codexStarts.on && v === 'codex' ? 'codex' : real.startableAgent(v)) };
-});
 
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
@@ -47,6 +41,7 @@ let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
 let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; hidden: number; reloaded: number };
 let hub: Hub;
+let statuses: Record<'claude' | 'codex', AgentStatus>; // what the helper last said; both ready unless a test changes one
 let nowMs: number;
 let focusedFlag: boolean;
 let fileOpens: [string, string, number | undefined][];
@@ -57,7 +52,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached', agent: 'claude' });
-  codexStarts.on = false;
+  statuses = { claude: { id: 'claude', version: '2.1.0', state: 'ready' }, codex: { id: 'codex', version: '0.1.0', state: 'ready' } };
   embedded = conn();
   termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
   nowMs = 1000; registry = []; focusedFlag = true;
@@ -66,6 +61,7 @@ beforeEach(async () => {
   d = {
     state,
     index: { meta: async () => null, scanAll: async () => [], running: async () => registry },
+    agentStatus: (a) => statuses[a],
     helpers: {
       waitFor: async () => (embedded ?? null) as unknown as HelperConn | null,
       get: () => embedded as unknown as HelperConn | undefined,
@@ -480,12 +476,34 @@ describe('newSession and refresh', () => {
   });
 });
 
+describe('Codex while the helper says it cannot start', () => {
+  it('newSession and attach refuse Codex while it is missing or failed', async () => {
+    const reasons = { missing: 'Codex is not part of this build', failed: 'Codex could not start: spawn EPERM' } as const;
+    for (const state of ['missing', 'failed'] as const) {
+      statuses.codex = { id: 'codex', version: null, state, ...(state === 'failed' ? { error: 'spawn EPERM' } : {}) };
+      await expect(hub.newSession(CWD, 'codex')).rejects.toThrow(reasons[state]);
+      await expect(hub.attach([{ sessionId: S2, cwd: CWD, agent: 'codex' }])).rejects.toThrow(reasons[state]);
+    }
+    expect(editorCalls()).toEqual([]);
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+  });
+
+  it('starts a Codex chat while Codex is starting, and a Claude chat is unaffected by Codex failing', async () => {
+    statuses.codex = { id: 'codex', version: null, state: 'starting' };
+    await hub.newSession(CWD, 'codex');
+    statuses.codex = { id: 'codex', version: null, state: 'failed', error: 'x' };
+    await hub.newSession(CWD, 'claude');
+    expect(editorCalls().map((c) => (c[1] as { agent: string }).agent)).toEqual(['codex', 'claude']);
+  });
+});
+
 describe('attach, archive, detach, list, busy', () => {
   it('attaches validated sessions', async () => {
     await hub.attach([{ sessionId: S2, cwd: CWD, agent: 'claude' }]);
     expect(state.state.sessions[1]).toMatchObject({ sessionId: S2, origin: 'attached', agent: 'claude' });
     await expect(hub.attach([{ sessionId: 'nope', cwd: CWD, agent: 'claude' }])).rejects.toThrow();
-    await expect(hub.attach([{ sessionId: S2, cwd: CWD, agent: 'codex' }])).rejects.toThrow('not available yet');
+    statuses.codex = { id: 'codex', version: null, state: 'missing' };
+    await expect(hub.attach([{ sessionId: S2, cwd: CWD, agent: 'codex' }])).rejects.toThrow('Codex is not part of this build');
   });
 
   it('archives (keeping the item) and detaches', async () => {
@@ -864,8 +882,9 @@ describe('New Session feedback', () => {
     expect((await hub.list()).find((i) => i.pendingId)).toMatchObject({ agent: 'claude' });
   });
 
-  it('refuses an agent that cannot start sessions yet, without a row or an editor call', async () => {
-    await expect(hub.newSession('E:/Third', 'codex')).rejects.toThrow('Codex sessions are not available yet');
+  it('refuses an agent that cannot start, without a row or an editor call', async () => {
+    statuses.codex = { id: 'codex', version: null, state: 'missing' };
+    await expect(hub.newSession('E:/Third', 'codex')).rejects.toThrow('Codex is not part of this build');
     await expect(hub.newSession('E:/Third', 'gpt' as never)).rejects.toThrow('Unknown agent');
     expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
     expect(hub.view().opening).toBeNull();
@@ -1626,7 +1645,6 @@ describe("capture never binds another agent's new chat", () => {
   const pendingRows = async () => (await hub.list()).filter((i) => i.pendingId).map((i) => i.agent);
 
   it('a pending Codex chat past the scan grace is not bound to a Claude transcript in its folder, and costs no scan', async () => {
-    codexStarts.on = true;
     await hub.newSession(CWD, 'codex');
     expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD }]]);
     const scan = vi.fn(async () => [claudeMeta(S2, 5000)]);
@@ -1639,7 +1657,6 @@ describe("capture never binds another agent's new chat", () => {
   });
 
   it('a new Claude chat in the registry binds the pending Claude chat, not an older pending Codex chat in the same folder', async () => {
-    codexStarts.on = true;
     await hub.newSession(CWD, 'codex');
     nowMs += 1000;
     const claude = await hub.newSession(CWD);
@@ -1652,7 +1669,6 @@ describe("capture never binds another agent's new chat", () => {
   });
 
   it('the jsonl fallback still binds a pending Claude chat beside a pending Codex chat, and only that one', async () => {
-    codexStarts.on = true;
     await hub.newSession(CWD, 'codex');
     await hub.newSession(CWD);
     nowMs += 31_000;
@@ -1681,10 +1697,11 @@ describe('a chat of an agent this version does not know', () => {
     expect(hub.view()).toEqual({ showing: {}, opening: null, stopping: [] });
   });
 
-  it('nor a saved Codex chat while Codex is not available', async () => {
+  it('selecting a saved Codex chat while Codex failed refuses with the reason and sends no helper command', async () => {
+    statuses.codex = { id: 'codex', version: null, state: 'failed', error: 'spawn EPERM' };
     state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
     expect(await hub.selectSession(S3)).toBe('refused');
-    expect(d.notes).toEqual(['Codex sessions are not available yet']);
+    expect(d.notes).toEqual(['Codex could not start: spawn EPERM']);
     expect(embedded!.calls).toEqual([]);
   });
 
@@ -1698,6 +1715,7 @@ describe('a chat of an agent this version does not know', () => {
   });
 
   it('never shows the attention flag, which nothing could clear: not after a restore of it working, nor one saved by a newer hub', async () => {
+    statuses.codex = { id: 'codex', version: null, state: 'failed', error: 'x' };
     state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
     state.update(S2, { open: true, working: true });
     state.update(S3, { attention: true });

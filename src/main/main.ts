@@ -10,6 +10,7 @@ import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
+import type { AgentStatus } from '../shared/protocol.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
@@ -59,9 +60,13 @@ function setProgress(text: string | null): void { progress = text === null ? nul
 
 let state: StateStore; // loaded in start(), before any handler can run
 const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
-// Read only for Attach, and only once Codex chats can be opened (attachList skips an agent that is not available yet).
+// Read only for Attach, and only while Codex can start (attachList skips an agent that cannot).
 const codexIndex = new CodexIndex(() => codexHome());
 const helperServer = new HelperServer();
+// What the editor's helper last said about each agent; 'starting' until its first hello, and again when it goes.
+const startingAgents = (): Map<AgentId, AgentStatus> => new Map(AGENTS.map((a) => [a.id, { id: a.id, version: null, state: 'starting' }]));
+let agentStatuses = startingAgents();
+const agentStatus = (a: AgentId): AgentStatus => agentStatuses.get(a)!;
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;
 let views: ViewManager | undefined;
@@ -207,7 +212,7 @@ async function openNewDialog(folder?: unknown): Promise<void> {
   const onScreen = shown ? state.state.sessions.find((s) => s.sessionId === shown)?.cwd : undefined;
   offeredFolders = folders;
   captureFocus();
-  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
+  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: AGENTS.map((a) => ({ ...a, status: agentStatus(a.id) })) });
 }
 
 async function startNew(folder: unknown, agent: AgentId): Promise<void> {
@@ -226,6 +231,7 @@ async function startNew(folder: unknown, agent: AgentId): Promise<void> {
 const candidates = () => attachList(
   [{ agent: 'claude', scan: () => index.scanAll() }, { agent: 'codex', scan: () => codexIndex.scanAll() }],
   new Set(state.state.sessions.map((s) => s.sessionId)),
+  agentStatus,
 );
 
 // Focus goes back to whichever page had it when the overlay opened.
@@ -407,7 +413,7 @@ function registerIpc(): void {
     overlay?.drawn({ width: Math.ceil(w * z), height: Math.ceil(h * z) });
   });
   listen('overlay:newSession', 'overlay', async (folder: unknown, agent: unknown) => {
-    const a = startableAgent(agent); // checked before the dialog closes: a refused agent leaves it open
+    const a = startableAgent(agent, agentStatus); // checked before the dialog closes: a refused agent leaves it open
     overlay?.close();
     await startNew(folder, a);
   });
@@ -599,7 +605,7 @@ async function start(): Promise<void> {
   const hubPids = (running: RunningSession[]) => listHubPids(running.map((r) => `${r.pid}:${r.sessionId}`).sort().join());
 
   const h = new Hub({
-    state, index, helpers: helperServer, views: vm, hubPids,
+    state, index, helpers: helperServer, agentStatus, views: vm, hubPids,
     openFolder: code && ((f) => code.openFolder(f)),
     openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
     ui: { notify: (level: MessageLevel, text: string, actions?: MessageAction[]) => messages.show(level, redactToken(text), actions), confirm },
@@ -608,7 +614,14 @@ async function start(): Promise<void> {
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); fail(e); });
   h.on('changed', changed);
   // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
-  helperServer.on('hello', (_c, replaced: boolean) => { changed(); if (replaced) h.reopenShowing().catch(fail); });
+  helperServer.on('hello', (_c, replaced: boolean, agents: AgentStatus[]) => {
+    agentStatuses = startingAgents();
+    for (const s of agents) agentStatuses.set(s.id, s);
+    changed();
+    if (replaced) h.reopenShowing().catch(fail);
+  });
+  helperServer.on('agentStatus', (agents: AgentStatus[]) => { for (const s of agents) agentStatuses.set(s.id, s); });
+  helperServer.on('gone', () => { agentStatuses = startingAgents(); });
   helperServer.on('strayPanel', () => h.strayPanel());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
   hub = h;

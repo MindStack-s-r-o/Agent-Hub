@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { folderKey } from '../shared/paths.js';
-import { agentInfo, type AgentId } from '../shared/agents.js';
+import { canStart, type AgentId } from '../shared/agents.js';
+import type { AgentStatus } from '../shared/protocol.js';
 import { isUuid } from '../shared/protocol.js';
 import type { AttachList, SessionMeta } from '../shared/types.js';
 
@@ -44,12 +45,11 @@ export function attachCandidates(metas: SessionMeta[], mine: Set<string>): Sessi
 export interface AttachSource { agent: AgentId; scan: () => Promise<SessionMeta[]> }
 
 /**
- * The one Attach list over every agent, newest first. An agent whose chats the hub cannot open yet (`listed`, by default
- * `available` in AGENTS) is not even scanned, so the list never offers a chat that cannot be opened. A source that fails
+ * The one Attach list over every agent, newest first. An agent that cannot start (its `status`: missing or failed) is not even scanned, so the list never offers a chat that cannot be opened. A source that fails
  * is named in `failed`; the others' chats are still listed.
  */
-export async function attachList(sources: AttachSource[], mine: Set<string>, listed = (a: AgentId) => agentInfo(a).available): Promise<AttachList> {
-  const read = await Promise.all(sources.filter((s) => listed(s.agent)).map(async (s) => {
+export async function attachList(sources: AttachSource[], mine: Set<string>, status: (a: AgentId) => AgentStatus): Promise<AttachList> {
+  const read = await Promise.all(sources.filter((s) => canStart(status(s.agent))).map(async (s) => {
     try {
       // An index answers for its own agent only.
       return { agent: s.agent, metas: (await s.scan()).filter((m) => m.agent === s.agent) };

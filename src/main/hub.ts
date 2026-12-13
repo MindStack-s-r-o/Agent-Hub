@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
-import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
+import { isUuid, type AgentStatus, type CmdArgs, type Command } from '../shared/protocol.js';
 import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
@@ -18,6 +18,8 @@ import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, t
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'waitFor' | 'get'>;
+  /** What the editor's helper last said about an agent (see AgentStatus). */
+  agentStatus(a: AgentId): AgentStatus;
   views: {
     show(): void; reveal(): void; hide(): void; reload(): void;
     /** Whether the editor's bottom panel shows; null: no editor page, or the check failed. */
@@ -223,7 +225,7 @@ export class Hub extends EventEmitter {
   async selectSession(sessionId: string): Promise<OpenOutcome> {
     const s = this.session(sessionId);
     let agent: AgentId;
-    try { agent = openableAgent(s.agent); } catch (e) {
+    try { agent = openableAgent(s.agent, this.d.agentStatus); } catch (e) {
       this.d.ui.notify('warning', e instanceof Error ? e.message : String(e)); // no helper command: the helper would read it as Claude's
       return 'refused';
     }
@@ -254,10 +256,10 @@ export class Hub extends EventEmitter {
     });
   }
 
-  /** Starts a chat in `folder` on `agent` (only Claude Code can start one today). */
+  /** Starts a chat in `folder` on `agent`, which must be startable. */
   newSession(folder: string, agent: AgentId = DEFAULT_AGENT): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
-    try { startableAgent(agent); } catch (e) { return Promise.reject(e); }
+    try { startableAgent(agent, this.d.agentStatus); } catch (e) { return Promise.reject(e); }
     this.userPicked = true;
     // The row and the mark come with the click, not when the editor queue gets to it: the click may wait seconds.
     const p: PendingChat = { pendingId: randomUUID(), folder, agent, requestedAt: this.d.now() };
@@ -368,7 +370,7 @@ export class Hub extends EventEmitter {
   async attach(ids: { sessionId: string; cwd: string; agent: AgentId }[]): Promise<void> {
     for (const { sessionId, cwd, agent } of ids) {
       if (!isUuid(sessionId) || typeof cwd !== 'string' || !cwd) throw new Error('Invalid session');
-      startableAgent(agent);
+      startableAgent(agent, this.d.agentStatus);
       // Checked before any is added, so a refused batch adds none (addSession refuses it too).
       if (this.d.state.state.sessions.some((s) => s.sessionId === sessionId && s.agent !== agent)) throw new Error('This chat is already in the hub under another agent');
     }
@@ -694,9 +696,9 @@ export class Hub extends EventEmitter {
    *  The default timeout, not term()'s: the helper queues it behind a chat that is still opening. */
   closeFiles(): Promise<unknown> { return Promise.resolve(this.d.helpers.get()?.call('closeFiles')); }
 
-  /** The saved chat's agent when the hub can open it, else null (unknown, or not available yet). */
+  /** The saved chat's agent when the hub can open it, else null (unknown, missing or failed). */
   private agentOf(s: HubSession): AgentId | null {
-    try { return openableAgent(s.agent); } catch { return null; }
+    try { return openableAgent(s.agent, this.d.agentStatus); } catch { return null; }
   }
 
   private session(sessionId: string) {

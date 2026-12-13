@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
 import { CodexIndex } from '../../src/main/codexIndex.js';
 import { allowedFolder, attachCandidates, attachList, fileLinkTarget, resolveAttach } from '../../src/main/ipcInput.js';
-import { agentInfo } from '../../src/shared/agents.js';
+import type { AgentId } from '../../src/shared/agents.js';
+import type { AgentState, AgentStatus } from '../../src/shared/protocol.js';
 import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
@@ -66,16 +67,24 @@ describe('attachList', () => {
     { agent: 'codex' as const, scan: vi.fn(() => codex.scanAll()) },
   ];
 
-  it('lists no Codex chat, and does not even read them, while Codex chats cannot be opened (the default)', async () => {
-    expect(agentInfo('codex').available).toBe(false); // until Codex sessions work; then this test changes with it
+  const codexIs = (state: AgentState) => (a: AgentId): AgentStatus => ({ id: a, version: null, state: a === 'codex' ? state : 'ready' });
+  const all = codexIs('ready');
+
+  it('attachList does not scan an agent that cannot start, and scans one that is starting', async () => {
+    for (const state of ['missing', 'failed'] as const) {
+      const src = sources(new CodexIndex(CODEX_HOME));
+      expect(await attachList(src, new Set(), codexIs(state))).toEqual({ items: claudeChats, failed: [] });
+      expect(src[1].scan).not.toHaveBeenCalled();
+    }
     const src = sources(new CodexIndex(CODEX_HOME));
-    expect(await attachList(src, new Set())).toEqual({ items: claudeChats, failed: [] });
-    expect(src[1].scan).not.toHaveBeenCalled();
+    const r = await attachList(src, new Set(), codexIs('starting'));
+    expect(src[1].scan).toHaveBeenCalledTimes(1);
+    expect(r.items.some((m) => m.agent === 'codex')).toBe(true);
   });
 
   it('with Codex listed, merges both agents into one list, newest first, Codex rules applied', async () => {
     const src = sources(new CodexIndex(CODEX_HOME));
-    const r = await attachList(src, new Set(['c-old', '01a26f69-06f4-7bf2-98d0-7a7ba85b6abb']), () => true);
+    const r = await attachList(src, new Set(['c-old', '01a26f69-06f4-7bf2-98d0-7a7ba85b6abb']), all);
     expect(r.failed).toEqual([]);
     // the killed chat (12:38:35), Claude's (12:38:20), the named one (12:38:16); the exec run is hidden, ERRORS is in the hub
     expect(r.items.map((m) => [m.agent, m.sessionId])).toEqual([
@@ -87,10 +96,10 @@ describe('attachList', () => {
   it("names a source that cannot be read and still lists the other's chats", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const broken = new CodexIndex(() => { throw new Error('no environment'); });
-    expect(await attachList(sources(broken), new Set(), () => true)).toEqual({ items: claudeChats, failed: ['codex'] });
+    expect(await attachList(sources(broken), new Set(), all)).toEqual({ items: claudeChats, failed: ['codex'] });
     const src = sources(new CodexIndex(CODEX_HOME));
     src[0].scan.mockRejectedValueOnce(new Error('EACCES'));
-    const r = await attachList(src, new Set(), () => true);
+    const r = await attachList(src, new Set(), all);
     expect(r.failed).toEqual(['claude']);
     expect(r.items.every((m) => m.agent === 'codex')).toBe(true);
     expect(r.items).toHaveLength(4);
@@ -98,7 +107,7 @@ describe('attachList', () => {
 
   it("takes from each source only its own agent's chats", async () => {
     const stray = { ...claude('stray', 1), agent: 'codex' as const, entrypoint: 'vscode' };
-    expect((await attachList([{ agent: 'claude', scan: async () => [...claudeChats, stray] }], new Set())).items).toEqual(claudeChats);
+    expect((await attachList([{ agent: 'claude', scan: async () => [...claudeChats, stray] }], new Set(), all)).items).toEqual(claudeChats);
   });
 });
 
