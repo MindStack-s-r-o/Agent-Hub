@@ -578,7 +578,7 @@ async function start(): Promise<void> {
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
-  void removeExtensionCopies(serverDataDir); // the copies earlier hubs made (over a gigabyte each): not awaited
+  void removeExtensionCopies(serverDataDir); // the copies earlier hubs made (hundreds of MB each): not awaited
   sw.on('exit', (code) => {
     if (quitting) return;
     // The clicks still waiting for the editor fail with this same text, so the user sees the one message.

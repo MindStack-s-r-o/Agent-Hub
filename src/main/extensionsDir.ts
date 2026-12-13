@@ -18,8 +18,8 @@ export async function onNewVendorStamp(vendorDir: string, dataDir: string, onNew
 /**
  * Removes the copies of vendor/extensions that earlier hubs ran the editor from: `extensions-<stamp>` (and `.partial`
  * leftovers of a failed copy) in `<dataDir>\server`, and the unstamped `extensions` of the VS Code based hub (Marketplace
- * Claude, old helper). Each can be over a gigabyte, so the caller does not wait for it. A folder that is still locked
- * stays; it is retried next start. Never rejects.
+ * Claude, old helper). Each is a few hundred MB (1.6 GB from a build with Codex), so the caller does not wait for it. A
+ * folder that is still locked stays; it is retried next start. Never rejects.
  */
 export async function removeExtensionCopies(serverDataDir: string, rm: typeof fs.rm = fs.rm): Promise<void> {
   const names = await fs.readdir(serverDataDir).catch(() => [] as string[]); // a fresh install has no folder yet
