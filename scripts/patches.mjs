@@ -46,7 +46,10 @@ const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
 export const PATCH_FILES = [fileURLToPath(import.meta.url)];
 
 /** Chat UI buttons that open a chat from inside the editor; hidden by CSS. */
-export const CHAT_SELECTORS = ['button[aria-label="New session"]', 'button[aria-label="Session history"]'];
+export const CHAT_SELECTORS = ['button[aria-label="New session"]'];
+
+/** Buttons the hub leaves visible and relies on (Session history lists chats and the hub follows the panel switch); the build fails when one is gone. */
+export const REQUIRED_LABELS = ['Session history'];
 
 const count = (src, needle) => src.split(needle).length - 1;
 
@@ -128,7 +131,7 @@ const WEBVIEW_DROPS = [
   ['fork', new RegExp(`${POPUP_BUTTON('Fork session from here')},`, 'g')], // first array element: becomes null
   ['fork+rewind', new RegExp(`,${POPUP_BUTTON('Fork session and rewind code')}`, 'g')], // last element of the rewind fragment
   ['slash-new-session', SLASH_ACTION(String.raw`id:"new-conversation",label:"New session",description:"[^"]*",filterOnly:!0`, 'Context')],
-  // /resume reopens the Session history list that the hidden button opens
+  // /resume reopens the Session history list that the (visible) button opens
   ['slash-resume', SLASH_ACTION(String.raw`id:"resume-conversation",label:"Resume session",description:"[^"]*",filterOnly:!0`, 'Context')],
   // starts a new Claude in a terminal that has no folder (home folder in a folderless window)
   ['slash-terminal', SLASH_ACTION(String.raw`id:\w+,label:"Open Claude in Terminal",description:"[^"]*",trailingComponent:\w+\(\w+,\{size:24\}\)`, 'Customize')],
@@ -216,13 +219,15 @@ export async function patchClaudeExtension(dir, { checkScript = (js) => new vm.S
   await fs.writeFile(`${extJs}.orig`, src);
   await fs.writeFile(extJs, patched.out);
 
-  // Chat UI: drop the fork / slash-menu entries, hide the new-session and history buttons, and fail on any miss.
+  // Chat UI: drop the fork / slash-menu entries, hide the new-session button, and fail on any miss (also a missing Session history button).
   const webDir = path.join(dir, 'webview');
   const webJs = await fs.readFile(path.join(webDir, 'index.js'), 'utf8');
   const webPatched = patchWebviewJs(webJs);
   if (!webPatched.ok) throw new Error(`Chat UI patch did not fit: ${webPatched.missing.join(', ')}`);
   const missingSelectors = checkSelectors(webJs, CHAT_SELECTORS);
   if (missingSelectors.length) throw new Error(`Chat selectors not found in webview/index.js: ${missingSelectors.join(', ')}`);
+  const missingLabels = REQUIRED_LABELS.filter((l) => checkSelectors(webJs, [`button[aria-label="${l}"]`]).length);
+  if (missingLabels.length) throw new Error(`Required chat labels not found in webview/index.js: ${missingLabels.join(', ')}`);
   await fs.writeFile(path.join(webDir, 'index.js'), webPatched.out);
   for (const css of CHAT_CSS_FILES) await fs.appendFile(path.join(webDir, css), chatCss(CHAT_SELECTORS));
 
