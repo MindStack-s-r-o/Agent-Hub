@@ -23,9 +23,9 @@ const OPEN_FILE_DEF = /async openFile\((\w+),(\w+),(\w+)\)\{/g;
 const OPEN_FILE_PATH = /(\w+)=\w+\.resolve\(\1\)[,;][\s\S]*?let \w+=\w+\.Uri\.file\(\1\)/; // the hub gets the resolved path
 const OPEN_FILE_EDITOR = /let (\w+);try\{\1=this\.panelTab\?\.viewColumn\}catch\{\}/;
 const OPEN_FILE_DONE = 'globalThis.__agentHubOpenFile?.(';
-// The panel's session, so the hub knows which chat a link came from: only when the panel holds exactly one chat.
-// Guarded: if `channels` (base class Is) is renamed, the hub gets no id and falls back, the click still works.
-const OPEN_FILE_SID = '(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]])';
+// The panel's session, so the hub knows which chat a link came from: the chat the panel last reported (PANEL_SESSION below).
+// Guarded: with no map yet the hub gets no id and falls back, the click still works.
+const OPEN_FILE_SID = 'globalThis.__agentHubPanelLast?.get(this.panelTab)';
 const OPEN_FILE_WINDOW = 4000; // shortcut: the editor part sits ~1600 chars into openFile (2.1.345); the version pin makes a window enough
 
 // The panel lists only transcripts of the interactive entrypoints unless this getter says otherwise; chats written by the SDK
@@ -38,6 +38,13 @@ const PROGRAMMATIC_DONE = 'get includeProgrammaticSessions(){return!0}';
 const PANELS = 'sessionPanels=new Map;';
 const PANELS_DONE = 'globalThis.__agentHubPanel=';
 const PANELS_PATCHED = `sessionPanels=(${PANELS_DONE}(s)=>this.sessionPanels.get(this.resolveTeleportedCopy(s)),new Map);`;
+
+// The panel reports the chat it shows on every change; the hub follows the panel (Session history switches chats in place).
+// The hook keeps its own panel -> chat map: the extension deletes its entry on a farewell report, and the hub still needs the chat left.
+const PANEL_SESSION = /this\.panelLastReportedSession\.set\((\w+),(\w+)\);/g;
+const PANEL_SESSION_DONE = 'globalThis.__agentHubPanelSession?.(';
+const panelSessionHook = (panel, sid) =>
+  `{let __ahM=globalThis.__agentHubPanelLast??=new WeakMap,__ahL=__ahM.get(${panel});if(__ahL!==${sid}){__ahM.set(${panel},${sid});try{${PANEL_SESSION_DONE}${sid},__ahL,__ahL!==void 0&&this.panelComms.get(${panel})?.hasChannelOnSession(__ahL)===!0)}catch(x){console.error("Agent Hub: panel report failed",x)}}}`;
 
 // Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by these schemes (closing it rejects the edit).
 const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
@@ -70,7 +77,6 @@ function patchFolder(src) {
 
 function patchOpenFile(src) {
   if (src.includes(OPEN_FILE_DONE) && src.includes(OPEN_FILE_SID)) return src;
-  if (!src.includes('channels=new Map')) return null;
   const calls = [...src.matchAll(OPEN_FILE_CALL)];
   const defs = [...src.matchAll(OPEN_FILE_DEF)];
   if (calls.length !== 1 || defs.length !== 1) return null;
@@ -84,6 +90,15 @@ function patchOpenFile(src) {
   const out = src.slice(0, at) + `if(${opts}?.agentHub){${OPEN_FILE_DONE}${file},${loc}?.startLine,this.cwd,${raw},${OPEN_FILE_SID});return}` + src.slice(at);
   const [call, s, r, given] = calls[0];
   return out.replace(call, () => `else this.openFile(${s},${r},{${given},agentHub:!0});return{type:"open_file_response"}`);
+}
+
+function patchPanelSession(src) {
+  if (src.includes(PANEL_SESSION_DONE)) return src;
+  const found = [...src.matchAll(PANEL_SESSION)];
+  if (found.length !== 1) return null;
+  const [m, panel, sid] = found[0];
+  const at = found[0].index + m.length;
+  return src.slice(0, at) + panelSessionHook(panel, sid) + src.slice(at);
 }
 
 function patchHandler(src, type) {
@@ -120,6 +135,9 @@ export function patchExtensionJs(src) {
   else if (count(out, PANELS) === 1) out = out.replace(PANELS, () => PANELS_PATCHED);
   else if (count(out, PANELS_PATCHED) !== 1) missing.push('session-panel');
   if (!DIFF_SCHEMES.every((s) => out.includes(s))) missing.push('diff-scheme');
+  const panelSession = patchPanelSession(out);
+  if (panelSession === null) missing.push('panel-session');
+  else out = panelSession;
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 

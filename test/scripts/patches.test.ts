@@ -8,7 +8,7 @@ import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchClaudeExtens
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme', 'panel-session'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -84,9 +84,8 @@ describe('patchExtensionJs', () => {
   it('open-file patch hands only the open_file request to the hub', () => {
     const out = patched(FIXTURE);
     expect(out).toContain('else this.openFile(s,r,{cwd:c,workedOn:i,agentHub:!0});return{type:"open_file_response"}');
-    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]]));return}let l;try{l=this.panelTab');
+    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,globalThis.__agentHubPanelLast?.get(this.panelTab));return}let l;try{l=this.panelTab');
     expect(out.match(/__agentHubOpenFile/g)).toHaveLength(1);
-    expect(patchExtensionJs(FIXTURE.replace('channels=new Map', 'chans=new Map'))).toEqual({ ok: false, missing: ['open-file'] });
     const call = 'else this.openFile(s,r,{cwd:c,workedOn:i});return{type:"open_file_response"}';
     expect(patchExtensionJs(`${FIXTURE}\n${call}`)).toEqual({ ok: false, missing: ['open-file'] });
     expect(patchExtensionJs(FIXTURE.replace('let l;try{l=this.panelTab?.viewColumn}catch{}', ''))).toEqual({ ok: false, missing: ['open-file'] });
@@ -95,25 +94,53 @@ describe('patchExtensionJs', () => {
 
   it('patched openFile calls the hub only when the open_file marker is passed', async () => {
     const def = patched(FIXTURE).split('\n').find((l) => l.startsWith('async openFile('))!;
-    const run = async (opts: unknown, channels: unknown = new Map([['c1', { sessionId: 'S1' }]])) => {
+    const panelTab = {};
+    const run = async (opts: unknown, last: unknown = new WeakMap([[panelTab, 'S2']])) => {
       const handed: unknown[][] = [], shown: unknown[] = [];
       const ctx = {
-        globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a) },
+        globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a), __agentHubPanelLast: last },
         un: { resolve: (p: string) => `C:\\r\\${p}` }, Ps: { statSync: () => ({ isDirectory: () => false }) },
         J: { Uri: { file: (p: string) => p }, window: { showTextDocument: (s: unknown) => shown.push(s) } },
       };
-      const self = vm.runInNewContext(`({cwd:'C:\\\\r',panelTab:{viewColumn:1},${def}})`, ctx);
-      self.channels = channels;
+      const self = vm.runInNewContext(`({cwd:'C:\\\\r',${def}})`, ctx);
+      self.panelTab = panelTab;
       await self.openFile('a.ts', { startLine: 5 }, opts);
       return { handed, shown };
     };
-    // The resolved path, the line, the chat's folder, the link as sent, and the panel's session.
-    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', 'S1']], shown: [] });
+    // The resolved path, the line, the chat's folder, the link as sent, and the chat the panel last reported.
+    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', 'S2']], shown: [] });
     expect(await run({ pinned: true })).toEqual({ handed: [], shown: ['C:\\r\\a.ts'] });
-    // No session unless the panel holds exactly one chat; no channels at all (renamed) still opens.
-    const two = new Map([['c1', { sessionId: 'S1' }], ['c2', { sessionId: 'S2' }]]);
-    for (const ch of [new Map(), two, new Map([['c1', {}]]), null])
-      expect((await run({ agentHub: true }, ch)).handed).toEqual([['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', undefined]]);
+    // No map yet, or only another panel reported: no session, the click still opens.
+    for (const last of [null, new WeakMap([[{}, 'S3']])])
+      expect((await run({ agentHub: true }, last)).handed).toEqual([['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', undefined]]);
+  });
+
+  it('panel-session patch fails when its anchor is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubPanelSession\?\./g)).toHaveLength(1);
+    expect(patchExtensionJs(FIXTURE.replace('panelLastReportedSession.set(e,y);', 'other.set(e,y);'))).toEqual({ ok: false, missing: ['panel-session'] });
+    const report = 'this.panelLastReportedSession.set(e,y);';
+    expect(patchExtensionJs(FIXTURE.replace(report, report + report))).toEqual({ ok: false, missing: ['panel-session'] });
+  });
+
+  it('panel-session hook fires once per change and keeps the left chat across a farewell', () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const calls: unknown[][] = [], errors: unknown[][] = [];
+    const alive = new Set<string>();
+    const g: Record<string, unknown> = { __agentHubPanelSession: (...a: unknown[]) => calls.push(a), console: { error: (...a: unknown[]) => errors.push(a) } };
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    const p = {};
+    q.panelComms.set(p, { hasChannelOnSession: (id: string) => alive.has(id) });
+    q.report(p, 'A');
+    q.report(p, 'A');
+    q.farewell(p); // the extension forgets the panel's chat; the hook's own map must not
+    alive.add('A');
+    q.report(p, 'B');
+    q.report(p, 'B');
+    q.report(p, 'C');
+    expect(calls).toEqual([['A', undefined, false], ['B', 'A', true], ['C', 'B', false]]);
+    g.__agentHubPanelSession = () => { throw new Error('hook'); };
+    expect(() => q.report(p, 'D')).not.toThrow(); // a failing hook never reaches the extension
+    expect(errors).toHaveLength(1);
   });
 });
 

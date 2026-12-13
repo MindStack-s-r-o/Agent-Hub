@@ -10,3 +10,4 @@ class Is{cwd;channels=new Map;heldSend=void 0}
 async openFile(e,t,n){let o=e;if(o=un.resolve(o),n?.isOnlyRevealed){return}let s=J.Uri.file(o),i=!0;try{if(Ps.statSync(o).isDirectory()){return}}catch(p){i=!1}let l;try{l=this.panelTab?.viewColumn}catch{}J.window.showTextDocument(s,{})}
 class P{sessionPanels=new Map;resolveTeleportedCopy(e){return this.teleports?.get(e)??e}}
 var xm="_claude_fs_right",Jl="_claude_vscode_fs_right";
+class Q{panelComms=new Map;panelLastReportedSession=new WeakMap;farewell(e){this.panelLastReportedSession.delete(e)}report(e,y){let D=0;this.panelLastReportedSession.set(e,y);let I=0}}
