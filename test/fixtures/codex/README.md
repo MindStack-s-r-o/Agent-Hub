@@ -23,7 +23,7 @@ why their source is `vscode` and their originator is `codex_vscode`. The exec ch
 | `sessions/2026/12/13/rollout-2026-12-13T21-38-03-01a26f69-06f4-….jsonl` | An HTTP 500, then `response.failed` (both `task_complete` with an `error`), then a normal turn |
 | `sessions/2026/12/13/rollout-2026-12-13T21-38-35-01a26f69-8224-….jsonl` | App-server killed mid-turn: the turn has no closing record |
 | `archived_sessions/rollout-2026-12-13T21-38-04-01a26f69-0834-….jsonl` | One turn, then `thread/archive` (Codex moved the file here) |
-| `session_index.jsonl` | Written by `thread/name/set`. It holds only explicitly named threads |
+| `session_index.jsonl` | Written by `thread/name/set`. It holds only explicitly named threads (here, from the CLI run; the extension also sets its generated titles this way) |
 
 The filename time (`21-37-59`) is the local time of `thread/start` (UTC+9). Every record's `timestamp` is UTC with a
 `Z`. The two differ by nine hours on purpose.

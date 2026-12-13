@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { folderKey } from '../shared/paths.js';
-import { canReadZst, readCodexMeta, ROLLOUT_FILE, type CodexMeta } from './codexRollout.js';
+import { readCodexMeta, ROLLOUT_FILE, type CodexMeta } from './codexRollout.js';
 
 const isMissing = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 
@@ -33,13 +33,12 @@ export class CodexIndex {
       if (isMissing(e)) return []; // no Codex home, or no chat yet: nothing to list, not a failure
       throw e;
     }
-    // shortcut: without Node's zstd (22.15 and later; Electron 45's is not checked yet, spike S9), compressed (older)
-    // rollouts are left out of every list, with no note in the picker.
-    return entries.filter((d) => d.isFile() && ROLLOUT_FILE.test(d.name) && (canReadZst || !d.name.endsWith('.zst')))
-      .map((d) => path.join(d.parentPath, d.name));
+    // shortcut: a compressed rollout over 32 MB, or a corrupt one, has no meta (readCodexMeta), so it is left out of every
+    // list with no note in the picker.
+    return entries.filter((d) => d.isFile() && ROLLOUT_FILE.test(d.name)).map((d) => path.join(d.parentPath, d.name));
   }
 
-  /** The thread names set in Codex (rename), newest entry per id; Codex's own automatic titles are not in this file. */
+  /** The thread names set in Codex, newest entry per id: a rename, or the title the extension generates for a chat. */
   private async names(): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     let text: string;

@@ -28,9 +28,6 @@ export interface CodexMeta extends SessionMeta {
 /** `rollout-<local time>-<thread id>.jsonl`, or `.jsonl.zst` once Codex compressed it. Only the id is taken from the name. */
 export const ROLLOUT_FILE = /^rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$/i;
 
-/** Node's zstd (22.15 and later). Without it, compressed rollouts are left out of every list. */
-export const canReadZst = typeof zlib.zstdDecompressSync === 'function';
-
 /**
  * An instant from an agent file: an ISO date-time that names its zone (`Z` or an offset). A zone-less one is skipped,
  * not read as local time: Codex writes UTC with `Z`, so one without is not what we think it is.
@@ -111,7 +108,7 @@ async function withSource<T>(file: string, maxZstBytes: number, fn: (src: Source
     const { size, mtimeMs } = await fh.stat();
     if (file.toLowerCase().endsWith('.zst')) {
       // A compressed rollout is decompressed whole in memory, both sides capped (32 MB by default).
-      if (!canReadZst || size > maxZstBytes) return null;
+      if (size > maxZstBytes) return null;
       const packed = Buffer.alloc(size);
       await fh.read(packed, 0, size, 0);
       const buf = zlib.zstdDecompressSync(packed, { maxOutputLength: maxZstBytes });
