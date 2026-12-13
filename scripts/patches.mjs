@@ -55,9 +55,12 @@ const END_CHAT_DONE = 'globalThis.__agentHubEndChat=';
 const END_CHAT_PATCHED = `panelComms=(${END_CHAT_DONE}async(s)=>{for(let[p,c]of this.panelComms){if(!c.hasChannelOnSession(s))continue;if(this.sessionPanels.get(s)===p||this.panelLastReportedSession.get(p)===s)return"current";for(let[h,x]of[...c.channels,...c.pendingChannels])if(x.sessionId===s)await c.closeChannel(h,!0);return c.hasChannelOnSession(s)?"current":"ended"}return"none"},globalThis.__agentHubHeldElsewhere=(s)=>{let p=this.sessionPanels.get(s);return p!==void 0&&this.panelComms.get(p)?.hasChannelOnSession(s)!==!0&&[...this.panelComms.values()].some((c)=>c.hasChannelOnSession(s))},globalThis.__agentHubCopy=(s)=>this.resolveTeleportedCopy(s),new Map);`;
 
 // "Open in editor" with a chat id (the chat's "open in editor" button, a chat held in another panel) goes to the hub, which opens the
-// chat itself; the no-id branch (a new chat) is left alone. The id is the teleported copy's, as the hub knows it.
+// chat itself; the no-id branch (a new chat) just answers (OPEN_NEW). The id is the teleported copy's, as the hub knows it.
 const OPEN_CHAT = /(\w+)\.request\.type==="open_in_editor"\)\{/g;
 const OPEN_CHAT_DONE = 'globalThis.__agentHubOpenChat?.(';
+// The no-id branch ran the extension's sessions view command inside the hub's window: it answers and does nothing, as the stub did.
+const OPEN_NEW = /(\w+\.request\.type==="open_in_editor"&&\w+\.request\.sessionId===void 0&&!\w+\.request\.newSessionGroupId\))return await \w+\("claude-vscode\.sessionsView\.newSession"\),/g;
+const OPEN_NEW_DONE = /\.request\.type==="open_in_editor"&&\w+\.request\.sessionId===void 0&&!\w+\.request\.newSessionGroupId\)return\{type:"open_in_editor_response"\};/g;
 
 // The folder dialogs would open a window or folder the hub does not manage: they answer "nothing opened" at once.
 const FOLDER_DIALOGS = [
@@ -121,13 +124,17 @@ function patchPanelSession(src) {
 }
 
 function patchOpenChat(src) {
-  if (src.includes(OPEN_CHAT_DONE)) return src;
-  const found = [...src.matchAll(OPEN_CHAT)];
+  let out = src;
+  const noId = [...out.matchAll(OPEN_NEW)];
+  if (noId.length === 1) out = out.replace(OPEN_NEW, (_, head) => `${head}return`);
+  else if ([...out.matchAll(OPEN_NEW_DONE)].length !== 1) return null;
+  if (out.includes(OPEN_CHAT_DONE)) return out;
+  const found = [...out.matchAll(OPEN_CHAT)];
   if (found.length !== 1) return null;
   const [m, r] = found[0];
   const at = found[0].index + m.length;
   const id = `${r}.request.sessionId`;
-  return src.slice(0, at) + `if(${id}!==void 0)try{${OPEN_CHAT_DONE}globalThis.__agentHubCopy?.(${id})??${id})}catch(x){console.error(x)}return{type:"open_in_editor_response"};` + src.slice(at);
+  return out.slice(0, at) + `if(${id}!==void 0)try{${OPEN_CHAT_DONE}globalThis.__agentHubCopy?.(${id})??${id})}catch(x){console.error(x)}return{type:"open_in_editor_response"};` + out.slice(at);
 }
 
 function patchHandler(src, type) {

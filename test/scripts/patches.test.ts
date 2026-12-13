@@ -82,8 +82,8 @@ describe('patchExtensionJs', () => {
 
   it('open-chat patch fails when the id branch is missing or appears twice', () => {
     expect(patched(FIXTURE).match(/__agentHubOpenChat\?\./g)).toHaveLength(1);
-    const noId = 'else if(e.request.type==="open_in_editor"&&e.request.sessionId===void 0&&!e.request.newSessionGroupId)return await Zo("claude-vscode.sessionsView.newSession"),{type:"open_in_editor_response"};';
-    expect(patched(FIXTURE)).toContain(`${noId}else if(e.request.type==="open_in_editor"){if(e.request.sessionId!==void 0)try{`); // the no-id branch is untouched
+    expect(patched(FIXTURE)).toContain('else if(e.request.type==="open_in_editor"&&e.request.sessionId===void 0&&!e.request.newSessionGroupId)return{type:"open_in_editor_response"};else if(e.request.type==="open_in_editor"){if(e.request.sessionId!==void 0)try{');
+    expect(patchExtensionJs(FIXTURE.replace('return await Zo("claude-vscode.sessionsView.newSession"),', 'return await Zo("other"),'))).toEqual({ ok: false, missing: ['open-chat'] });
     expect(patchExtensionJs(FIXTURE.replace('else if(e.request.type==="open_in_editor"){', 'else if(e.request.type==="other"){'))).toEqual({ ok: false, missing: ['open-chat'] });
     expect(patchExtensionJs(`${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`)).toEqual({ ok: false, missing: ['open-chat'] });
   });
@@ -105,8 +105,9 @@ describe('patchExtensionJs', () => {
     // A throwing hook never reaches the extension.
     const boom = vm.runInNewContext(`(async(e)=>{if(0){}${line}})`, { __agentHubOpenChat: () => { throw new Error('hub'); }, console: { error: () => undefined } });
     await expect(boom({ request: { type: 'open_in_editor', sessionId: 'S' } })).resolves.toEqual({ type: 'open_in_editor_response' });
-    // A request with no chat still opens a new session, as before.
-    expect(await run({ type: 'open_in_editor' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: ['claude-vscode.sessionsView.newSession'] });
+    // A request with no chat is answered and nothing runs: the extension's sessions view is not opened in the hub.
+    expect(await run({ type: 'open_in_editor' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: [] });
+    expect(await run({ type: 'open_in_editor', newSessionGroupId: 'g' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: [] });
   });
 
   it('folder dialogs answer at once and the originals are gone', () => {
@@ -207,9 +208,10 @@ describe('patchExtensionJs', () => {
   // A panel's comms with the chats it holds; closing a chat drops its channel, as the extension does.
   const comms = (...ids: string[]) => {
     const channels = new Map(ids.map((sessionId, i) => [`ch${i}`, { sessionId }]));
+    const pendingChannels = new Map<string, { sessionId: string }>();
     const closed: unknown[][] = [];
-    const held = (id: string) => [...channels.values()].some((c) => c.sessionId === id);
-    return { channels, pendingChannels: new Map(), closed, hasChannelOnSession: held, closeChannel: async (h: string, tell: boolean) => { closed.push([h, tell]); channels.delete(h); } };
+    const held = (id: string) => [...channels.values(), ...pendingChannels.values()].some((c) => c.sessionId === id);
+    return { channels, pendingChannels, closed, hasChannelOnSession: held, closeChannel: async (h: string, tell: boolean) => { closed.push([h, tell]); channels.delete(h); pendingChannels.delete(h); } };
   };
   const endChatWorld = () => {
     const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
@@ -227,6 +229,15 @@ describe('patchExtensionJs', () => {
     expect(await g.__agentHubEndChat(A)).toBe('ended');
     expect(c.closed).toEqual([['ch0', true]]);
     expect(c.hasChannelOnSession(A)).toBe(false);
+  });
+
+  it('ends a left chat whose only channel is still pending', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms();
+    c.pendingChannels.set('pend', { sessionId: A });
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(A)).toBe('ended');
+    expect(c.closed).toEqual([['pend', true]]);
   });
 
   it("refuses the panel's current chat", async () => {
