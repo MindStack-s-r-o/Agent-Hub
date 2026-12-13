@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { folderKey } from '../shared/paths.js';
+import { agentInfo, type AgentId } from '../shared/agents.js';
 import { isUuid } from '../shared/protocol.js';
-import type { SessionMeta } from '../shared/types.js';
+import type { AttachList, SessionMeta } from '../shared/types.js';
 
 /**
  * A file a chat's link asks VS Code to open: an existing file on a drive path. No other ':' (an alternate data stream would
@@ -24,9 +25,43 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
   return f;
 }
 
-/** Session files the user can attach, of every agent the hub reads: not already in the hub, with a known folder, and not an SDK-driven run. */
+/**
+ * Which of an agent's chats Attach offers. Claude: not an SDK-driven run. Codex: threads from the editor extension or the
+ * CLI only (source `vscode` or `cli`), in a folder on a drive. Exec runs, MCP and custom sources and sub-agents stay hidden
+ * until one is seen to open (spec Q6); Codex's own archived threads are never scanned.
+ */
+const ATTACHABLE: Record<AgentId, (m: SessionMeta) => boolean> = {
+  claude: (m) => m.entrypoint !== 'sdk-cli',
+  codex: (m) => (m.entrypoint === 'vscode' || m.entrypoint === 'cli') && /^[A-Za-z]:[\\/]/.test(m.cwd ?? ''),
+};
+
+/** Session files the user can attach, of every agent the hub reads: not already in the hub, with a known folder, and one its agent's rule offers. */
 export function attachCandidates(metas: SessionMeta[], mine: Set<string>): SessionMeta[] {
-  return metas.filter((m) => m.cwd && !mine.has(m.sessionId) && m.entrypoint !== 'sdk-cli');
+  return metas.filter((m) => m.cwd && !mine.has(m.sessionId) && ATTACHABLE[m.agent]?.(m) === true);
+}
+
+/** Where one agent's chats come from: its index's scan. */
+export interface AttachSource { agent: AgentId; scan: () => Promise<SessionMeta[]> }
+
+/**
+ * The one Attach list over every agent, newest first. An agent whose chats the hub cannot open yet (`listed`, by default
+ * `available` in AGENTS) is not even scanned, so the list never offers a chat that cannot be opened. A source that fails
+ * is named in `failed`; the others' chats are still listed.
+ */
+export async function attachList(sources: AttachSource[], mine: Set<string>, listed = (a: AgentId) => agentInfo(a).available): Promise<AttachList> {
+  const read = await Promise.all(sources.filter((s) => listed(s.agent)).map(async (s) => {
+    try {
+      // An index answers for its own agent only.
+      return { agent: s.agent, metas: (await s.scan()).filter((m) => m.agent === s.agent) };
+    } catch (e) {
+      console.error(`${s.agent} chats could not be read:`, e instanceof Error ? e.message : e);
+      return { agent: s.agent, metas: null };
+    }
+  }));
+  return {
+    items: attachCandidates(read.flatMap((r) => r.metas ?? []), mine).sort((a, b) => b.lastActivity - a.lastActivity),
+    failed: read.filter((r) => !r.metas).map((r) => r.agent),
+  };
 }
 
 /** Ids from the renderer mapped to the cwd and agent found in the session files; the renderer's own are never trusted. */

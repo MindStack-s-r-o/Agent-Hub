@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { allowedFolder, attachCandidates, fileLinkTarget, resolveAttach } from '../../src/main/ipcInput.js';
+import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
+import { CodexIndex } from '../../src/main/codexIndex.js';
+import { allowedFolder, attachCandidates, attachList, fileLinkTarget, resolveAttach } from '../../src/main/ipcInput.js';
+import { agentInfo } from '../../src/shared/agents.js';
 import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
@@ -40,6 +43,62 @@ describe('attachCandidates', () => {
   });
   it('hides sdk-cli chats from Attach', () => {
     expect(attachCandidates([{ ...meta('x', 'C:/x'), entrypoint: 'sdk-cli' }], new Set())).toEqual([]);
+  });
+  it('offers Codex chats from the extension and the CLI only, in a folder on a drive', () => {
+    const c = (sessionId: string, entrypoint: string | null, cwd: string | null = 'C:\\r'): SessionMeta => ({ ...meta(sessionId, cwd), agent: 'codex', entrypoint });
+    const metas = [c('vscode', 'vscode'), c('cli', 'cli'), c('exec', 'exec'), c('mcp', 'mcp'), c('subagent', 'subagent'), c('custom', 'custom'),
+      c('internal', 'internal'), c('unknown', 'unknown'), c('none', null), c('sdk-cli', 'sdk-cli'), c('wsl', 'vscode', '/home/me/r'), c('nocwd', 'cli', null)];
+    expect(attachCandidates(metas, new Set()).map((x) => x.sessionId)).toEqual(['vscode', 'cli']);
+  });
+  it("judges each chat by its own agent's rule", () => {
+    // a Claude chat from the Codex-only 'vscode' entrypoint is still Claude's to judge (not sdk-cli: offered)
+    expect(attachCandidates([{ ...meta('a', 'C:/a'), entrypoint: 'vscode' }, { ...meta('b', 'C:/b'), agent: 'codex', entrypoint: 'claude-vscode' }], new Set()).map((x) => x.sessionId)).toEqual(['a']);
+    expect(attachCandidates([{ ...meta('u', 'C:/u'), agent: 'gemini' as never }], new Set())).toEqual([]);
+  });
+});
+
+describe('attachList', () => {
+  const CODEX_HOME = path.resolve('test/fixtures/codex');
+  const claude = (sessionId: string, lastActivity: number): SessionMeta => ({ ...meta(sessionId, 'C:\\Repos\\demo'), entrypoint: 'claude-vscode', lastActivity });
+  const claudeChats = [claude('c-new', Date.parse('2026-12-13T12:38:20Z')), claude('c-old', Date.parse('2026-12-13T12:00:00Z'))];
+  const sources = (codex: CodexIndex) => [
+    { agent: 'claude' as const, scan: vi.fn(async () => claudeChats) },
+    { agent: 'codex' as const, scan: vi.fn(() => codex.scanAll()) },
+  ];
+
+  it('lists no Codex chat, and does not even read them, while Codex chats cannot be opened (the default)', async () => {
+    expect(agentInfo('codex').available).toBe(false); // until Codex sessions work; then this test changes with it
+    const src = sources(new CodexIndex(CODEX_HOME));
+    expect(await attachList(src, new Set())).toEqual({ items: claudeChats, failed: [] });
+    expect(src[1].scan).not.toHaveBeenCalled();
+  });
+
+  it('with Codex listed, merges both agents into one list, newest first, Codex rules applied', async () => {
+    const src = sources(new CodexIndex(CODEX_HOME));
+    const r = await attachList(src, new Set(['c-old', '01a26f69-06f4-7bf2-98d0-7a7ba85b6abb']), () => true);
+    expect(r.failed).toEqual([]);
+    // the killed chat (12:38:35), Claude's (12:38:20), the named one (12:38:16); the exec run is hidden, ERRORS is in the hub
+    expect(r.items.map((m) => [m.agent, m.sessionId])).toEqual([
+      ['codex', '01a26f69-8224-7ee3-829a-44294d4a87b9'], ['claude', 'c-new'], ['codex', '01a26f68-f584-77e0-8c73-cdf48fcf4d3c'], ['codex', '01a26f69-0454-7a50-a422-db18addc894c'],
+    ]);
+    expect(resolveAttach([{ sessionId: '01a26f68-f584-77e0-8c73-cdf48fcf4d3c' }], r.items)).toEqual([{ sessionId: '01a26f68-f584-77e0-8c73-cdf48fcf4d3c', cwd: 'C:\\Repos\\demo', agent: 'codex' }]);
+  });
+
+  it("names a source that cannot be read and still lists the other's chats", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = new CodexIndex(() => { throw new Error('no environment'); });
+    expect(await attachList(sources(broken), new Set(), () => true)).toEqual({ items: claudeChats, failed: ['codex'] });
+    const src = sources(new CodexIndex(CODEX_HOME));
+    src[0].scan.mockRejectedValueOnce(new Error('EACCES'));
+    const r = await attachList(src, new Set(), () => true);
+    expect(r.failed).toEqual(['claude']);
+    expect(r.items.every((m) => m.agent === 'codex')).toBe(true);
+    expect(r.items).toHaveLength(4);
+  });
+
+  it("takes from each source only its own agent's chats", async () => {
+    const stray = { ...claude('stray', 1), agent: 'codex' as const, entrypoint: 'vscode' };
+    expect((await attachList([{ agent: 'claude', scan: async () => [...claudeChats, stray] }], new Set())).items).toEqual(claudeChats);
   });
 });
 

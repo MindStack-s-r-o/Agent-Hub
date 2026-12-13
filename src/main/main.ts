@@ -11,20 +11,21 @@ import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
-import type { HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
+import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
+import { CodexIndex } from './codexIndex.js';
 import { writeMachineSettings } from './embeddedSetup.js';
 import { prepareExtensionsDir } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
 import { Hub, listItem, pendingItem, stillRunning } from './hub.js';
 import type { PendingChat } from './newChatCapture.js';
-import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
+import { allowedFolder, attachList, resolveAttach } from './ipcInput.js';
 import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
-import { claudeDir, hubDataDir } from './paths.js';
+import { claudeDir, codexHome, hubDataDir } from './paths.js';
 import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
@@ -58,6 +59,8 @@ function setProgress(text: string | null): void { progress = text === null ? nul
 
 let state: StateStore; // loaded in start(), before any handler can run
 const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
+// Read only for Attach, and only once Codex chats can be opened (attachList skips an agent that is not available yet).
+const codexIndex = new CodexIndex(() => codexHome());
 const helperServer = new HelperServer();
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;
@@ -220,7 +223,10 @@ async function startNew(folder: unknown, agent: AgentId): Promise<void> {
   await h.newSession(f, agent);
 }
 
-const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
+const candidates = () => attachList(
+  [{ agent: 'claude', scan: () => index.scanAll() }, { agent: 'codex', scan: () => codexIndex.scanAll() }],
+  new Set(state.state.sessions.map((s) => s.sessionId)),
+);
 
 // Focus goes back to whichever page had it when the overlay opened.
 let focusBack: 'chrome' | 'editor' = 'chrome';
@@ -413,10 +419,10 @@ function registerIpc(): void {
     if (f !== null) browsed = f;
     return f;
   });
-  handle('overlay:attachCandidates', 'overlay', [], candidates);
+  handle('overlay:attachCandidates', 'overlay', { items: [], failed: [] } as AttachList, candidates);
   listen('overlay:attach', 'overlay', async (ids: unknown) => {
     // The page sends session ids only; the folders come from the session files.
-    const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, await candidates());
+    const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, (await candidates()).items);
     overlay?.close();
     await (await hubReady).attach(picked);
   });
