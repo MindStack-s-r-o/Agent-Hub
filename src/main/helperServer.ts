@@ -173,6 +173,12 @@ export class HelperServer extends EventEmitter {
         && (m.raw === undefined || (nonEmpty(m.raw) && m.raw.length <= MAX_RAW)) && (m.sessionId === undefined || isUuid(m.sessionId))) {
         return void this.emit('openFile', m.folder, m.path, m.line, { raw: m.raw, sessionId: m.sessionId });
       }
+      if (m.type === 'panelSession' && isUuid(m.sessionId) && (m.left === undefined || isUuid(m.left)) && typeof m.leftAlive === 'boolean') {
+        return void this.emit('panelSession', m.sessionId, m.left, m.leftAlive);
+      }
+      if (m.type === 'openChat' && isUuid(m.sessionId)) {
+        return void this.emit('openChat', m.sessionId);
+      }
       kill();
     });
   }

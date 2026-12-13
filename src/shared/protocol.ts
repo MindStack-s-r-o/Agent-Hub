@@ -4,7 +4,11 @@ import type { TabInfo } from './types.js';
 import type { AgentId } from './agents.js';
 
 export type Command = 'open' | 'new' | 'closeAllClaude' | 'close' | 'listTabs' | 'closeFiles'
-  | 'terminal' | 'showTerminal' | 'closeTerminal' | 'closeAllTerminals' | 'restartTerminal' | 'terminals';
+  | 'terminal' | 'showTerminal' | 'closeTerminal' | 'closeAllTerminals' | 'restartTerminal' | 'terminals' | 'endChat';
+// endChat: 'ended' (its panel closed), 'current' (a panel still shows it, or the extension cannot tell), 'none' (no panel has it).
+export type EndChatResult = 'ended' | 'current' | 'none';
+// What `open` answers: held is true when the chat is open in another panel (the extension revealed that one instead).
+export interface OpenResult { held: boolean }
 // from: the chat's old session id (restartTerminal); sessionId is then the new one. agent: the chat's agent, required by
 // open, new and close (the helper refuses them without a known one, and runs Claude's only).
 export interface CmdArgs { sessionId?: string; folder?: string; visible?: boolean; from?: string; agent?: AgentId }
@@ -14,6 +18,11 @@ export type HelperToHub =
   | { type: 'result'; id: number; ok: boolean; value?: unknown; error?: string }
   | { type: 'tabsChanged'; tabs: TabInfo[] }
   | { type: 'strayPanel'; sessionId?: string }
+  // A panel switched chats: it now shows sessionId; left is the chat it showed before (absent for a new panel), leftAlive
+  // whether that chat's process is still running.
+  | { type: 'panelSession'; sessionId: string; left?: string; leftAlive: boolean }
+  // The user picked a chat that is open in another panel.
+  | { type: 'openChat'; sessionId: string }
   // A file link clicked in a chat: the hub opens it in desktop VS Code (patched open_file request).
   // raw: the link as the chat page sent it, before the extension resolved it; sessionId: the panel's chat, when known.
   | { type: 'openFile'; folder: string; path: string; line?: number; raw?: string; sessionId?: string };

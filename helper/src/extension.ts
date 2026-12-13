@@ -8,7 +8,7 @@ import { createFolderHook } from './folders.js';
 import { createTerminals } from './terminals.js';
 import type { TabInfo } from '../../src/shared/types.js';
 import { agentInfo } from '../../src/shared/agents.js';
-import type { CmdArgs } from '../../src/shared/protocol.js';
+import type { CmdArgs, EndChatResult, OpenResult } from '../../src/shared/protocol.js';
 
 const HEAD_BYTES = 16 * 1024;
 const readHead = (file: string): string | null => {
@@ -102,6 +102,14 @@ export function activate(context: vscode.ExtensionContext): void {
   // The patched open_file request hands file links here (path, line, the chat's folder); the hub opens desktop VS Code.
   (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = (file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown) =>
     client.openFile(folder, file, line, raw, sessionId);
+  // The patched Claude extension reports panel chat switches and picks of a chat open elsewhere; it must never see a throw.
+  const g = globalThis as { __agentHubPanelSession?: unknown; __agentHubOpenChat?: unknown; __agentHubEndChat?: (s: string) => Promise<EndChatResult>; __agentHubHeldElsewhere?: (s: string) => boolean };
+  g.__agentHubPanelSession = (sessionId: unknown, left: unknown, leftAlive: unknown) => {
+    try { client.panelSession(sessionId, left, leftAlive); } catch (e) { console.warn('agent-hub-helper: panel report failed:', e); }
+  };
+  g.__agentHubOpenChat = (sessionId: unknown) => {
+    try { client.openChat(sessionId); } catch (e) { console.warn('agent-hub-helper: chat open failed:', e); }
+  };
 
   const terminals = createTerminals<vscode.Terminal>({
     create: (o) => vscode.window.createTerminal(o),
@@ -123,6 +131,8 @@ export function activate(context: vscode.ExtensionContext): void {
         dbg(`open ${args?.sessionId} before tabs=`); // [DEBUG-st0p]
         await openClaude(args?.sessionId);
         dbg(`open ${args?.sessionId} after tabs=`); // [DEBUG-st0p]
+        // The extension reveals a panel that already shows the chat instead of opening a second one: the hub must know.
+        return { held: !!args?.sessionId && g.__agentHubHeldElsewhere?.(args.sessionId) === true } satisfies OpenResult;
       },
       new: async (args) => {
         claudeOnly(args);
@@ -144,6 +154,8 @@ export function activate(context: vscode.ExtensionContext): void {
       closeAllTerminals: async () => terminals.closeAll(),
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
+      // 'current' without the patch: the hub then treats the chat as still shown and leaves it be.
+      endChat: async (a): Promise<EndChatResult> => g.__agentHubEndChat ? g.__agentHubEndChat(a!.sessionId!) : 'current',
     },
     onHello: () => {
       hook.helloSeen();
