@@ -112,7 +112,10 @@ download only the changed parts against the previous `.blockmap`.
 Agent Hub's own code is under the [MIT licence](LICENSE). The installer also contains VSCodium (MIT), the Claude Code
 extension and OpenAI's Codex extension (`openai.chatgpt`, with its bundled Codex CLI), which keep their own licences:
 the Claude Code extension is Anthropic's, under Anthropic's terms; the Codex extension is OpenAI's, under OpenAI's
-terms (<https://openai.com/policies/row-terms-of-use>). The agent
+terms (<https://openai.com/policies/row-terms-of-use>). The programs bundled in the Codex extension's
+`bin\windows-x86_64` keep their own open-source licences: the Codex CLI (`codex.exe`) is built from
+[openai/codex](https://github.com/openai/codex) (Apache-2.0, Copyright 2025 OpenAI, with its NOTICE), and `rg.exe` is
+[ripgrep](https://github.com/BurntSushi/ripgrep) (MIT or the Unlicense). The agent
 icons are the Claude and OpenAI marks, their owners' trademarks, used to name their products; their path data comes from
 [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), whose notice ships in the app's
 renderer bundles.
