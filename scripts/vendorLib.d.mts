@@ -1,4 +1,16 @@
+export type ExtensionPin = { key: string; version: string; dir: string; url: string; sha256: string; patcher: string };
+export type Pins = { server: { url: string; sha256: string }; extensions: ExtensionPin[] };
+export type Patcher = { code: string[]; patched: string[]; required: string[]; patch: (dir: string) => Promise<void> };
+export const PATCHERS: Record<string, Patcher>;
+export const BUNDLED_AGENTS: string[];
+export const BUILD_FILES: string[];
+export function codeFiles(patchers?: Record<string, Patcher>): string[];
 export function sha256File(file: string): Promise<string>;
 export function verifyHash(file: string, expected: string): Promise<void>;
-export function computeStamp(inputs: { pins: unknown; helperVsixHash: string; patchCodeHash: string; patchedExtensionHash: string }): string;
+export function readPins(raw: unknown, patchers?: Record<string, Patcher>): Pins;
+export function missingAgents(pins: Pins): string[];
+export function requiredVendorFiles(pins: Pins, patchers?: Record<string, Patcher>): string[];
+export function missingVendorFiles(vendorDir: string, pins: Pins, patchers?: Record<string, Patcher>): string[];
+export function patchedFileHashes(extensionsDir: string, pins: Pins, patchers?: Record<string, Patcher>): Promise<Record<string, Record<string, string>>>;
+export function computeStamp(inputs: { pins: unknown; helperVsixHash: string; patchCodeHash: string; patchedFiles: unknown }): string;
 export function isStale(vendorDir: string, wanted: string): boolean;

@@ -13,7 +13,7 @@ There are three layers against clicks and keys, each for what it can reach:
 3. **The command filter** (section 3). It refuses commands from every route, so it covers extension calls, toolbar
    buttons in panels an extension shows, and notification buttons.
 
-A test (`test/docs/lockdown.test.ts`) fails when a filtered command or a hidden Claude command is missing from this page.
+A test (`test/docs/lockdown.test.ts`) fails when a filtered command or a hidden Claude or Codex command is missing from this page.
 Settings and keys are listed by hand: keep them in step with the code.
 
 ## 1. Hidden chrome (`MACHINE_SETTINGS`)
@@ -72,7 +72,7 @@ The guard that every id still exists in the bundle is a vitest test (`test/main/
 | Other views: `workbench.view.explorer`, `revealInExplorer`, `workbench.view.search`, `workbench.view.scm`, `workbench.view.debug`, `workbench.debug.action.toggleRepl`, `workbench.action.toggleSidebarVisibility`, `workbench.action.toggleAuxiliaryBar` | filter `off` | `embeddedSetup.ts` | The hub shows chats only; `revealInExplorer` is one Claude calls | No file tree, search, source control or debug. Remove the ids | D30 |
 | Walkthroughs: `workbench.action.openWalkthrough` | filter `off` | `embeddedSetup.ts` | A walkthrough's buttons reach commands the hub hides | Remove the id | D24 |
 
-Not filtered on purpose: `workbench.action.closeSidebar` and `workbench.action.closePanel` (the helper's cleanup, section 7),
+Not filtered on purpose: `workbench.action.closeSidebar` and `workbench.action.closePanel` (the helper's cleanup, section 8),
 `workbench.action.togglePanel` (the panel's ×), `workbench.action.terminal.kill`, `workbench.action.toggleMaximizedPanel`,
 `workbench.action.focusFirstEditorGroup`, the editor-group and diff commands Claude uses, and
 `workbench.action.reloadWindow` (Claude calls it in three places, and a reload is recoverable, D27).
@@ -128,7 +128,25 @@ the hub (D24).
 
 "Rewind code to here" and `/clear` stay.
 
-## 7. Helper cleanup on hello (`helper/src/extension.ts`)
+## 7. Codex extension patches (`scripts/patchesCodex.mjs`)
+
+The Codex extension (`openai.chatgpt`) is in every build (D42). For now only its manifest is patched (spec C7); the hub
+does not open Codex chats yet, so with these removed Codex cannot be used from the editor at all. A listed entry that is
+missing fails the build, and so does a command, keybinding, menu entry or view the patch does not know (a pin bump that
+adds one must be reviewed). The extension's commands are still registered in code; filtering them is still to do.
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Hidden commands (palette entries `when: false`): `chatgpt.implementTodo`, `chatgpt.openSidebar`, `chatgpt.openCommandMenu`, `chatgpt.newCodexPanel`, `chatgpt.addToThread`, `chatgpt.addFileToThread`, `chatgpt.newChat`, `chatgpt.dumpNuxState`, `chatgpt.resetNuxState` | `patchCodexPackageJson`, list `HIDDEN_COMMANDS` | `scripts/patchesCodex.mjs` | They open the sidebar or start a chat outside the hub. `newCodexPanel` is hidden here, not filtered, so the helper can still run it | Move a name to `KEPT_COMMANDS` | D24 |
+| Ctrl+N (`chatgpt.newChat`) | keybinding removed, list `KEYBINDINGS_REMOVED` | `patchesCodex.mjs` | Starts a chat in the sidebar | Remove the name from the list | D24 |
+| Codex sidebar and secondary sidebar (chat home and list) | views and their containers removed, list `REMOVED_VIEWS` | `patchesCodex.mjs` | They list chats and start new ones in a folder the hub did not pick | Remove a view id | D24 |
+| Editor-title Codex button, "Add to Codex Chat" in the editor and tab menus, "New chat" in the sidebar's menu, the native sessions view's new-session button | menu entries removed, `MENUS_REMOVED` | `patchesCodex.mjs` | They open the sidebar or start a chat | Remove an entry | D24 |
+| Native chat-sessions list | `contributes.chatSessions` and `enabledApiProposals` deleted | `patchesCodex.mjs` | It lists Codex chats in the editor's own chat view; the extension guards both proposed-API calls | n/a | D24, D42 |
+| Codex dictation companion | `extensionPack` (`openai.codex-audio`) deleted | `patchesCodex.mjs` | It is not vendored, and nothing is installed from the network | No Codex dictation | D42 |
+
+The chat tab itself (custom editor `chatgpt.conversationEditor`) stays; the build fails if it is gone.
+
+## 8. Helper cleanup on hello (`helper/src/extension.ts`)
 
 | Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
 |---|---|---|---|---|---|

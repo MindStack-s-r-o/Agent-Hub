@@ -68,7 +68,8 @@ list and preferences), `server\` (the embedded editor's data), `serve.log`, `upd
 ## Development
 
 You need Node 24 (npm 11), Git, and internet access for the first `npm run vendor`, which downloads the pinned
-VSCodium server and Claude extension (about 270 MB) into `vendor/`.
+VSCodium server, Claude extension and Codex extension (about 720 MB; unpacked, the Codex extension alone is 1.3 GB)
+into `vendor/`.
 
 ```
 npm install
@@ -85,10 +86,12 @@ install scripts only for packages approved in `allowScripts` in `package.json`; 
 **Installer:** `npm run dist` builds it into `release\`. `release\win-unpacked\MindStack Agent Hub.exe` runs the
 packaged app without installing it.
 
-**Bumping a pin:** the server and the Claude extension are pinned in `vendor.json` (URL and `sha256`; the extension
-also has `version` and `dir`). Change them, run `npm run vendor`, `npm test`, then the "on bump" checks in
-[docs/verification.md](docs/verification.md). The extension is patched at vendor time by `scripts/patches.mjs`
-(dictation, streaming, folder per chat, no chat opening from inside the editor, SDK chats listed); a patch that no
+**Bumping a pin:** the server and the extensions are pinned in `vendor.json` (URL and `sha256`; each entry of
+`extensions` also has `key`, `version`, `dir` and `patcher`). Every build vendors both the Claude and the Codex
+extension. Change a pin, run `npm run vendor`, `npm test`, then the "on bump" checks in
+[docs/verification.md](docs/verification.md). Each extension is patched at vendor time by its patcher: Claude's by
+`scripts/patches.mjs` (dictation, streaming, folder per chat, no chat opening from inside the editor, SDK chats
+listed), Codex's by `scripts/patchesCodex.mjs` (no chat opening or chat list from inside the editor); a patch that no
 longer fits fails the build with its name: fix the patch, don't bump around it.
 
 **Releasing:** bump `version` in `package.json` in a pull request and merge it. When the tests pass on `main`, the
@@ -106,8 +109,10 @@ download only the changed parts against the previous `.blockmap`.
 
 ## Licence
 
-Agent Hub's own code is under the [MIT licence](LICENSE). The installer also contains VSCodium (MIT) and the
-Claude Code extension, which keep their own licences; the extension is Anthropic's, under Anthropic's terms. The agent
+Agent Hub's own code is under the [MIT licence](LICENSE). The installer also contains VSCodium (MIT), the Claude Code
+extension and OpenAI's Codex extension (`openai.chatgpt`, with its bundled Codex CLI), which keep their own licences:
+the Claude Code extension is Anthropic's, under Anthropic's terms; the Codex extension is OpenAI's, under OpenAI's
+terms (<https://openai.com/policies/row-terms-of-use>). The agent
 icons are the Claude and OpenAI marks, their owners' trademarks, used to name their products; their path data comes from
 [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), whose notice ships in the app's
 renderer bundles.

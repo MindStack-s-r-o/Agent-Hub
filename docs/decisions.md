@@ -66,19 +66,20 @@ Chat frames: D16. Browser storage is the partition `persist:agent-hub-codium`. T
 needs VS Code).
 
 ### D22. A version-locked bundle built at install time — owner
-`vendor.json` pins the server archive and the Claude extension (URL + sha256). `npm run vendor` downloads
-both from GitHub / Open VSX, checks the hashes, extracts them, applies the patches (D7 dictation and
-streaming, folder hook, in-editor chat opening off, programmatic transcripts) from `scripts/patches.mjs`,
-strips `extensionsGallery` from the server's `product.json`, builds the helper extension and writes
-`vendor/stamp.json`. `npm start` runs it first; it does nothing when the stamp matches the pins, the helper
-build, the patch code and the patched `extension.js` on disk. A patch that doesn't fit **fails the build**,
+`vendor.json` pins the server archive and a list of extensions, Claude's and Codex's, both in every build
+(URL + sha256, plus `key`, `version`, `dir` and `patcher`). `npm run vendor` downloads them from GitHub /
+Open VSX, checks the hashes, extracts them, applies each extension's patches (Claude: D7 dictation and
+streaming, folder hook, in-editor chat opening off, programmatic transcripts, from `scripts/patches.mjs`;
+Codex: the manifest, from `scripts/patchesCodex.mjs`), strips `extensionsGallery` from the server's
+`product.json`, builds the helper extension and writes `vendor/stamp.json`. `npm start` runs it first; it
+does nothing when the stamp matches the pins, the helper build, the patch code and every patched file on disk. A patch that doesn't fit **fails the build**,
 so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
 is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (older stamps removed): Claude's `claude.exe`
 sits inside the extension folder and would lock a folder replaced in place. Extension auto-update is off
 (seed settings), and Python is never needed.
 **Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
-[verification.md](verification.md). A bump usually means re-fitting `patches.mjs` (the folder patch uses minified
-names; the other patches anchor on text).
+[verification.md](verification.md). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the
+folder patch uses minified names; the other patches anchor on text).
 
 ### D23. Each chat runs in its own folder in the one window — owner
 The patched `setupPanel` asks the bridge (`globalThis.__agentHubCwd`, set by the helper extension) for the
