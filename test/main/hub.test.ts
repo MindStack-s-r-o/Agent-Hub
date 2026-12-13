@@ -1557,10 +1557,30 @@ describe('chat terminal', () => {
     it('a new session row still binds', async () => {
       await hub.newSession(CWD);
       await hub.panelSession(S3, undefined, false);
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1); // the row stays until capture binds it
       registry = [run(11, S3, CWD)]; await hub.refresh();
       await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+      expect((await hub.list()).filter((i) => i.sessionId === S3)).toHaveLength(1);
+      expect((hub as unknown as { showWhenArrives: unknown }).showWhenArrives).toBeNull();
       expect(saved(S3)!.origin).toBe('created');
       expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
+    });
+
+    it('a new session row on screen goes at once when the panel picks a chat the hub holds', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, undefined, false);
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+    });
+
+    it('a new session row that does not bind the picked chat goes once that chat is shown', async () => {
+      await hub.newSession(CWD);
+      await hub.panelSession(S4, undefined, false);
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1);
+      registry = [run(12, S4, 'D:\\Other')]; await hub.refresh(); // another folder: the row cannot bind it
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
     });
 
     it.each([[S3], [undefined]])('a history pick from a fresh New session shows the picked chat (left %s)', async (left) => {
@@ -1654,15 +1674,20 @@ describe('chat terminal', () => {
       expect(sent('close')).toEqual([]);
     });
 
-    it('a left chat the extension will not switch back stays left and the screen stays', async () => {
+    it('a left chat the extension will not switch back stays left and the panel that left it comes forward', async () => {
       await twoLive();
       await hub.panelSession(S2, S, true);
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S3); // another chat on screen
       embedded!.calls.length = 0;
       openAnswer = { held: true };
       expect(await hub.selectSession(S)).toBe('refused');
+      const moves = editorCalls().filter((c) => c[0] === 'open' || c[0] === 'close').map((c) => [c[0], (c[1] as { sessionId: string }).sessionId]);
+      expect(moves).toEqual([['open', S], ['close', S], ['open', S2]]); // the held-elsewhere panel closed, then S2's panel to the front
       expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S, folder: CWD }]);
       await settle();
       expect(showing()).toEqual({ sessionId: S2 });
+      expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true });
       expect(leftOf().get(S)).toBe(S2);
       expect(d.notes).toContain(NOTICE);
     });

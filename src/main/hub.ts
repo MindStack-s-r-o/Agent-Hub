@@ -252,19 +252,24 @@ export class Hub extends EventEmitter {
       this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
       await this.rememberPanel();
       const opened = await this.inEmbedded((c) => this.openInPanel(c, { agent, sessionId, folder: s.cwd }));
+      let shown = sessionId;
       if (opened?.held === true) {
         // A chat its panel left: the extension would not switch that panel back yet and opened a "held elsewhere" panel.
         await this.inEmbedded((c) => c.call('close', { agent, sessionId, folder: s.cwd }));
-        const now = this.left.get(sessionId);
-        if (now) this.showHeld(now, this.showing).catch((e) => console.warn('show failed:', e instanceof Error ? e.message : e)); // queued behind this call
         this.d.ui.notify('info', 'That chat is still finishing its turn in its panel. Select it again when it is done.');
-        return 'refused';
+        const b = this.d.state.state.sessions.find((x) => x.sessionId === this.left.get(sessionId));
+        const bAgent = b && this.agentOf(b);
+        if (!b || !bAgent) return 'refused';
+        // Bring the panel that left it to the front: the hub never records a chat as shown without its panel in front.
+        if (b.archived) await this.setArchived(b.sessionId, false);
+        await this.inEmbedded((c) => this.openInPanel(c, { agent: bAgent, sessionId: b.sessionId, folder: b.cwd }));
+        shown = b.sessionId;
       }
-      this.setShowing(sessionId);
-      await this.showTerminalFor(sessionId);
-      this.d.state.update(sessionId, { attention: false });
+      this.setShowing(shown);
+      await this.showTerminalFor(shown);
+      this.d.state.update(shown, { attention: false });
       await this.commit();
-      return 'opened';
+      return shown === sessionId ? 'opened' : 'refused';
     }).finally(() => {
       if (this.openSeq === token) { this.opening = null; this.emit('changed'); }
     });
@@ -334,9 +339,10 @@ export class Hub extends EventEmitter {
       : left === undefined && (from.pendingId !== undefined || (from.sessionId === this.promoted && sessionId !== this.promoted));
     if (held || switched) this.detached.delete(sessionId); // the user opened it on purpose: capture may adopt it
     if (!switched) return;
-    if (from.pendingId) { this.pending = this.pending.filter((p) => p.pendingId !== from.pendingId); this.emit('changed'); }
-    if (this.d.state.state.sessions.some((s) => s.sessionId === sessionId)) await this.showHeld(sessionId, from);
-    else this.showWhenArrives = { sessionId, from, at: this.d.now() };
+    // An unknown chat binds a New session row on screen through capture, as any new chat does; showWhenArrives is the fallback.
+    if (!this.d.state.state.sessions.some((s) => s.sessionId === sessionId)) return void (this.showWhenArrives = { sessionId, from, at: this.d.now() });
+    if (from.pendingId) this.dropPending(from.pendingId); // a held chat never binds it
+    await this.showHeld(sessionId, from);
   }
 
   /** The chat picked in a chat's history is open in another panel: select it when the hub holds it. */
@@ -643,6 +649,7 @@ export class Hub extends EventEmitter {
       else if (!this.cleared(m.sessionId, running, hubPids) && this.showWhenArrives?.sessionId === m.sessionId) {
         const w = this.showWhenArrives;
         this.showWhenArrives = null;
+        if (w.from.pendingId) this.dropPending(w.from.pendingId); // the New session row on screen did not bind it: it never will
         this.showHeld(m.sessionId, w.from).catch((e) => console.warn('show failed:', e instanceof Error ? e.message : e));
       }
     }
@@ -719,6 +726,12 @@ export class Hub extends EventEmitter {
     if (this.showing.pendingId !== pendingId) return;
     this.setShowing(sessionId);
     this.promoted = sessionId;
+  }
+
+  /** A New session row whose panel went on to another chat. */
+  private dropPending(pendingId: string): void {
+    this.pending = this.pending.filter((p) => p.pendingId !== pendingId);
+    this.emit('changed');
   }
 
   private warnDualOpen(running: RunningSession[], hubPids: Set<number>): void {
