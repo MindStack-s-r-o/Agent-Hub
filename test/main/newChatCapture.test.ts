@@ -19,9 +19,12 @@ describe('matchNewChats', () => {
     expect(matchNewChats([], R, new Set([10]), new Set())).toEqual([{ pendingId: null, sessionId: 'S-hub', cwd: 'c:\\repos\\demo\\' }]);
   });
 
-  it('does not adopt a claude typed in a hub terminal', () => {
-    const cli = { ...run(10, 'S-cli', 'C:\Repos\Demo'), entrypoint: 'cli' };
-    expect(matchNewChats(P, [cli], new Set([10]), new Set())).toEqual([]);
+  it('adopts only chats of Claude\'s extension: not a claude, claude -p or SDK script run in a hub terminal', () => {
+    for (const entrypoint of ['cli', 'sdk-cli', 'sdk-ts', 'sdk-py', null]) {
+      const other = { ...run(10, 'S-other', 'C:\\Repos\\Demo'), entrypoint };
+      expect(matchNewChats(P, [other], new Set([10]), new Set())).toEqual([]);
+      expect(matchNewChats([], [other], new Set([10]), new Set())).toEqual([]);
+    }
   });
 
   it('never returns known sessions', () => {
@@ -86,7 +89,7 @@ describe('matchNewChatFromJsonl', () => {
 
   it('rejects older activity, known, other entrypoint, other folder, null cwd', () => {
     const metas = [meta('old', 'c:/repos/demo', 50), meta('known', 'c:/repos/demo', 150), meta('cli', 'c:/repos/demo', 150, 'cli'),
-      meta('other', 'c:/repos/x', 150), meta('nocwd', null, 150)];
+      meta('print', 'c:/repos/demo', 150, 'sdk-cli'), meta('other', 'c:/repos/x', 150), meta('nocwd', null, 150)];
     expect(matchNewChatFromJsonl(P[0], metas, new Set(['known']))).toBeNull();
   });
 

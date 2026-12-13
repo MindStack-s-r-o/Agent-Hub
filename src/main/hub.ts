@@ -13,7 +13,7 @@ import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { SessionIndex } from './sessionIndex.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
-import { boundByClaude, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
+import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
@@ -663,8 +663,8 @@ export class Hub extends EventEmitter {
     // Every busy chat in the hub editor, listed or not: a detached or not yet adopted chat dies on Quit just the same.
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
-    // A `claude` typed in a hub terminal is counted through that terminal (busyTerminals), not as a chat.
-    const busy = (r: RunningSession) => r.status === 'busy' && r.entrypoint !== 'cli' && hubPids.has(r.pid);
+    // A `claude` or `claude -p` run in a hub terminal is counted through that terminal (busyTerminals), not as a chat.
+    const busy = (r: RunningSession) => r.status === 'busy' && isExtensionChat(r) && hubPids.has(r.pid);
     return [...new Set(running.filter(busy).map((r) => r.sessionId))];
   }
 

@@ -456,6 +456,14 @@ describe('newSession and refresh', () => {
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, S2]);
   });
 
+  it('neither adopts nor binds a `claude -p` run in a hub terminal (entrypoint sdk-cli)', async () => {
+    await hub.newSession(CWD);
+    registry = [run(10, S2, CWD, 'busy', 'sdk-cli')];
+    await hub.refresh();
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(true);
+  });
+
   it('falls back to the newest claude-vscode jsonl when the registry misses', async () => {
     await hub.newSession(CWD);
     nowMs += 31_000;
@@ -494,9 +502,9 @@ describe('attach, archive, detach, list, busy', () => {
     expect(await hub.busySessions()).toEqual([S]);
   });
 
-  it('leaves a busy `claude` typed in a hub terminal (entrypoint cli) out of busySessions', async () => {
-    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy')];
-    d.hubPids = async () => new Set([10, 11]);
+  it('leaves a busy `claude` or `claude -p` run in a hub terminal (entrypoint cli, sdk-cli) out of busySessions', async () => {
+    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy'), run(12, '33333333-3333-4333-8333-333333333333', CWD, 'busy', 'sdk-cli')];
+    d.hubPids = async () => new Set([10, 11, 12]);
     expect(await hub.busySessions()).toEqual([S2]);
   });
 
