@@ -154,7 +154,7 @@ export function activate(context: vscode.ExtensionContext): void {
       closeAllTerminals: async () => terminals.closeAll(),
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
-      // 'current' without the patch: the hub then treats the chat as still shown and leaves it be.
+      // 'current' without the patch: the hub then falls back to `close`, which disposes the whole panel.
       endChat: async (a): Promise<EndChatResult> => g.__agentHubEndChat ? g.__agentHubEndChat(a!.sessionId!) : 'current',
     },
     onHello: () => {

@@ -70,6 +70,8 @@ Setup for the whole run:
 
 ## Session history and panel switches (D46)
 
+These checks were added later, so they are numbered after the last existing check (33).
+
 Checks 34 to 41 were not run in the app when written: they confirm what was read from the bundle.
 
 34. A hub chat whose folder is a clone of the cloud session's repo: Session history > Cloud > pick a session. The panel

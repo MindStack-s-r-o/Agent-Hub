@@ -42,6 +42,8 @@ const PENDING_TTL_MS = 10 * 60_000;
 // The registry normally binds a new chat; the jsonl scan is only a late fallback, rate limited.
 const SCAN_GRACE_MS = 30_000;
 const SCAN_EVERY_MS = 30_000;
+// How long after the hub opened a chat a new panel's first report for it still counts as that open's (the page boots first).
+const OPEN_REPORT_MS = 30_000;
 // Opening a chat and starting one both drive the one editor window: they queue in click order.
 const EMBEDDED = 'embedded';
 
@@ -121,6 +123,7 @@ export class Hub extends EventEmitter {
   // A panel on screen switched to a chat capture has not adopted yet: shown when it arrives, if the screen is still `from`.
   private showWhenArrives: { sessionId: string; from: Showing; at: number } | null = null;
   private ownOpens = new Set<string>(); // chats the hub's own `open` call is opening now: a panel report about them is that open's
+  private recentOpens = new Map<string, number>(); // chat -> when the hub's open of it returned, until its panel's first report
   private promoted: string | null = null; // the chat New session last put on screen, until the screen moves elsewhere
 
   constructor(private d: HubDeps) { super(); }
@@ -307,11 +310,17 @@ export class Hub extends EventEmitter {
     });
   }
 
-  /** The hub's own `open` of a chat panel: a panel report about that chat while it runs belongs to this open. */
+  /**
+   * The hub's own `open` of a chat panel: a panel report about that chat while it runs belongs to this open, and so does
+   * a new panel's first report, which comes once its page has booted (recentOpens).
+   */
   private async openInPanel(c: HelperConn, args: CmdArgs): Promise<OpenResult | undefined> {
     const id = args.sessionId!;
     this.ownOpens.add(id);
-    try { return (await c.call('open', args)) as OpenResult | undefined; } finally { this.ownOpens.delete(id); }
+    try { return (await c.call('open', args)) as OpenResult | undefined; } finally {
+      this.ownOpens.delete(id);
+      this.recentOpens.set(id, this.d.now());
+    }
   }
 
   /** Puts a chat a panel already shows on screen, unless the screen moved away from `from` meanwhile. */
@@ -334,14 +343,20 @@ export class Hub extends EventEmitter {
    * A chat left running is marked left. When the panel on screen switched, the screen follows it. Reports can be lost.
    */
   async panelSession(sessionId: string, left: string | undefined, leftAlive: boolean): Promise<void> {
-    this.left.delete(sessionId); // in a panel again
+    // In a panel again: running, it is open again for the restore (saved at once, like the mark below).
+    const back = this.left.delete(sessionId) && this.live.has(sessionId);
+    if (back) this.d.state.update(sessionId, { open: true });
     const held = left !== undefined && this.d.state.state.sessions.some((s) => s.sessionId === left);
     const marked = held && leftAlive;
     // Saved at once: nothing may capture before a quit, and restore must not reopen it.
     if (marked) { this.left.set(left, sessionId); this.d.state.update(left, { open: false }); }
-    // Decided before any wait: the hub's own open (ownOpens) and the screen are as of this report.
-    const from = this.ownOpens.has(sessionId) ? null : this.followPanel(sessionId, left, held);
-    if (marked) await this.commit();
+    // A new panel's first report, for a chat the hub opened lately: that open put it on screen, not the user.
+    const openedAt = left === undefined ? this.recentOpens.get(sessionId) : undefined;
+    if (openedAt !== undefined) this.recentOpens.delete(sessionId);
+    const own = this.ownOpens.has(sessionId) || (openedAt !== undefined && this.d.now() - openedAt < OPEN_REPORT_MS);
+    // Decided before any wait: the hub's own open and the screen are as of this report.
+    const from = own ? null : this.followPanel(sessionId, left, held);
+    if (marked || back) await this.commit();
     if (from) await this.showHeld(sessionId, from);
   }
 

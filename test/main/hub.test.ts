@@ -1594,6 +1594,34 @@ describe('chat terminal', () => {
       await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
     });
 
+    it("a new panel's first report after the hub's own open returned leaves a New session row on screen", async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S2); // a new panel: its webview reports S2 only once it has booted
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, undefined, false);
+      expect(showing().pendingId).toBeDefined();
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1);
+    });
+
+    it("after a while the hub's own open no longer explains a new panel's report", async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S2);
+      await hub.newSession(CWD);
+      nowMs += 30_000;
+      await hub.panelSession(S2, undefined, false); // a history pick of S2 from the blank chat
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+    });
+
+    it('switching back saves the chat as open again, before any capture', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      await hub.panelSession(S, S2, true);
+      const disk = await StateStore.load(path.join(dir, 'state.json'));
+      expect(disk.state.sessions.find((s) => s.sessionId === S)!.open).toBe(true);
+      expect(disk.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
+    });
+
     it('show-when-arrives expires', async () => {
       await onScreen();
       await hub.panelSession(S3, S, true);
