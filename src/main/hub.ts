@@ -119,7 +119,9 @@ export class Hub extends EventEmitter {
   async list(): Promise<HubListItem[]> {
     const items = await Promise.all(this.d.state.state.sessions.map(async (s): Promise<HubListItem> => {
       const m = await this.d.index.meta(s.sessionId, s.cwd);
-      return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, s.attention === true), this.live.has(s.sessionId));
+      // A chat whose agent this version cannot open never shows the flag: nothing here could clear it.
+      const attention = s.attention === true && this.agentOf(s) !== null;
+      return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, attention), this.live.has(s.sessionId));
     }));
     for (const p of this.pending) items.push(pendingItem(p));
     return items;
@@ -154,12 +156,12 @@ export class Hub extends EventEmitter {
   /**
    * Reopens the chats that were open when the hub last stopped (quit or crash), the last shown one last so it ends up on
    * screen. Call before the first refresh: the snapshot is taken synchronously, before that capture can overwrite it.
-   * Chats that were working were cut off: they get the attention flag. Never goes through selectSession, which would
+   * Chats that were working were cut off: they get the attention flag (not those of an agent this version cannot open). Never goes through selectSession, which would
    * clear that flag and unarchive.
    */
   restore(): Promise<void> {
     const open = this.d.state.state.sessions.filter((s) => s.open);
-    for (const s of open) if (s.working) s.attention = true;
+    for (const s of open) if (s.working && this.agentOf(s)) s.attention = true;
     return this.reopenAll(lastOf(open.map((s) => s.sessionId), this.d.state.state.lastShown));
   }
 

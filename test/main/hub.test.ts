@@ -1689,6 +1689,17 @@ describe('a chat of an agent this version does not know', () => {
     expect(d.notes).toEqual([]);
   });
 
+  it('never shows the attention flag, which nothing could clear: not after a restore of it working, nor one saved by a newer hub', async () => {
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    state.update(S2, { open: true, working: true });
+    state.update(S3, { attention: true });
+    await hub.restore();
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.attention).not.toBe(true);
+    const rows = await hub.list();
+    expect(rows.find((i) => i.sessionId === S2)!.state).toBe('stopped');
+    expect(rows.find((i) => i.sessionId === S3)!.state).toBe('stopped');
+  });
+
   it('a Claude registry entry with its id is not stopped as its chat, and it can still be archived and detached', async () => {
     registry = [run(10, S2, CWD, 'busy')];
     expect(await hub.close(S2)).toBe('none');
