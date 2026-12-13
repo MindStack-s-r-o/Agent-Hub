@@ -258,8 +258,8 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     sync();
     void overlay.browse().then((f) => {
       browsing = false;
-      onBrowse = false;
       if (f) {
+        onBrowse = false; // a cancelled Browse keeps Browse… as the row Enter acts on, as it is still highlighted
         if (browsed !== null) offered.splice(offered.findIndex((o) => o.cwd === browsed), 1);
         browsed = null;
         if (!offered.some((o) => sameFolder(o.cwd, f))) { offered.unshift({ cwd: f, lastActivity: 0 }); browsed = f; }

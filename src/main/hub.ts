@@ -131,6 +131,9 @@ export class Hub extends EventEmitter {
   /** The folders of the new chats still waiting for a session id. */
   pendingFolders(): string[] { return this.pending.map((p) => p.folder); }
 
+  /** The new chats still waiting for a session id: folder and when it was asked for. */
+  pendingChats(): { folder: string; requestedAt: number }[] { return this.pending.map((p) => ({ folder: p.folder, requestedAt: p.requestedAt })); }
+
   /** Whether the last capture saw this chat running in the hub editor. */
   isLive(sessionId: string): boolean { return this.live.has(sessionId); }
 

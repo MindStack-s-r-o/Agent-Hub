@@ -114,8 +114,8 @@ button:disabled { opacity: .5; cursor: default; }
 .agent-claude { color: var(--agent-claude); }
 .agent-codex { color: var(--agent-codex); }
 .it.f .agent { color: inherit; }
-/* In the Attach list the tag sits before the age: a fixed-width age keeps the tags in one column. */
-.qp .it .r { min-width: 52px; text-align: right; }
+/* In the Attach list the tag sits before the age: an age column wide enough for a date (past a week) keeps the tags in one column. */
+.qp .it .r { min-width: 11ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- message ---------- */
 /* Bottom-right of the view. Always 440 px wide (main clamps the view to the window), so the box measures the same whatever

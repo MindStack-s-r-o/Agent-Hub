@@ -174,9 +174,10 @@ async function dialogFolders(): Promise<{ cwd: string; lastActivity: number }[]>
     seen.add(folderKey(cwd));
     out.push({ cwd, lastActivity: Number.isFinite(at) ? at : 0 });
   };
-  for (const s of state.state.sessions) add(s.cwd, Date.parse(s.addedAt));
-  for (const f of hub?.pendingFolders() ?? []) add(f, Date.now());
-  for (const p of queuedNew) add(p.folder, p.requestedAt);
+  // Newest first, so a folder with several chats is dated by its latest one.
+  const byNewest = <T>(xs: T[], at: (x: T) => number) => [...xs].sort((a, b) => at(b) - at(a));
+  for (const s of byNewest(state.state.sessions, (s) => Date.parse(s.addedAt) || 0)) add(s.cwd, Date.parse(s.addedAt));
+  for (const p of byNewest([...(hub?.pendingChats() ?? []), ...queuedNew], (p) => p.requestedAt)) add(p.folder, p.requestedAt);
   return out.sort((a, b) => b.lastActivity - a.lastActivity);
 }
 

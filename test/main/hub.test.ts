@@ -841,6 +841,7 @@ describe('New Session feedback', () => {
   it('lists the folders of pending chats', async () => {
     void hub.newSession('E:/Third');
     expect(hub.pendingFolders()).toEqual(['E:/Third']);
+    expect(hub.pendingChats()).toEqual([{ folder: 'E:/Third', requestedAt: expect.any(Number) }]);
   });
 
   it('a new chat is a Claude chat: its pending row says so', async () => {
