@@ -132,45 +132,56 @@ async function withSource<T>(file: string, maxZstBytes: number, fn: (src: Source
 /**
  * Reads a Codex rollout (`<codexHome>\sessions\YYYY\MM\DD\rollout-…-<id>.jsonl`): the head for `session_meta` and the
  * first prompt, the tail for the last activity and how the last turn ended. Never the whole of a large file. Null when
- * it is not a rollout: no `session_meta` in the head, or its id is not the one in the file name.
+ * it is not a rollout: no `session_meta` in the head, or its id is not the one in the file name. The prompt is taken
+ * from the head only (a later message is not the title); one past the head's cap leaves it null.
  *
- * Time: `lastActivity` is the newest record `timestamp` that names its zone, else `session_meta`'s own `timestamp`,
- * else the file's mtime. Never the time in the file name or the date folders: Codex names them in local time (seen),
- * which the hub cannot tell from UTC.
+ * Time: `lastActivity` is the newest record `timestamp` that names its zone. Without one: for a file read whole,
+ * `session_meta`'s own `timestamp`, else the file's mtime; for a larger file, the mtime (its last write), never the
+ * thread's start. Never the time in the file name or the date folders: Codex names them in local time (seen), which
+ * the hub cannot tell from UTC.
  */
 export async function readCodexMeta(
   file: string,
-  opts: { headBytes?: number; tailBytes?: number; maxHeadBytes?: number; maxZstBytes?: number } = {},
+  opts: { headBytes?: number; tailBytes?: number; maxHeadBytes?: number; maxTailBytes?: number; maxZstBytes?: number } = {},
 ): Promise<CodexMeta | null> {
   const headBytes = opts.headBytes ?? 64 * 1024;
   const tailBytes = opts.tailBytes ?? 256 * 1024;
-  // The first line, session_meta, carries Codex's whole base instructions (about 22 KB in 0.177.4): the head read grows
-  // until it holds that line, up to this.
+  // The first line, session_meta, carries Codex's whole base instructions (about 22 KB in 0.177.4), and a long AGENTS.md
+  // or a pasted image (inline base64) can push the first prompt further: the head read grows until it holds that line
+  // and the first prompt, up to this.
   const maxHeadBytes = Math.max(headBytes, opts.maxHeadBytes ?? 1024 * 1024);
+  // A last record longer than the tail (a compaction's history, a pasted image) leaves no whole record in it: the tail
+  // read grows until it holds a timed record, up to this.
+  const maxTailBytes = Math.max(tailBytes, opts.maxTailBytes ?? 4 * 1024 * 1024);
   const nameId = ROLLOUT_FILE.exec(path.basename(file))?.[1]?.toLowerCase();
   if (!nameId) return null;
   return withSource(file, opts.maxZstBytes ?? 32 * 1024 * 1024, async (src) => {
     let headLen = Math.min(src.size, headBytes);
     let headText = await src.read(0, headLen);
-    while (!headText.includes('\n') && headLen < src.size && headLen < maxHeadBytes) {
+    let head = parseLines(headText);
+    while (headLen < src.size && headLen < maxHeadBytes && !(headText.includes('\n') && head.some(promptOf))) {
       headLen = Math.min(src.size, headLen * 2, maxHeadBytes);
       headText = await src.read(0, headLen);
+      head = parseLines(headText);
     }
-    const head = parseLines(headText);
     let tail: Rec[] = [];
     if (src.size > headLen) {
-      const start = Math.max(0, src.size - tailBytes);
-      const text = await src.read(start, src.size - start);
-      // a chunk that starts mid-file begins with a partial line: drop it
-      tail = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text);
+      for (let len = tailBytes; ; len = Math.min(len * 2, maxTailBytes)) {
+        const start = Math.max(0, src.size - len);
+        const text = await src.read(start, src.size - start);
+        // a chunk that starts mid-file begins with a partial line: drop it
+        tail = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text);
+        if (start === 0 || len >= maxTailBytes || tail.some((r) => instant(r.timestamp) !== null)) break;
+      }
     }
     const meta = obj(head.find((r) => r.type === 'session_meta')?.payload);
     const sessionId = str(meta?.id)?.toLowerCase();
     if (!meta || sessionId !== nameId) return null;
-    const recent = src.size > headLen ? tail : head;
+    const whole = src.size <= headLen;
+    const recent = whole ? head : tail;
     const times = recent.map((r) => instant(r.timestamp)).filter((t): t is number => t !== null);
-    const lastActivity = times.length ? Math.max(...times) : instant(meta.timestamp) ?? src.mtimeMs;
-    const prompt = [...head, ...tail].map(promptOf).find(Boolean) ?? null;
+    const lastActivity = times.length ? Math.max(...times) : (whole ? instant(meta.timestamp) : null) ?? src.mtimeMs;
+    const prompt = head.map(promptOf).find(Boolean) ?? null;
     const source = sourceOf(meta);
     const parentThreadId = str(meta.parent_thread_id);
     const lastTurn = lastTurnOf(recent);

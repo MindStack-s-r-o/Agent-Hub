@@ -182,6 +182,29 @@ describe('reading', () => {
     expect(await readCodexMeta(file(NAMED), { headBytes: 4096, maxHeadBytes: 8192 })).toBeNull();
   });
 
+  const said = (message: string, timestamp = '2026-12-13T12:40:00Z') => ({ timestamp, type: 'event_msg', payload: { type: 'user_message', message } });
+  const filler = (bytes: number, timestamp = '2026-12-13T12:39:00Z') =>
+    ({ timestamp, type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'd'.repeat(bytes) }] } });
+
+  it('grows the head read to the first prompt past a long AGENTS.md, and never takes a later prompt as the title', async () => {
+    const [meta] = await records(NAMED);
+    const lines = [meta, filler(70_000), said('FIRST prompt'), filler(300_000), said('LATER prompt')];
+    expect((await readCodexMeta(await write(NAMED, lines)))?.title).toBe('FIRST prompt');
+    // past the head's cap the title stays unknown rather than a later message
+    expect((await readCodexMeta(await write(NAMED, lines), { maxHeadBytes: 65_536 }))?.title).toBeNull();
+  });
+
+  it('grows the tail read past a last record longer than the tail, and else takes the mtime, never the thread start', async () => {
+    const [meta] = await records(NAMED);
+    const ev = (type: string, timestamp: string) => ({ timestamp, type: 'event_msg', payload: { type } });
+    const lines = [meta, said('hi', '2026-12-13T12:38:00Z'), ev('task_started', '2026-12-13T12:38:01Z'), filler(100_000, '2026-12-13T12:39:00Z'),
+      { timestamp: '2026-12-13T18:00:00Z', type: 'compacted', payload: { message: '', replacement_history: [{ text: 'c'.repeat(300_000) }] } }];
+    const f = await write(NAMED, lines);
+    await fs.utimes(f, 1_800_000_000, 1_800_000_000);
+    expect(await readCodexMeta(f)).toMatchObject({ lastActivity: Date.parse('2026-12-13T18:00:00Z'), lastTurn: 'open' });
+    expect(await readCodexMeta(f, { maxTailBytes: 256 * 1024 })).toMatchObject({ lastActivity: 1_800_000_000_000, lastTurn: null });
+  });
+
   it('reads a compressed rollout (.jsonl.zst), and leaves out one past the cap', async () => {
     const f = path.join(await tmp(), `rollout-2026-12-13T21-37-59-${NAMED}.jsonl.zst`);
     await fs.writeFile(f, zlib.zstdCompressSync(await fs.readFile(file(NAMED))));
