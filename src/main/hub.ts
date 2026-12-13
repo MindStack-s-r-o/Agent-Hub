@@ -11,12 +11,12 @@ import { folderKey } from '../shared/paths.js';
 import { fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
-import type { SessionIndex } from './sessionIndex.js';
+import type { Sessions } from './sessions.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
 import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
 export interface HubDeps {
-  state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
+  state: StateStore; index: Pick<Sessions, 'meta' | 'scanAll' | 'running'>;
   helpers: Pick<HelperServer, 'waitFor' | 'get'>;
   /** What the editor's helper last said about an agent (see AgentStatus). */
   agentStatus(a: AgentId): AgentStatus;
@@ -120,7 +120,7 @@ export class Hub extends EventEmitter {
 
   async list(): Promise<HubListItem[]> {
     const items = await Promise.all(this.d.state.state.sessions.map(async (s): Promise<HubListItem> => {
-      const m = await this.d.index.meta(s.sessionId, s.cwd);
+      const m = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
       // A chat whose agent this version cannot open never shows the flag: nothing here could clear it.
       const attention = s.attention === true && this.agentOf(s) !== null;
       return listItem(s, m, this.chatState(s.sessionId, m?.apiError === true, attention), this.live.has(s.sessionId));
@@ -506,7 +506,7 @@ export class Hub extends EventEmitter {
 
   /** The worktree a chat is in now, when it is still a worktree of the repository holding `folder` (default: the chat's). */
   private async worktreeOf(s: HubSession, folder = s.cwd): Promise<Worktree | null> {
-    const m = await this.d.index.meta(s.sessionId, s.cwd);
+    const m = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
     const wt = m && await readWorktree(m.file);
     return wt ? checkWorktree(wt, folder) : null;
   }

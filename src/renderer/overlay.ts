@@ -389,6 +389,7 @@ function showPickerAttach(): void {
   const boxes = new Map<string, HTMLInputElement>();
   let metas: SessionMeta[] = [];
   let failed: AgentId[] = []; // agents whose chats could not be read; the others' are still listed
+  let partial: AgentId[] = []; // agents whose chats were read, less some older files that could not be
   const toggle = (id: string) => {
     if (!chosen.delete(id)) chosen.add(id);
     const cb = boxes.get(id)!;
@@ -417,13 +418,13 @@ function showPickerAttach(): void {
       r.setAttribute('aria-selected', String(cb.checked));
       rows.push(r);
     }
-    const notes = failed.map((a) => el('div', 'note', `${agentInfo(a).label} chats could not be read.`));
+    const notes = [...failed.map((a) => `${agentInfo(a).label} chats could not be read.`), ...partial.map((a) => `Some older ${agentInfo(a).label} chats could not be read.`)].map((t) => el('div', 'note', t));
     const empty = rows.length ? [] : metas.length ? ['No matching chats.'] : failed.length ? [] : ['No chats found.'];
     p.list.replaceChildren(...notes, ...rows, ...empty.map((t) => el('div', 'note', t)));
     p.setRows(rows);
   };
   const mine = gen;
-  overlay.attachCandidates().then((r) => { if (mine === gen) { metas = r.items; failed = r.failed; p.bar.classList.remove('on'); draw(); } }, () => {
+  overlay.attachCandidates().then((r) => { if (mine === gen) { metas = r.items; failed = r.failed; partial = r.partial; p.bar.classList.remove('on'); draw(); } }, () => {
     if (mine !== gen) return;
     p.bar.classList.remove('on');
     p.list.replaceChildren(el('div', 'note', 'Could not read the chats.'));

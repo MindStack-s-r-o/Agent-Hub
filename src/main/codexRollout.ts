@@ -23,6 +23,8 @@ export interface CodexMeta extends SessionMeta {
   /** The first message the user typed, one line, at most 80 characters: the title when Codex has no name for the thread. */
   prompt: string | null;
   lastTurn: CodexTurn;
+  /** The newest `turn_context` (the tail's, else the head's) has approval `never` and no sandbox: the thread can do anything unasked. */
+  fullAccess: boolean;
 }
 
 /** `rollout-<local time>-<thread id>.jsonl`, or `.jsonl.zst` once Codex compressed it. Only the id is taken from the name. */
@@ -182,12 +184,14 @@ export async function readCodexMeta(
     const source = sourceOf(meta);
     const parentThreadId = str(meta.parent_thread_id);
     const lastTurn = lastTurnOf(recent);
+    const context = obj((tail.findLast((r) => r.type === 'turn_context') ?? head.findLast((r) => r.type === 'turn_context'))?.payload);
+    const fullAccess = context?.approval_policy === 'never' && obj(context.sandbox_policy)?.type === 'danger-full-access';
     return {
       sessionId, agent: 'codex', file, cwd: str(meta.cwd), title: prompt,
       // A thread another thread spawned is a sub-agent, whatever its source says.
       entrypoint: parentThreadId ? 'subagent' : source,
       lastActivity, apiError: lastTurn === 'error',
-      source, originator: str(meta.originator), parentThreadId, forkedFromId: str(meta.forked_from_id), prompt, lastTurn,
+      source, originator: str(meta.originator), parentThreadId, forkedFromId: str(meta.forked_from_id), prompt, lastTurn, fullAccess,
     };
   });
 }

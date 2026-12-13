@@ -5,6 +5,7 @@ import { canStart, type AgentId } from '../shared/agents.js';
 import type { AgentStatus } from '../shared/protocol.js';
 import { isUuid } from '../shared/protocol.js';
 import type { AttachList, SessionMeta } from '../shared/types.js';
+import type { CodexMeta } from './codexRollout.js';
 
 /**
  * A file a chat's link asks VS Code to open: an existing file on a drive path. No other ':' (an alternate data stream would
@@ -28,12 +29,13 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
 
 /**
  * Which of an agent's chats Attach offers. Claude: not an SDK-driven run. Codex: threads from the editor extension or the
- * CLI only (source `vscode` or `cli`), in a folder on a drive. Exec runs, MCP and custom sources and sub-agents stay hidden
+ * CLI only (source `vscode` or `cli`), in a folder on a drive, that did not run with full access (hidden, not warned about:
+ * attaching one would hand the hub a thread that never asks). Exec runs, MCP and custom sources and sub-agents stay hidden
  * until one is seen to open (spec Q6); Codex's own archived threads are never scanned.
  */
 const ATTACHABLE: Record<AgentId, (m: SessionMeta) => boolean> = {
   claude: (m) => m.entrypoint !== 'sdk-cli',
-  codex: (m) => (m.entrypoint === 'vscode' || m.entrypoint === 'cli') && /^[A-Za-z]:[\\/]/.test(m.cwd ?? ''),
+  codex: (m) => (m.entrypoint === 'vscode' || m.entrypoint === 'cli') && /^[A-Za-z]:[\\/]/.test(m.cwd ?? '') && (m as Partial<CodexMeta>).fullAccess !== true,
 };
 
 /** Session files the user can attach, of every agent the hub reads: not already in the hub, with a known folder, and one its agent's rule offers. */
@@ -42,25 +44,27 @@ export function attachCandidates(metas: SessionMeta[], mine: Set<string>): Sessi
 }
 
 /** Where one agent's chats come from: its index's scan. */
-export interface AttachSource { agent: AgentId; scan: () => Promise<SessionMeta[]> }
+/** `unreadable`: how many of its files the last scan skipped, when the index can tell. */
+export interface AttachSource { agent: AgentId; scan: () => Promise<SessionMeta[]>; unreadable?: () => number }
 
 /**
  * The one Attach list over every agent, newest first. An agent that cannot start (its `status`: missing or failed) is not even scanned, so the list never offers a chat that cannot be opened. A source that fails
- * is named in `failed`; the others' chats are still listed.
+ * is named in `failed`; the others' chats are still listed. A source that read but skipped files it could not read is named in `partial`.
  */
 export async function attachList(sources: AttachSource[], mine: Set<string>, status: (a: AgentId) => AgentStatus): Promise<AttachList> {
   const read = await Promise.all(sources.filter((s) => canStart(status(s.agent))).map(async (s) => {
     try {
       // An index answers for its own agent only.
-      return { agent: s.agent, metas: (await s.scan()).filter((m) => m.agent === s.agent) };
+      return { agent: s.agent, metas: (await s.scan()).filter((m) => m.agent === s.agent), skipped: s.unreadable?.() ?? 0 };
     } catch (e) {
       console.error(`${s.agent} chats could not be read:`, e instanceof Error ? e.message : e);
-      return { agent: s.agent, metas: null };
+      return { agent: s.agent, metas: null, skipped: 0 };
     }
   }));
   return {
     items: attachCandidates(read.flatMap((r) => r.metas ?? []), mine).sort((a, b) => b.lastActivity - a.lastActivity),
     failed: read.filter((r) => !r.metas).map((r) => r.agent),
+    partial: read.filter((r) => r.skipped > 0).map((r) => r.agent),
   };
 }
 

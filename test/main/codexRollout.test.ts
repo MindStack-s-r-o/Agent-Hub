@@ -84,6 +84,33 @@ describe('readCodexMeta on real rollouts', () => {
       title: 'SLOW: this turn is cut off by killing codex app-server', lastActivity: Date.parse('2026-12-13T12:38:35.342Z') });
   });
 
+  it('fullAccess is true only for never + danger-full-access in the newest turn_context', async () => {
+    const recs = await records(NAMED);
+    const contexts = recs.flatMap((r, i) => (r.type === 'turn_context' ? [i] : []));
+    expect(contexts.length).toBeGreaterThan(1);
+    const setContext = (i: number, change: Record<string, unknown>) =>
+      recs.map((r, j) => (j === i ? { ...r, payload: { ...r.payload, ...change } } : r));
+    const full = async (lines: Rec[]) => (await readCodexMeta(await write(NAMED, lines)))?.fullAccess;
+    expect(await full(recs)).toBe(true);
+    expect(await full(setContext(contexts.at(-1)!, { approval_policy: 'on-request' }))).toBe(false);
+    expect(await full(setContext(contexts.at(-1)!, { sandbox_policy: { type: 'workspace-write' } }))).toBe(false);
+    // the newest one decides: an earlier safe turn does not matter, an earlier full-access turn does not either
+    expect(await full(setContext(contexts[0], { approval_policy: 'on-request' }))).toBe(true);
+    expect(await full(recs.filter((r) => r.type !== 'turn_context'))).toBe(false);
+  });
+
+  it('fullAccess is read from the tail of a large file, and from the head when the tail has no turn_context', async () => {
+    const recs = await records(NAMED);
+    const i = recs.findIndex((r) => r.type === 'turn_context');
+    const safe = { ...recs[i], payload: { ...recs[i].payload, approval_policy: 'on-request' } };
+    const pad = Array.from({ length: 400 }, (_, n) => ({ timestamp: '2026-12-13T12:39:00Z', type: 'response_item', payload: { type: 'reasoning', n, text: 'p'.repeat(1000) } }));
+    const big = (head: Rec, tail: Rec[]) => write(NAMED, [...recs.slice(0, i), head, ...recs.slice(i + 1, 10), ...pad, ...tail]);
+    expect((await readCodexMeta(await big(recs[i], [safe])))?.fullAccess).toBe(false);
+    expect((await readCodexMeta(await big(safe, [recs[i]])))?.fullAccess).toBe(true);
+    expect((await readCodexMeta(await big(recs[i], [])))?.fullAccess).toBe(true);
+    expect((await readCodexMeta(await big(safe, [])))?.fullAccess).toBe(false);
+  });
+
   it('rejects a file whose session_meta id is not the id in its name, and files not named like a rollout', async () => {
     const recs = await records(NAMED);
     expect(await readCodexMeta(await write(OTHER_ID, recs))).toBeNull();

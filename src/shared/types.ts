@@ -11,8 +11,8 @@ export interface HubSession {
 /** lastShown: the chat the editor showed last; restore opens it last so it ends up on screen. */
 export interface HubState { port: number | null; sessions: HubSession[]; prefs: { licenseAccepted?: boolean; theme?: ThemePref; zoom?: number; collapsed?: string[]; sideWidth?: number }; lastShown?: string }
 export interface SessionMeta { sessionId: string; agent: AgentId; file: string; cwd: string | null; title: string | null; entrypoint: string | null; lastActivity: number; apiError: boolean }
-/** The Attach picker's chats, newest first, and the agents whose chats could not be read (the others are still listed). */
-export interface AttachList { items: SessionMeta[]; failed: AgentId[] }
+/** The Attach picker's chats, newest first, the agents whose chats could not be read (the others are still listed) and those read with some files skipped as unreadable. */
+export interface AttachList { items: SessionMeta[]; failed: AgentId[]; partial: AgentId[] }
 export interface RunningSession { pid: number; sessionId: string; cwd: string; entrypoint: string | null; status: string; updatedAt: number }
 export type ChatState = 'stopped' | 'idle' | 'working' | 'interaction' | 'error';
 export interface HubListItem { sessionId: string | null; pendingId: string | null; agent: SavedAgent; cwd: string; workspaceName: string; title: string; lastActivity: number;

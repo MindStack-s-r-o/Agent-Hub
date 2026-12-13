@@ -8,6 +8,8 @@ import path from 'node:path';
 import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js';
 import { StateStore } from '../../src/main/state.js';
 import { SessionIndex } from '../../src/main/sessionIndex.js';
+import { CodexIndex } from '../../src/main/codexIndex.js';
+import { createSessions } from '../../src/main/sessions.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
 import type { AgentStatus } from '../../src/shared/protocol.js';
 import { addWorktree, makeRepo } from './repoFixture.js';
@@ -1096,7 +1098,7 @@ async function hashDir(root: string): Promise<string> {
 it('never writes under the Claude dir', async () => {
   const fix = path.resolve('test/fixtures');
   const before = await hashDir(fix);
-  const real = new Hub({ ...d, index: new SessionIndex(fix) });
+  const real = new Hub({ ...d, index: createSessions(new SessionIndex(fix), new CodexIndex(path.join(fix, 'codex'))) });
   registry = [];
   await real.attach([{ sessionId: S2, cwd: 'c:\\Repos\\demo', agent: 'claude' }]);
   await real.newSession(CWD);
