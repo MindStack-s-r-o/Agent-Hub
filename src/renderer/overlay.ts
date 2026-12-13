@@ -396,7 +396,7 @@ function showPickerAttach(): void {
   const attach = () => { if (chosen.size) overlay.attach([...chosen]); };
   const ids: string[] = [];
   const draw = () => {
-    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd, agentInfo(m.agent).label));
+    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd, m.agent));
     const rows: HTMLElement[] = [];
     ids.length = 0;
     boxes.clear();
@@ -503,7 +503,11 @@ overlay.onShow((c, m) => {
 // The view got another size (the window or the zoom changed, or main sized it for this content): re-place the menu and re-measure the message.
 addEventListener('resize', () => { place?.(); reportDrawn(); });
 
-scrim.addEventListener('click', (e) => { if (e.target === scrim) overlay.dismiss(); });
+// A click outside closes: one that started outside too, so a drag from inside (selecting the filter text) that ends on the
+// backdrop keeps the dialog.
+let downOnScrim = false;
+scrim.addEventListener('mousedown', (e) => { downOnScrim = e.target === scrim; });
+scrim.addEventListener('click', (e) => { if (e.target === scrim && downOnScrim) overlay.dismiss(); });
 scrim.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target === scrim) overlay.dismiss(); });
 document.addEventListener('keydown', (e) => {
   if (content.kind === 'none') return;

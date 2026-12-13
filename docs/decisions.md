@@ -363,7 +363,9 @@ parts by comparing with the previous release's `.blockmap`.
 ### D39. MIT licence; bundled parts keep theirs — owner
 Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO approved publishing the releases. The
 installer also carries the VSCodium server (MIT) and the patched Claude Code extension from Open VSX, which keep their own
-licences; the README says so.
+licences; the README says so. The agent icons' path data comes from lobe-icons (MIT, LobeHub): its notice is a `/*! */`
+comment in `agentIcon.ts`, which esbuild keeps in the shipped bundle; the Claude and OpenAI marks stay their owners'
+trademarks (D41).
 
 ### D40. A terminal per chat — owner
 Amends D30, which allowed no terminal you can open. The hub, only through the helper, opens one terminal per chat, in the
