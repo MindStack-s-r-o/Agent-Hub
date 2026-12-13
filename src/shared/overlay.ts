@@ -30,9 +30,10 @@ export type OverlayContent =
 
 /**
  * The New Session dialog. folders: the workspaces offered, most recent first; folder: the one selected when it opens (the
- * folder whose "+" was clicked, else the chat on screen's), null for none; agents: every agent, startable or not.
+ * folder whose "+" was clicked, else the chat on screen's), null for none; fromFolder: opened from a folder's "+", so the
+ * workspace is decided and Start takes the keyboard (else the filter does); agents: every agent, startable or not.
  */
-export type NewSessionContent = { kind: 'new-session'; folders: { cwd: string; lastActivity: number }[]; folder: string | null; agents: AgentInfo[] };
+export type NewSessionContent = { kind: 'new-session'; folders: { cwd: string; lastActivity: number }[]; folder: string | null; fromFolder: boolean; agents: AgentInfo[] };
 
 /** Top-left of a box of `size`, moved so it stays inside `win` (never above/left of the margin, even if too big). */
 export function clampToWindow(at: { x: number; y: number }, size: { w: number; h: number }, win: { w: number; h: number }, margin = 4): { x: number; y: number } {

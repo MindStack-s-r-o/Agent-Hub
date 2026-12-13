@@ -107,7 +107,13 @@ describe('StateStore', () => {
     expect(s.state.sessions.map((x) => [x.sessionId, x.agent])).toEqual([['a', 'claude'], ['b', 'claude'], ['c', 'codex']]);
     await s.save();
     // Run again on the migrated file (a save that cannot re-read it drops the recorded version): nothing changes.
-    expect((await StateStore.load(f, { version: '0.1.11', migrations: { '0.1.11': MIGRATIONS['0.1.11']! } })).state.sessions).toEqual(s.state.sessions);
+    const saved = JSON.parse(await fs.readFile(f, 'utf8'));
+    delete saved.__internal__;
+    await fs.writeFile(f, JSON.stringify(saved));
+    let runs = 0;
+    const again = { version: '0.1.11', migrations: { '0.1.11': (st: Parameters<NonNullable<typeof MIGRATIONS['0.1.11']>>[0]) => { runs++; MIGRATIONS['0.1.11']!(st); } } };
+    expect((await StateStore.load(f, again)).state.sessions).toEqual(s.state.sessions);
+    expect(runs).toBe(1);
   });
 
   it('loads a state whose prefs.theme is unknown without treating it as corrupt', async () => {

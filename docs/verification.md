@@ -38,7 +38,8 @@ Setup for the whole run:
    message streams.
 
 4a. The New Session dialog (D41). Ctrl+N: the chat on screen's folder is selected, typing filters and selects the first
-    match, Up/Down move, Enter starts. A folder's "+": that folder is selected and Enter starts at once. Browse… selects the
+    match, Up/Down move (down to Browse…, where Enter opens the folder picker), Enter starts. A folder's "+": that folder is
+    selected and Enter starts at once, also for a folder whose new chat is still starting. Browse… selects the
     folder picked without starting; a cancelled Browse keeps the selection. Codex is greyed out and cannot be picked, with
     the mouse or the arrow keys. Tab stays inside the dialog; Esc and a click outside close it.
 

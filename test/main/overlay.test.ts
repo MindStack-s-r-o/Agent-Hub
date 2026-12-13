@@ -41,7 +41,7 @@ describe('OverlayManager', () => {
 
   it('the New Session dialog also waits for drawn, then takes focus once', () => {
     const { view: v, o } = make();
-    const dialog: NewSessionContent = { kind: 'new-session', folders: [{ cwd: 'C:\\a', lastActivity: 1 }], folder: 'C:\\a', agents: [...AGENTS] };
+    const dialog: NewSessionContent = { kind: 'new-session', folders: [{ cwd: 'C:\\a', lastActivity: 1 }], folder: 'C:\\a', fromFolder: true, agents: [...AGENTS] };
     o.showPicker(dialog);
     expect(v.raised).toBe(1); expect(v.visible).toEqual([]); expect(v.sent.at(-1)!.content).toEqual(dialog);
     o.drawn({ width: 5, height: 5 }); o.drawn({ width: 5, height: 5 });

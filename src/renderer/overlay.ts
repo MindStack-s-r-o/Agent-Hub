@@ -225,7 +225,10 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
 
   // ----- state -----
   const offered = [...c.folders];
-  let folder: string | null = c.folder !== null && offered.some((f) => sameFolder(f.cwd, c.folder!)) ? offered.find((f) => sameFolder(f.cwd, c.folder!))!.cwd : null;
+  // Main lists the folder it preselects; should it not, show it on top rather than open with nothing selected.
+  if (c.folder !== null && !offered.some((f) => sameFolder(f.cwd, c.folder!))) offered.unshift({ cwd: c.folder, lastActivity: 0 });
+  let folder: string | null = c.folder === null ? null : offered.find((f) => sameFolder(f.cwd, c.folder!))!.cwd;
+  let onBrowse = false; // Up/Down reached the Browse… row: Enter opens the folder picker (the selected folder stays as it is)
   let agent = c.agents.find((a) => a.available)?.id ?? null;
   let browsing = false;
   let browsed: string | null = null; // main accepts only the last Browse result besides the folders it offered: a new one replaces it
@@ -240,7 +243,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   const mark = () => {
     let active: HTMLElement | undefined;
     for (const r of rows) {
-      const on = r.cwd !== null && folder !== null && sameFolder(r.cwd, folder);
+      const on = r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder);
       r.e.classList.toggle('f', on);
       r.e.setAttribute('aria-selected', String(on));
       if (on) active = r.e;
@@ -255,6 +258,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     sync();
     void overlay.browse().then((f) => {
       browsing = false;
+      onBrowse = false;
       if (f) {
         if (browsed !== null) offered.splice(offered.findIndex((o) => o.cwd === browsed), 1);
         browsed = null;
@@ -265,7 +269,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
       }
       sync();
       input.focus();
-    }, () => { browsing = false; sync(); });
+    }, () => { browsing = false; sync(); input.focus(); });
   };
   const draw = () => {
     const hits = offered.filter((f) => matches(input.value, folderName(f.cwd), f.cwd));
@@ -277,8 +281,8 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
       r.setAttribute('role', 'option');
       r.title = f.cwd;
       r.append(icon('folder'), el('span', undefined, folderName(f.cwd)), el('span', 'd', f.cwd), el('span', 'r', f.lastActivity ? relTime(f.lastActivity, Date.now()) : ''));
-      r.addEventListener('click', () => { folder = f.cwd; mark(); input.focus(); });
-      r.addEventListener('dblclick', () => { folder = f.cwd; mark(); go(); });
+      r.addEventListener('click', () => { folder = f.cwd; onBrowse = false; mark(); input.focus(); });
+      r.addEventListener('dblclick', () => { folder = f.cwd; onBrowse = false; mark(); go(); });
       list.append(r);
       rows.push({ e: r, cwd: f.cwd });
     });
@@ -318,6 +322,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     txt.append(el('span', 'nm', a.label), el('span', 'nt', a.note));
     card.append(dot, txt, el('span', `agent agent-${a.id}`, a.short));
     if (a.available) card.addEventListener('click', () => pickAgent(a.id, true));
+    else card.addEventListener('mousedown', (e) => e.preventDefault()); // a card that cannot be picked does not take focus either
     cards.push({ e: card, id: a.id, ok: a.available });
     agents.append(card);
   }
@@ -339,13 +344,15 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     // Typing selects the first match, so Enter starts it; clearing the filter keeps the selection (or takes the top folder).
     const top = rows.find((r) => r.cwd !== null)?.cwd ?? null;
     if (input.value.trim() || folder === null) folder = top;
+    onBrowse = folder === null; // nothing matches (or nothing is listed): Enter browses
     mark();
   });
   draw();
-  if (folder === null && !c.folder) folder = rows.find((r) => r.cwd !== null)?.cwd ?? null;
+  if (folder === null) folder = rows.find((r) => r.cwd !== null)?.cwd ?? null;
+  onBrowse = folder === null; // no folder at all: Browse… is the only choice
   mark();
   // Opened from a folder's "+": the workspace is decided, so Enter (on Start) begins at once; otherwise type to find one.
-  if (c.folder !== null && folder !== null) start.focus(); else input.focus();
+  if (c.fromFolder && folder !== null) start.focus(); else input.focus();
 
   // Focus stays inside the dialog (aria-modal): Tab from the last control wraps to the first.
   dlg.addEventListener('keydown', (e) => {
@@ -358,14 +365,16 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   onKey = (e) => {
     const inList = e.target === input;
     if (inList && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      const sel = rows.filter((r) => r.cwd !== null);
-      if (!sel.length) return;
-      const i = sel.findIndex((r) => folder !== null && sameFolder(r.cwd!, folder));
-      const n = i < 0 ? (e.key === 'ArrowDown' ? 0 : sel.length - 1) : (i + (e.key === 'ArrowDown' ? 1 : -1) + sel.length) % sel.length;
-      folder = sel[n]!.cwd;
+      // Every row, Browse… (last) included; up/down wrap around.
+      const i = rows.findIndex((r) => (r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder)));
+      const n = i < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      const r = rows[n]!;
+      onBrowse = r.cwd === null;
+      if (r.cwd !== null) folder = r.cwd;
       mark();
     } else if (e.key === 'Enter') {
-      if (inList && folder === null && rows.length && rows.every((r) => r.cwd === null)) browse(); // only Browse… is left
+      if ((e.target as Element).closest('[aria-disabled="true"]')) return; // never start from a card that cannot be picked
+      if (inList && onBrowse) browse();
       else go();
     } else return;
     e.preventDefault();

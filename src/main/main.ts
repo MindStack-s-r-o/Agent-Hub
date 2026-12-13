@@ -161,15 +161,22 @@ async function knownFolder(folder: unknown): Promise<string> {
   return held;
 }
 
-/** The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in, and the hub's own chats' folders. */
+/**
+ * The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in, the hub's own chats'
+ * folders, and the folders of new chats still waiting for their session (a Browse-picked folder has no transcript yet).
+ * The same list is what startNew accepts, besides the last Browse result.
+ */
 async function dialogFolders(): Promise<{ cwd: string; lastActivity: number }[]> {
   const out = await index.recentWorkspaces();
   const seen = new Set(out.map((w) => folderKey(w.cwd)));
-  for (const s of [...state.state.sessions].sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt))) {
-    if (seen.has(folderKey(s.cwd))) continue;
-    seen.add(folderKey(s.cwd));
-    out.push({ cwd: s.cwd, lastActivity: Date.parse(s.addedAt) || 0 });
-  }
+  const add = (cwd: string, at: number) => {
+    if (seen.has(folderKey(cwd))) return;
+    seen.add(folderKey(cwd));
+    out.push({ cwd, lastActivity: Number.isFinite(at) ? at : 0 });
+  };
+  for (const s of state.state.sessions) add(s.cwd, Date.parse(s.addedAt));
+  for (const f of hub?.pendingFolders() ?? []) add(f, Date.now());
+  for (const p of queuedNew) add(p.folder, p.requestedAt);
   return out.sort((a, b) => b.lastActivity - a.lastActivity);
 }
 
@@ -179,7 +186,7 @@ async function openNewDialog(folder?: unknown): Promise<void> {
   const shown = hub?.view().showing.sessionId;
   const onScreen = shown ? state.state.sessions.find((s) => s.sessionId === shown)?.cwd : undefined;
   captureFocus();
-  overlay?.showPicker({ kind: 'new-session', folders: await dialogFolders(), folder: chosen ?? onScreen ?? null, agents: [...AGENTS] });
+  overlay?.showPicker({ kind: 'new-session', folders: await dialogFolders(), folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
 }
 
 async function startNew(folder: unknown, agent: AgentId): Promise<void> {
