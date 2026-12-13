@@ -1797,8 +1797,34 @@ describe('chat terminal', () => {
         expect(editorCalls()).toEqual([['endChat', { sessionId: S }]]);
         expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
         expect(showing()).toEqual({ sessionId: S2 });
+        expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true }); // the chat on screen keeps its terminal
         expect(d.hidden).toBe(0);
         expect(asked).toEqual([]);
+      });
+
+      it('a left chat reads Stopping… while endChat runs', async () => {
+        await leftS();
+        let release!: () => void;
+        const gate = new Promise<void>((r) => { release = r; });
+        const real = embedded!.call.getMockImplementation()!;
+        embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'endChat') await gate; return real(cmd, args, t); });
+        const closing = hub.close(S);
+        await vi.waitFor(() => expect(hub.view().stopping).toEqual([S]));
+        release();
+        expect(await closing).toBe('closed');
+        expect(hub.view().stopping).toEqual([]);
+      });
+
+      it('stopping a left chat with nothing on screen hides the editor again', async () => {
+        await leftS();
+        registry = [run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
+        await hub.selectSession(S3); // a panel of its own
+        expect(await hub.close(S3)).toBe('closed');
+        expect(showing()).toEqual({});
+        const hidden = d.hidden;
+        expect(await hub.close(S)).toBe('closed');
+        expect(sent('endChat')).toEqual([{ sessionId: S }]);
+        expect(d.hidden).toBe(hidden + 1);
       });
 
       it('falls back to close when the chat became current again', async () => {
@@ -1855,10 +1881,16 @@ describe('chat terminal', () => {
         await hub.panelSession(S3, S2, true); // S -> S2 -> S3
         registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
         embedded!.calls.length = 0;
+        answer = 1;
+        expect(await hub.close(S3)).toBe('cancelled');
+        expect(asked).toEqual([ALSO]);
+        // S2, in the middle, ends by itself: S is still in S3's panel.
+        registry = [run(10, S, CWD, 'busy'), run(12, S3, CWD)]; await hub.refresh();
+        asked.length = 0; answer = 0;
         expect(await hub.close(S3)).toBe('closed');
         expect(asked).toEqual([ALSO]);
         expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S3, folder: CWD }]);
-        expect([S, S2].map((id) => stoppingSet().has(id))).toEqual([true, true]);
+        expect(stoppingSet().has(S)).toBe(true);
       });
 
       it('a left chat that never went idle can still be stopped', async () => {

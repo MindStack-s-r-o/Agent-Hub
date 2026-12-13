@@ -532,15 +532,7 @@ export class Hub extends EventEmitter {
       if (await this.d.ui.confirm(leftBusy ? (base ? `${base} ${ask.alsoLeft}` : ask.alsoLeft) : base, ask.buttons) !== 0) return 'cancelled';
     }
     await this.rememberPanel(); // a panel the user closed with its x is hidden for the chat on screen, whichever chat stops
-    if (mine.length) {
-      // A left chat ends alone, its panel stays with the chat it shows now; 'current': the panel switched back to it meanwhile.
-      const r = isLeft ? await this.inEmbedded((c) => c.call('endChat', { sessionId })) : undefined;
-      if (r === 'ended' || r === 'none') { this.stopping.add(sessionId); this.refreshSoon(); }
-      else {
-        for (const id of this.leftIn(sessionId)) this.stopping.add(id); // they end with the panel: no news
-        await this.stopLive(sessionId, s.cwd, 'claude');
-      }
-    }
+    if (mine.length) await this.stopLive(sessionId, s.cwd, 'claude');
     if (term) await this.endTerminal(sessionId);
     // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
     await this.showTerminalFor(this.showing.sessionId);
@@ -558,13 +550,19 @@ export class Hub extends EventEmitter {
     return found;
   }
 
-  /** The part of stop() for a chat running in the hub editor. */
+  /** The part of stop() for a chat running in the hub editor: a left chat ends alone, else its panel closes. */
   private async stopLive(sessionId: string, folder: string, agent: AgentId): Promise<void> {
     this.stopping.add(sessionId);
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {
-      await this.inEmbedded(async (c) => { await c.call('close', { agent, sessionId, folder }); });
+      await this.inEmbedded(async (c) => {
+        // Its panel stays with the chat it shows now. 'current': the panel switched back to it meanwhile.
+        const r = this.left.has(sessionId) ? await c.call('endChat', { sessionId }) : undefined;
+        if (r === 'ended' || r === 'none') return;
+        for (const id of this.leftIn(sessionId)) this.stopping.add(id); // they end with the panel: no news
+        await c.call('close', { agent, sessionId, folder });
+      });
     } catch (e) {
       this.stopping.delete(sessionId); // still running: its end of work stays news
       throw e;
@@ -759,7 +757,11 @@ export class Hub extends EventEmitter {
       s.working = now === 'busy';
     }
     for (const id of this.stopping) if (!next.has(id)) this.stopping.delete(id);
-    for (const id of this.left.keys()) if (!next.has(id)) this.left.delete(id);
+    for (const [id, to] of this.left) {
+      if (next.has(id)) continue;
+      this.left.delete(id);
+      for (const [k, v] of this.left) if (v === id) this.left.set(k, to); // a chat it left is still in that panel
+    }
     this.live = next;
   }
 
