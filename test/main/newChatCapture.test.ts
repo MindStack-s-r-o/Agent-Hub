@@ -5,9 +5,9 @@ import type { RunningSession, SessionMeta } from '../../src/shared/types.js';
 const run = (pid: number, sessionId: string, cwd: string): RunningSession =>
   ({ pid, sessionId, cwd, entrypoint: 'claude-vscode', status: 'idle', updatedAt: 0 });
 const meta = (sessionId: string, cwd: string | null, lastActivity: number, entrypoint: string | null = 'claude-vscode'): SessionMeta =>
-  ({ sessionId, file: '', cwd, title: null, entrypoint, lastActivity, apiError: false });
+  ({ sessionId, file: '', cwd, title: null, entrypoint, lastActivity, apiError: false, agent: 'claude' });
 
-const P: PendingChat[] = [{ pendingId: 'p1', folder: 'C:\\Repos\\Demo', requestedAt: 100 }];
+const P: PendingChat[] = [{ pendingId: 'p1', folder: 'C:\\Repos\\Demo', requestedAt: 100, agent: 'claude' }];
 const R = [run(10, 'S-hub', 'c:\\repos\\demo\\'), run(99, 'S-native', 'c:\\Repos\\Demo')];
 
 describe('matchNewChats', () => {
@@ -30,8 +30,8 @@ describe('matchNewChats', () => {
 
   it('pairs oldest pending with registry order, each pending once', () => {
     const pending: PendingChat[] = [
-      { pendingId: 'late', folder: 'C:\\Repos\\Demo', requestedAt: 200 },
-      { pendingId: 'early', folder: 'c:/repos/demo', requestedAt: 100 },
+      { pendingId: 'late', folder: 'C:\\Repos\\Demo', requestedAt: 200, agent: 'claude' },
+      { pendingId: 'early', folder: 'c:/repos/demo', requestedAt: 100, agent: 'claude' },
     ];
     const running = [run(1, 'A', 'C:\\Repos\\Demo'), run(2, 'B', 'C:\\Repos\\Demo'), run(3, 'C', 'C:\\Repos\\Demo')];
     expect(matchNewChats(pending, running, new Set([1, 2, 3]), new Set())).toEqual([
@@ -43,8 +43,8 @@ describe('matchNewChats', () => {
 
   it('returns a duplicated sessionId once, bound to the oldest pending only', () => {
     const pending: PendingChat[] = [
-      { pendingId: 'p1', folder: 'C:\Repos\Demo', requestedAt: 100 },
-      { pendingId: 'p2', folder: 'C:\Repos\Demo', requestedAt: 200 },
+      { pendingId: 'p1', folder: 'C:\Repos\Demo', requestedAt: 100, agent: 'claude' },
+      { pendingId: 'p2', folder: 'C:\Repos\Demo', requestedAt: 200, agent: 'claude' },
     ];
     const running = [run(1, 'S', 'C:\Repos\Demo'), run(2, 'S', 'C:\Repos\Demo')];
     expect(matchNewChats(pending, running, new Set([1, 2]), new Set())).toEqual([{ pendingId: 'p1', sessionId: 'S', cwd: 'C:\Repos\Demo' }]);

@@ -1,4 +1,5 @@
 import { buildTree, counts, relTime, stateWords, type Filter, type TreeNode } from '../shared/listModel.js';
+import { agentInfo } from '../shared/agents.js';
 import { archivedMenu, rowButtons, sessionMenu } from '../shared/menus.js';
 import type { ActionId } from '../shared/menus.js';
 import type { ChatState, HubListItem, HubSnapshot } from '../shared/types.js';
@@ -92,13 +93,15 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     st.append(stateMark(i, spinning));
     row.append(st, el('span', 'title', title));
     const meta = el('span', 'meta');
+    const agent = agentInfo(i.agent);
+    meta.append(el('span', `agent agent-${agent.id}`, agent.short));
     if (busyLabel) meta.append(el('span', 'working', busyLabel));
     else {
       meta.append(el('span', i.state === 'working' ? 'working' : i.state === 'interaction' ? 'needs' : i.state === 'error' ? 'err' : '', words), el('span', 'dot', '·'), el('span', undefined, pendingNew ? 'now' : rt));
     }
     row.append(meta);
     const ago = /^\d+ /.test(rt) ? `${rt} ago` : rt === 'now' ? 'just now' : rt;
-    row.title = `${title}\n${i.cwd}\n${words} · last activity ${ago}`;
+    row.title = `${title}\n${i.cwd}\n${agent.label} · ${words} · last activity ${ago}`;
     if (i.sessionId) {
       const entries = (i.archived ? archivedMenu : sessionMenu)({ live: i.live, ready: s.ready, vsCode: s.vsCode });
       const acts = el('span', 'actions');
@@ -139,7 +142,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
       const b = el('button', 'ab');
       b.type = 'button';
       b.tabIndex = -1;
-      b.title = `New Session in ${n.name}`;
+      b.title = `New Session in ${n.name}…`;
       b.setAttribute('aria-label', b.title);
       b.dataset.act = 'newHere';
       b.append(icon('add'));

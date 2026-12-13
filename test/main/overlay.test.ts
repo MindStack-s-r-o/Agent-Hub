@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { OverlayManager } from '../../src/main/overlay.js';
 import { Messages } from '../../src/main/messages.js';
+import { AGENTS } from '../../src/shared/agents.js';
+import type { NewSessionContent } from '../../src/shared/overlay.js';
 import type { Rect } from '../../src/main/layout.js';
 
 const fake = () => {
@@ -37,10 +39,11 @@ describe('OverlayManager', () => {
     expect(v.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
   });
 
-  it('a picker also waits for drawn, then takes focus once', () => {
+  it('the New Session dialog also waits for drawn, then takes focus once', () => {
     const { view: v, o } = make();
-    o.showPicker('picker-new', [{ cwd: 'C:\\a', lastActivity: 1 }]);
-    expect(v.raised).toBe(1); expect(v.visible).toEqual([]); expect(v.sent.at(-1)!.content).toEqual({ kind: 'picker-new', folders: [{ cwd: 'C:\\a', lastActivity: 1 }] });
+    const dialog: NewSessionContent = { kind: 'new-session', folders: [{ cwd: 'C:\\a', lastActivity: 1 }], folder: 'C:\\a', agents: [...AGENTS] };
+    o.showPicker(dialog);
+    expect(v.raised).toBe(1); expect(v.visible).toEqual([]); expect(v.sent.at(-1)!.content).toEqual(dialog);
     o.drawn({ width: 5, height: 5 }); o.drawn({ width: 5, height: 5 });
     expect(v.bounds.at(-1)).toEqual({ x: 0, y: 0, width: 1000, height: 700 }); expect(v.focused).toBe(1); expect(o.isOpen()).toBe(true);
   });
@@ -63,7 +66,7 @@ describe('OverlayManager', () => {
     const { view: v, o } = make();
     o.showMenu({ x: 0, y: 0 }, [{ id: 'open', label: 'Open' }], (id) => ran.push(id));
     const menuId = menuIdOf(v);
-    o.showPicker('picker-attach');
+    o.showPicker({ kind: 'picker-attach' });
     o.pick(menuId, 0); expect(ran).toEqual([]);
   });
 
@@ -180,7 +183,7 @@ describe('OverlayManager', () => {
       o.showMenu({ x: 5, y: 5 }, [{ id: 'new', label: 'New' }], () => {}); // a row menu: no bar
       expect(o.barSwitch('view')).toBeNull();
       o.showMenu({ x: 40, y: 31 }, [{ id: 'new', label: 'New' }], () => {}, { open: 'help', zones });
-      o.showPicker('picker-attach');
+      o.showPicker({ kind: 'picker-attach' });
       expect(o.barSwitch('file')).toBeNull();
     });
     it('sends the zones with the menu', () => {

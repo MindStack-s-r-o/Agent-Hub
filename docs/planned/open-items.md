@@ -40,6 +40,14 @@ which an automated run doesn't have:
   updater refuse an update not signed by MindStack. Needs a certificate (for example Azure Trusted Signing) and MindStack's
   company identity verified.
 
+## Planned
+
+- **Codex sessions.** The New Session dialog lists Codex as "Coming soon" and every chat records its agent (D41). Still to
+  do: starting a Codex chat in the panel, reading its transcripts for Attach and the row states, and making
+  `startableAgent` accept it.
+- **A first message in the New Session dialog.** The helper opens a chat with `claude-vscode.editor.open`; whether its
+  second argument puts a prompt in (or sends it) must be checked against the pinned extension before the dialog offers it.
+
 ## Deferred
 
 - Integrated terminals inherit the helper token (`AGENT_HUB_HELPER_*` in the server env; Claude's auto-mode terminal and

@@ -12,7 +12,15 @@ import type { HubSession, HubState } from '../shared/types.js';
  * data as it is.
  */
 export const APP_VERSION: string = pkg.version; // what app.getVersion() returns, also in tests (no Electron there)
-export const MIGRATIONS: NonNullable<Options<HubState>['migrations']> = {};
+export const MIGRATIONS: NonNullable<Options<HubState>['migrations']> = {
+  // Sessions record the agent they run on; every one saved before that is a Claude chat, archived ones included.
+  '0.1.11': (store) => {
+    const st = store as unknown as { get(k: string): unknown; set(k: string, v: unknown): void }; // the file as it is, not yet a HubState
+    const sessions = st.get('sessions');
+    if (!Array.isArray(sessions)) return;
+    st.set('sessions', sessions.map((s: unknown) => (typeof s === 'object' && s !== null && !('agent' in s) ? { ...s, agent: 'claude' } : s)));
+  },
+};
 
 const defaults = (): HubState => ({ port: null, sessions: [], prefs: {} });
 

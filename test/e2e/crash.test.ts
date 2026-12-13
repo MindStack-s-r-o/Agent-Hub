@@ -49,7 +49,7 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     }, js);
     await until('startup finished', 180_000, () => app!.evaluate(() => (globalThis as { agentHubReady?: boolean }).agentHubReady === true));
 
-    // Open a chat in a folder the hub accepts: the New Session picker (drawn in the overlay view) lists the recent workspaces.
+    // Open a chat in a folder the hub accepts: the New Session dialog (drawn in the overlay view) lists the recent workspaces.
     const overlay = (js: string) => app!.evaluate(({ webContents }, code) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('overlay.html'));
       return wc ? wc.executeJavaScript(code) : undefined;
@@ -60,7 +60,8 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
       const rows = [...document.querySelectorAll('.it[title]')];
       const row = rows.find((r) => r.title.toLowerCase() === ${JSON.stringify(root.toLowerCase())}) ?? rows[0];
       if (!row) return false;
-      row.click();
+      row.click(); // selects the workspace; Claude Code is the agent selected by default
+      document.getElementById('ns-start').click();
       return true;
     })()`));
     expect(picked).toBe(true);

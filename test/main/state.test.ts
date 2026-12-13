@@ -13,10 +13,10 @@ describe('StateStore', () => {
     const f = tmp + '\\state.json';
     const s = await StateStore.load(f);
     expect(s.state).toEqual({ port: null, sessions: [], prefs: {} });
-    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created' });
-    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'attached' });
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created', agent: 'claude' });
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'attached', agent: 'claude' });
     expect(s.state.sessions).toHaveLength(1);
-    expect(s.state.sessions[0]).toMatchObject({ archived: false, origin: 'created' });
+    expect(s.state.sessions[0]).toMatchObject({ archived: false, origin: 'created', agent: 'claude' });
     s.update('a', { archived: true });
     s.setPort(1234);
     s.setPref('licenseAccepted', true);
@@ -31,7 +31,7 @@ describe('StateStore', () => {
   it('round-trips the per-chat open/working/attention flags and lastShown', async () => {
     const f = tmp + '\\state.json';
     const s = await StateStore.load(f);
-    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created' });
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created', agent: 'claude' });
     s.update('a', { open: true, working: false, attention: true });
     s.state.lastShown = 'a';
     await s.save();
@@ -63,7 +63,7 @@ describe('StateStore', () => {
     await fs.writeFile(f, JSON.stringify(old));
     const s = await StateStore.load(f);
     expect(s.state.sessions).toHaveLength(1);
-    expect(s.addSession({ sessionId: 'b', cwd: 'C:\\x', origin: 'created' })).not.toHaveProperty('openIn');
+    expect(s.addSession({ sessionId: 'b', cwd: 'C:\\x', origin: 'created', agent: 'claude' })).not.toHaveProperty('openIn');
   });
 
   it('stamps an unversioned file with the app version and keeps its data', async () => {
@@ -97,9 +97,22 @@ describe('StateStore', () => {
     for (const k of Object.keys(MIGRATIONS)) expect(cmp(k, APP_VERSION), `migration ${k} is above ${APP_VERSION}`).toBeLessThanOrEqual(0);
   });
 
+  it('0.1.11 marks every saved chat, archived ones included, as a Claude chat, and keeps an agent already there', async () => {
+    const f = tmp + '\\state.json';
+    const old = (id: string, archived: boolean) => ({ sessionId: id, cwd: 'C:\\x', addedAt: 't', archived, origin: 'created' });
+    await fs.writeFile(f, JSON.stringify({ port: null, prefs: {}, sessions: [old('a', false), old('b', true), { ...old('c', false), agent: 'codex' }],
+      __internal__: { migrations: { version: '0.1.10' } } }));
+    const opts = { version: '0.1.11', migrations: MIGRATIONS };
+    const s = await StateStore.load(f, opts);
+    expect(s.state.sessions.map((x) => [x.sessionId, x.agent])).toEqual([['a', 'claude'], ['b', 'claude'], ['c', 'codex']]);
+    await s.save();
+    // Run again on the migrated file (a save that cannot re-read it drops the recorded version): nothing changes.
+    expect((await StateStore.load(f, { version: '0.1.11', migrations: { '0.1.11': MIGRATIONS['0.1.11']! } })).state.sessions).toEqual(s.state.sessions);
+  });
+
   it('loads a state whose prefs.theme is unknown without treating it as corrupt', async () => {
     const f = tmp + '\\state.json';
-    const session = { sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created' };
+    const session = { sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created', agent: 'claude' };
     await fs.writeFile(f, JSON.stringify({ port: null, sessions: [session], prefs: { theme: 'blue' } }));
     expect((await StateStore.load(f)).state.sessions).toHaveLength(1);
     await expect(fs.access(f + '.bad-1')).rejects.toThrow();

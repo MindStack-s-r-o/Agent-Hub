@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
 import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
+import { startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { readWorktree } from './jsonl.js';
@@ -69,7 +70,7 @@ const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? 
 /** The list row of a saved chat; state is what Hub.chatState derives (main uses 'stopped' before the hub exists). */
 export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState, live: boolean): HubListItem {
   return {
-    sessionId: s.sessionId, pendingId: null, cwd: s.cwd, workspaceName: folderName(s.cwd),
+    sessionId: s.sessionId, pendingId: null, agent: s.agent, cwd: s.cwd, workspaceName: folderName(s.cwd),
     title: m?.title ?? 'Untitled chat', lastActivity: m?.lastActivity ?? Date.parse(s.addedAt), addedAt: Date.parse(s.addedAt),
     archived: s.archived, state, live,
   };
@@ -78,7 +79,7 @@ export function listItem(s: HubSession, m: SessionMeta | null, state: ChatState,
 /** The list row of a new chat that has no session id yet. */
 export function pendingItem(p: PendingChat): HubListItem {
   return {
-    sessionId: null, pendingId: p.pendingId, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
+    sessionId: null, pendingId: p.pendingId, agent: p.agent, cwd: p.folder, workspaceName: folderName(p.folder), title: 'New chat',
     lastActivity: p.requestedAt, addedAt: p.requestedAt, archived: false, state: 'idle', live: false,
   };
 }
@@ -243,11 +244,13 @@ export class Hub extends EventEmitter {
     });
   }
 
-  newSession(folder: string): Promise<string> {
+  /** Starts a chat in `folder` on `agent` (only Claude Code can start one today). */
+  newSession(folder: string, agent: AgentId = 'claude'): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
+    try { startableAgent(agent); } catch (e) { return Promise.reject(e); }
     this.userPicked = true;
     // The row and the mark come with the click, not when the editor queue gets to it: the click may wait seconds.
-    const p: PendingChat = { pendingId: randomUUID(), folder, requestedAt: this.d.now() };
+    const p: PendingChat = { pendingId: randomUUID(), folder, agent, requestedAt: this.d.now() };
     this.pending.push(p);
     const token = ++this.openSeq;
     this.opening = p.pendingId;
@@ -352,13 +355,14 @@ export class Hub extends EventEmitter {
     this.d.ui.notify('info', "Start new chats from the hub's New session; this one has no project folder.");
   }
 
-  async attach(ids: { sessionId: string; cwd: string }[]): Promise<void> {
-    for (const { sessionId, cwd } of ids) {
+  async attach(ids: { sessionId: string; cwd: string; agent: AgentId }[]): Promise<void> {
+    for (const { sessionId, cwd, agent } of ids) {
       if (!isUuid(sessionId) || typeof cwd !== 'string' || !cwd) throw new Error('Invalid session');
+      startableAgent(agent);
     }
-    for (const { sessionId, cwd } of ids) {
+    for (const { sessionId, cwd, agent } of ids) {
       this.detached.delete(sessionId);
-      this.d.state.addSession({ sessionId, cwd, origin: 'attached' });
+      this.d.state.addSession({ sessionId, cwd, origin: 'attached', agent });
     }
     await this.commit();
   }
@@ -556,7 +560,8 @@ export class Hub extends EventEmitter {
     const matches = matchNewChats(this.pending, running, hubPids, known);
     const bound = new Set<string>();
     for (const m of matches) {
-      this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created' });
+      // Claude's registry lists only Claude chats (a /clear restart has no pending row).
+      this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created', agent: 'claude' });
       known.add(m.sessionId);
       if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
       else this.cleared(m.sessionId, running, hubPids);
@@ -571,7 +576,7 @@ export class Hub extends EventEmitter {
         const id = matchNewChatFromJsonl(p, metas, known);
         const cwd = id && metas.find((m) => m.sessionId === id)?.cwd;
         if (!id || !cwd) continue;
-        this.d.state.addSession({ sessionId: id, cwd, origin: 'created' });
+        this.d.state.addSession({ sessionId: id, cwd, origin: 'created', agent: p.agent });
         known.add(id);
         bound.add(p.pendingId);
         this.promote(p.pendingId, id);

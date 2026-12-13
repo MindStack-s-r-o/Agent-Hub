@@ -1,3 +1,4 @@
+import type { AgentInfo } from './agents.js';
 import type { MenuEntry } from './menus.js';
 
 export type BarName = 'file' | 'view' | 'help';
@@ -23,9 +24,15 @@ export function toBarBoxes(v: unknown): Record<BarName, Box> | undefined {
 /** What the overlay page shows besides the message; main sends it with `overlay:show`. Send 'none' when closing. */
 export type OverlayContent =
   | { kind: 'menu'; menuId: number; anchor: { x: number; y: number }; entries: MenuEntry[]; bar?: BarZones }
-  | { kind: 'picker-new'; folders: { cwd: string; lastActivity: number }[] }
+  | NewSessionContent
   | { kind: 'picker-attach' }
   | { kind: 'none' };
+
+/**
+ * The New Session dialog. folders: the workspaces offered, most recent first; folder: the one selected when it opens (the
+ * folder whose "+" was clicked, else the chat on screen's), null for none; agents: every agent, startable or not.
+ */
+export type NewSessionContent = { kind: 'new-session'; folders: { cwd: string; lastActivity: number }[]; folder: string | null; agents: AgentInfo[] };
 
 /** Top-left of a box of `size`, moved so it stays inside `win` (never above/left of the margin, even if too big). */
 export function clampToWindow(at: { x: number; y: number }, size: { w: number; h: number }, win: { w: number; h: number }, margin = 4): { x: number; y: number } {

@@ -1,5 +1,5 @@
 import type { ActionId, MenuEntry } from '../shared/menus.js';
-import { BAR_NAMES, type BarName, type BarZones, type Box, type OverlayContent } from '../shared/overlay.js';
+import { BAR_NAMES, type BarName, type BarZones, type Box, type NewSessionContent, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView } from '../shared/types.js';
 import type { Rect } from './layout.js';
 import type { Messages } from './messages.js';
@@ -41,8 +41,9 @@ export class OverlayManager {
     this.entries = entries; this.run = run;
   }
 
-  showPicker(kind: 'picker-new' | 'picker-attach', folders: { cwd: string; lastActivity: number }[] = []): void {
-    this.open(kind === 'picker-new' ? { kind, folders } : { kind });
+  /** The New Session dialog or the Attach picker. */
+  showPicker(content: NewSessionContent | { kind: 'picker-attach' }): void {
+    this.open(content);
   }
 
   close(): void {

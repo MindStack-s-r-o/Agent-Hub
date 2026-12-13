@@ -4,7 +4,7 @@ import type { SessionMeta } from '../../src/shared/types.js';
 
 const ws = [{ cwd: 'C:\\Repos\\demo' }];
 const id = '11111111-1111-4111-8111-111111111111';
-const meta = (sessionId: string, cwd: string | null): SessionMeta => ({ sessionId, file: 'f', cwd, title: null, entrypoint: null, lastActivity: 0, apiError: false });
+const meta = (sessionId: string, cwd: string | null): SessionMeta => ({ sessionId, file: 'f', cwd, title: null, entrypoint: null, lastActivity: 0, apiError: false, agent: 'claude' });
 
 describe('allowedFolder', () => {
   it('accepts a known workspace (case, slashes, ..) and the browsed folder', () => {
@@ -21,8 +21,8 @@ describe('allowedFolder', () => {
 });
 
 describe('resolveAttach', () => {
-  it('uses the cwd from the index, not the renderer', () => {
-    expect(resolveAttach([{ sessionId: id, cwd: 'C:\\evil' }], [meta(id, 'C:\\real')])).toEqual([{ sessionId: id, cwd: 'C:\\real' }]);
+  it('uses the cwd and agent from the index, not the renderer', () => {
+    expect(resolveAttach([{ sessionId: id, cwd: 'C:\\evil', agent: 'codex' }], [meta(id, 'C:\\real')])).toEqual([{ sessionId: id, cwd: 'C:\\real', agent: 'claude' }]);
   });
   it('rejects unknown ids, missing cwd and bad shapes', () => {
     expect(() => resolveAttach([{ sessionId: id }], [])).toThrow('Unknown session');
