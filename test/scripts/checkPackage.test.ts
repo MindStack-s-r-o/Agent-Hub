@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { missingFiles, missingPackageParts } from '../../scripts/checkPackage.mjs';
+import { isRunTimeFile, missingFiles, missingPackageParts } from '../../scripts/checkPackage.mjs';
 import { readPins, requiredVendorFiles } from '../../scripts/vendorLib.mjs';
 
 const dirs: string[] = [];
@@ -23,6 +23,19 @@ describe('missingFiles', () => {
   });
   it('a missing package folder means every file is missing', () => {
     expect(missingFiles(tree(['a.js']), path.join('.temp', 'no-such-package'))).toEqual(['a.js']);
+  });
+  it('leaves out the files skip names', () => {
+    expect(missingFiles(tree(['a.js', 'extensions.json']), tree(['a.js']), isRunTimeFile)).toEqual([]);
+  });
+});
+
+describe('isRunTimeFile', () => {
+  const EXT = 'anthropic.claude-code-2.1.345-win32-x64';
+  it("names the server's extensions.json and .obsolete, and the code Claude's start.js keeps", () => {
+    for (const f of ['extensions.json', '.obsolete', `${EXT}/extension.none-24.22.1-x64.compiled`, `${EXT}/extension.none-24.22.1-x64.compiled.1234`]) expect(isRunTimeFile(f)).toBe(true);
+  });
+  it('names no file of an extension itself', () => {
+    for (const f of [`${EXT}/extension.js`, `${EXT}/extension.js.orig`, `${EXT}/extensions.json`, `${EXT}/a/extension.none-1-x64.compiled`]) expect(isRunTimeFile(f)).toBe(false);
   });
 });
 

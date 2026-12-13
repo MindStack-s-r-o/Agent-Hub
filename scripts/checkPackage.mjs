@@ -6,11 +6,18 @@ import { BUNDLED_AGENTS, missingAgents, missingVendorFiles, readPins } from './v
 // electron-builder's default file filters drop things like test folders and READMEs inside node_modules; the vendored
 // server has its own node_modules, so check that the unpacked app holds every vendor file.
 
-/** Files under src (relative, forward slashes) that are not under dst. */
-export function missingFiles(src, dst) {
+/** Files under src (relative, forward slashes) that are not under dst, leaving out those `skip` names. */
+export function missingFiles(src, dst, skip = () => false) {
   const have = new Set(existsSync(dst) ? list(dst) : []);
-  return list(src).filter((f) => !have.has(f));
+  return list(src).filter((f) => !skip(f) && !have.has(f));
 }
+
+/**
+ * Files written into vendor/extensions when the editor server runs from it (in development, the repo's): the server's
+ * extensions.json and .obsolete, and the V8 code Claude's start.js keeps beside its extension.js (and its unfinished
+ * `.<pid>` file). `rel` is relative to vendor/extensions, with forward slashes. Never part of a package (afterPack.cjs).
+ */
+export const isRunTimeFile = (rel) => /^(extensions\.json|\.obsolete)$/.test(rel) || /^[^/]+\/extension\.[^/]+\.compiled(\.\d+)?$/.test(rel);
 
 /**
  * What the packaged vendor/ at `vendorDir` lacks of the pinned build: an agent of BUNDLED_AGENTS that `rawPins`
@@ -28,9 +35,14 @@ function list(dir) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const app = 'release/win-unpacked/resources/app';
-  const missing = ['vendor/server', 'vendor/extensions'].flatMap((d) => missingFiles(d, path.join(app, d)).map((f) => `${d}/${f}`));
+  const missing = [['vendor/server'], ['vendor/extensions', isRunTimeFile]].flatMap(([d, skip]) => missingFiles(d, path.join(app, d), skip).map((f) => `${d}/${f}`));
   if (missing.length) {
     console.error(`The package lacks ${missing.length} vendor file(s), e.g.:\n${missing.slice(0, 20).join('\n')}`);
+    process.exit(1);
+  }
+  const runTime = list(path.join(app, 'vendor/extensions')).filter(isRunTimeFile);
+  if (runTime.length) {
+    console.error(`The package holds files a run of the editor wrote into vendor/extensions:\n${runTime.join('\n')}`);
     process.exit(1);
   }
   // Both agents' extensions, whatever vendor/ held when the package was built (BUNDLED_AGENTS: every build has them).
@@ -44,5 +56,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('The package lacks resources/app-update.yml: build with the nsis target, not --dir or --prepackaged.');
     process.exit(1);
   }
-  console.log('checkPackage: every vendor file, every pinned extension and app-update.yml is in the package.');
+  console.log('checkPackage: every vendor file, every pinned extension and app-update.yml is in the package, and no file a run wrote.');
 }

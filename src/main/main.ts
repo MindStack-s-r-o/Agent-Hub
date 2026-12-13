@@ -17,7 +17,7 @@ import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { CodexIndex } from './codexIndex.js';
 import { writeMachineSettings } from './embeddedSetup.js';
-import { prepareExtensionsDir } from './extensionsDir.js';
+import { onNewVendorStamp, removeExtensionCopies } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
 import { Hub, listItem, pendingItem, stillRunning } from './hub.js';
 import type { PendingChat } from './newChatCapture.js';
@@ -559,12 +559,11 @@ async function start(): Promise<void> {
   const serverDataDir = path.join(dataDir, 'server');
   // The server sends its static files (the letterpress we rewrite among them) with a one-year max-age under a URL keyed by
   // VSCodium's commit, which our vendor build does not change: a new vendor stamp must drop the editor's HTTP cache.
-  // A new stamp also copies the extensions, which can take a while on the first start after an update: say so.
-  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir, () => {
-    setProgress('Setting up the editor for this version…');
-    return session.fromPartition(PARTITION).clearCache();
-  });
+  await onNewVendorStamp(vendorDir, dataDir, () => session.fromPartition(PARTITION).clearCache());
   if (quitting) return;
+  // The server runs the extensions where vendor/ put them (the install folder; the repo in development) and writes its
+  // extensions.json there. An update replaces the whole folder, so that file never outlives a version.
+  const extensionsDir = path.join(vendorDir, 'extensions');
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
   // AGENT_HUB_NO_FOLDER: the empty folder the patched extension gives chats the hub did not place; the bridge refuses to run without it.
@@ -579,6 +578,7 @@ async function start(): Promise<void> {
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
+  void removeExtensionCopies(serverDataDir); // the copies earlier hubs made (over a gigabyte each): not awaited
   sw.on('exit', (code) => {
     if (quitting) return;
     // The clicks still waiting for the editor fail with this same text, so the user sees the one message.
