@@ -315,6 +315,7 @@ export class Hub extends EventEmitter {
   private showHeld(id: string, from: Showing): Promise<void> {
     return this.serial(EMBEDDED, async () => {
       if (this.showing.sessionId !== from.sessionId || this.showing.pendingId !== from.pendingId) return;
+      if (this.left.has(id)) return; // its panel has switched away from it since
       await this.rememberPanel();
       if (this.d.state.state.sessions.some((s) => s.sessionId === id && s.archived)) await this.setArchived(id, false);
       this.setShowing(id);
@@ -332,17 +333,32 @@ export class Hub extends EventEmitter {
   async panelSession(sessionId: string, left: string | undefined, leftAlive: boolean): Promise<void> {
     this.left.delete(sessionId); // in a panel again
     const held = left !== undefined && this.d.state.state.sessions.some((s) => s.sessionId === left);
-    if (held && leftAlive) this.left.set(left, sessionId);
-    if (this.ownOpens.has(sessionId)) return; // the hub's own open moves the screen itself
-    const from = this.showing;
-    const switched = held ? from.sessionId === left
-      : left === undefined && (from.pendingId !== undefined || (from.sessionId === this.promoted && sessionId !== this.promoted));
+    const marked = held && leftAlive;
+    // Saved at once: nothing may capture before a quit, and restore must not reopen it.
+    if (marked) { this.left.set(left, sessionId); this.d.state.update(left, { open: false }); }
+    // Decided before any wait: the hub's own open (ownOpens) and the screen are as of this report.
+    const from = this.ownOpens.has(sessionId) ? null : this.followPanel(sessionId, left, held);
+    if (marked) await this.commit();
+    if (from) await this.showHeld(sessionId, from);
+  }
+
+  /** The screen side of a panel report: the screen to move from when the panel switched to a held chat, else null. */
+  private followPanel(sessionId: string, left: string | undefined, held: boolean): Showing | null {
+    // The panel moved on from a chat still on its way to the screen: it switches from where that chat would have come.
+    const arriving = left !== undefined && this.showWhenArrives?.sessionId === left ? this.showWhenArrives : null;
+    if (arriving) this.showWhenArrives = null;
+    const from = arriving?.from ?? this.showing;
+    const switched = arriving !== null || (held ? from.sessionId === left
+      : from.pendingId !== undefined || (left === undefined && from.sessionId === this.promoted && sessionId !== this.promoted));
     if (held || switched) this.detached.delete(sessionId); // the user opened it on purpose: capture may adopt it
-    if (!switched) return;
-    // An unknown chat binds a New session row on screen through capture, as any new chat does; showWhenArrives is the fallback.
-    if (!this.d.state.state.sessions.some((s) => s.sessionId === sessionId)) return void (this.showWhenArrives = { sessionId, from, at: this.d.now() });
-    if (from.pendingId) this.dropPending(from.pendingId); // a held chat never binds it
-    await this.showHeld(sessionId, from);
+    if (!switched) return null;
+    const known = this.d.state.state.sessions.some((s) => s.sessionId === sessionId);
+    // The New session row on screen binds an unknown chat through capture, as any new chat does (showWhenArrives is the
+    // fallback); never a held chat, nor one picked after the blank chat got an id (`left`, which the row would bind).
+    if (from.pendingId && (known || left !== undefined)) this.dropPending(from.pendingId);
+    if (known) return from;
+    this.showWhenArrives = { sessionId, from, at: this.d.now() };
+    return null;
   }
 
   /** The chat picked in a chat's history is open in another panel: select it when the hub holds it. */

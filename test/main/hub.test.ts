@@ -1530,6 +1530,70 @@ describe('chat terminal', () => {
       await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
     });
 
+    it('a panel that moves back before its new chat registered keeps the screen', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.panelSession(S, S3, true); // S picked again before S3 registered
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a panel that moves on before its new chat registered shows the chat it moved on to', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.panelSession(S4, S3, true);
+      registry = [run(10, S, CWD), run(11, S3, CWD), run(12, S4, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+    });
+
+    it('selecting a chat cancels a show still waiting for its chat', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.selectSession(S);
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a show queued behind an open that switched the panel back does not fire', async () => {
+      await twoLive();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const real = embedded!.call.getMockImplementation()!;
+      embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'open') await gate; return real(cmd, args, t); });
+      const selecting = hub.selectSession(S);
+      await vi.waitFor(() => expect(embedded!.call.mock.calls.some((c) => c[0] === 'open')).toBe(true));
+      const switching = hub.panelSession(S2, S, true); // its show waits behind the open
+      await hub.panelSession(S, S2, true); // the open switches the panel back: its own report
+      release();
+      await selecting; await switching;
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a left chat is saved as not open at once, before any capture', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      const disk = await StateStore.load(path.join(dir, 'state.json'));
+      expect(disk.state.sessions.find((s) => s.sessionId === S)!.open).toBe(false);
+    });
+
+    it('a pick from a New session chat whose id capture has not bound yet shows the pick and drops the row', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, S3, false); // S3: the blank chat's id, not captured yet
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+      registry = [run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S2 });
+    });
+
+    it('a pick of a new chat from a New session chat whose id capture has not bound yet: the row never binds the blank chat', async () => {
+      await hub.newSession(CWD);
+      await hub.panelSession(S4, S3, false); // S3: the blank chat's id; S4: a chat the hub does not hold yet
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+      registry = [run(11, S3, CWD), run(12, S4, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+    });
+
     it('show-when-arrives expires', async () => {
       await onScreen();
       await hub.panelSession(S3, S, true);
