@@ -109,13 +109,8 @@ button:disabled { opacity: .5; cursor: default; }
 .dlg-where { flex: 1; min-width: 0; font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dlg-where.none { font-style: italic; }
 
-/* The agent a chat runs on (agentIcon.ts; also in the sidebar, left.css): its icon, after the checkbox in the Attach list. */
-/* Claude's brand orange (#d97757; its darker #c15f3c on light backgrounds, for 3:1); OpenAI's mark is monochrome: the text colour. */
-:root { --agent-claude: #c15f3c; }
-@media (prefers-color-scheme: dark) { :root { --agent-claude: #d97757; } }
-.agent-icon { flex: none; width: 14px; height: 14px; }
-.agent-claude { color: var(--agent-claude); }
-.agent-codex { color: inherit; }
+/* The agent a chat runs on (agents.css): its icon, after the checkbox in the Attach list. */
+.agent-icon { width: 14px; height: 14px; }
 .it.f .agent-icon { color: inherit; }
 
 /* ---------- message ---------- */

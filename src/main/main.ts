@@ -150,48 +150,65 @@ const sessionOf = (id: unknown): HubSession => {
   if (!s) throw new Error('Unknown session');
   return s;
 };
+/**
+ * The folders the hub itself knows, each dated by its newest chat: its chats' folders, then the folders of new chats still
+ * waiting for their session (a Browse-picked folder has no transcript yet). The first spelling of a folder wins.
+ */
+function hubFolders(): Map<string, { cwd: string; lastActivity: number }> {
+  const out = new Map<string, { cwd: string; lastActivity: number }>();
+  const add = (cwd: string, at: number) => {
+    const key = folderKey(cwd);
+    const t = Number.isFinite(at) ? at : 0;
+    const had = out.get(key);
+    if (!had) out.set(key, { cwd, lastActivity: t });
+    else if (t > had.lastActivity) had.lastActivity = t;
+  };
+  for (const s of state.state.sessions) add(s.cwd, Date.parse(s.addedAt));
+  for (const p of [...(hub?.pendingChats() ?? []), ...queuedNew]) add(p.folder, p.requestedAt);
+  return out;
+}
+
 /** The hub's own spelling of a folder it knows (a chat's, or a recent workspace); anything else is refused. */
 async function knownFolder(folder: unknown): Promise<string> {
   if (typeof folder !== 'string') throw new Error('Invalid folder');
   const key = folderKey(folder);
   // A new chat's folder counts too, so its top-bar "Open Folder in VS Code" works for a Browse-picked folder.
-  const pending = [...(hub?.pendingFolders() ?? []), ...queuedNew.map((p) => p.folder)];
-  const held = state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? pending.find((f) => folderKey(f) === key) ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
+  const held = hubFolders().get(key)?.cwd ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
   if (!held) throw new Error('Unknown folder');
   return held;
 }
 
 /**
- * The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in, the hub's own chats'
- * folders, and the folders of new chats still waiting for their session (a Browse-picked folder has no transcript yet).
- * The same list is what startNew accepts, besides the last Browse result.
+ * The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in and the folders the
+ * hub knows (hubFolders). What the dialog last offered is what startNew accepts, besides the last Browse result.
  */
 async function dialogFolders(): Promise<{ cwd: string; lastActivity: number }[]> {
-  const out = await index.recentWorkspaces();
-  const seen = new Set(out.map((w) => folderKey(w.cwd)));
-  const add = (cwd: string, at: number) => {
-    if (seen.has(folderKey(cwd))) return;
-    seen.add(folderKey(cwd));
-    out.push({ cwd, lastActivity: Number.isFinite(at) ? at : 0 });
-  };
-  // Newest first, so a folder with several chats is dated by its latest one.
-  const byNewest = <T>(xs: T[], at: (x: T) => number) => [...xs].sort((a, b) => at(b) - at(a));
-  for (const s of byNewest(state.state.sessions, (s) => Date.parse(s.addedAt) || 0)) add(s.cwd, Date.parse(s.addedAt));
-  for (const p of byNewest([...(hub?.pendingChats() ?? []), ...queuedNew], (p) => p.requestedAt)) add(p.folder, p.requestedAt);
-  return out.sort((a, b) => b.lastActivity - a.lastActivity);
+  const out = hubFolders();
+  for (const w of await index.recentWorkspaces()) {
+    const had = out.get(folderKey(w.cwd));
+    if (!had) out.set(folderKey(w.cwd), { ...w });
+    else if (w.lastActivity > had.lastActivity) had.lastActivity = w.lastActivity;
+  }
+  return [...out.values()].sort((a, b) => b.lastActivity - a.lastActivity);
 }
+/** The folders the open (or last) New Session dialog offered. */
+let offeredFolders: { cwd: string }[] = [];
 
 /** Opens the New Session dialog, with `folder` (a folder's "+") or else the chat on screen's folder selected. */
 async function openNewDialog(folder?: unknown): Promise<void> {
-  const chosen = folder === undefined ? undefined : await knownFolder(folder);
+  if (folder !== undefined && typeof folder !== 'string') throw new Error('Invalid folder');
+  const folders = await dialogFolders();
+  const chosen = folder === undefined ? undefined : folders.find((w) => folderKey(w.cwd) === folderKey(folder))?.cwd;
+  if (folder !== undefined && chosen === undefined) throw new Error('Unknown folder');
   const shown = hub?.view().showing.sessionId;
   const onScreen = shown ? state.state.sessions.find((s) => s.sessionId === shown)?.cwd : undefined;
+  offeredFolders = folders;
   captureFocus();
-  overlay?.showPicker({ kind: 'new-session', folders: await dialogFolders(), folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
+  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
 }
 
 async function startNew(folder: unknown, agent: AgentId): Promise<void> {
-  const f = allowedFolder(folder, await dialogFolders(), browsed);
+  const f = allowedFolder(folder, offeredFolders, browsed);
   if (!isDir(f)) throw new Error(`Folder not found: ${f}`);
   if (hub) { await hub.newSession(f, agent); return; }
   // Before the hub exists: the click shows as a pending row now and starts once the hub is there.

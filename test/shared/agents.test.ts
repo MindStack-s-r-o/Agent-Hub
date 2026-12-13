@@ -17,7 +17,7 @@ describe('agents', () => {
   it('isAgentId and agentInfo, which reads an unknown id as the default agent', () => {
     expect(isAgentId('codex')).toBe(true);
     expect(isAgentId('Claude')).toBe(false);
-    expect(agentInfo('codex').short).toBe('Codex');
+    expect(agentInfo('codex').label).toBe('Codex');
     expect(agentInfo('nope' as never).id).toBe('claude');
   });
 });

@@ -1,0 +1,8 @@
+/* The agent a chat runs on (agentIcon.ts), on both pages: the sidebar (left.html) and the overlay (overlay.html).
+   Claude's brand orange (#d97757; its darker #c15f3c on light backgrounds, for 3:1); OpenAI's mark is monochrome: the text colour.
+   Each page sets the icon's size. */
+:root { --agent-claude: #c15f3c; }
+@media (prefers-color-scheme: dark) { :root { --agent-claude: #d97757; } }
+.agent-icon { flex: none; }
+.agent-claude { color: var(--agent-claude); }
+.agent-codex { color: inherit; }

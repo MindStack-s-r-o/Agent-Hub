@@ -1,4 +1,5 @@
-import { agentInfo } from '../shared/agents.js';
+import { agentInfo, type AgentId } from '../shared/agents.js';
+import { folderKey } from '../shared/paths.js';
 import { agentIcon } from './agentIcon.js';
 import { relTime } from '../shared/listModel.js';
 import { BAR_NAMES, clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
@@ -153,8 +154,7 @@ function row(iconName: string | HTMLElement, name: string, detail: string, right
   return r;
 }
 
-/** A folder's own spelling when it was picked with Browse, or one of the offered folders: compared case-insensitively like Windows. */
-const sameFolder = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+const sameFolder = (a: string, b: string) => folderKey(a) === folderKey(b);
 
 /**
  * The New Session dialog: a workspace (filterable list of recent folders plus Browse…) and the agent to run it on. Settings
@@ -241,10 +241,12 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     where.title = folder ?? '';
     where.classList.toggle('none', folder === null);
   };
+  const isOn = (r: { cwd: string | null }) => (r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder));
+  const topFolder = () => rows.find((r) => r.cwd !== null)?.cwd ?? null;
   const mark = () => {
     let active: HTMLElement | undefined;
     for (const r of rows) {
-      const on = r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder);
+      const on = isOn(r);
       r.e.classList.toggle('f', on);
       r.e.setAttribute('aria-selected', String(on));
       if (on) active = r.e;
@@ -277,22 +279,16 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     rows = [];
     list.replaceChildren();
     hits.forEach((f, i) => {
-      const r = el('div', 'it');
+      const pick = () => { folder = f.cwd; onBrowse = false; mark(); };
+      const r = row('folder', folderName(f.cwd), f.cwd, f.lastActivity ? relTime(f.lastActivity, Date.now()) : '', () => { pick(); input.focus(); }, f.cwd);
       r.id = `ns-f${i}`;
-      r.setAttribute('role', 'option');
-      r.title = f.cwd;
-      r.append(icon('folder'), el('span', undefined, folderName(f.cwd)), el('span', 'd', f.cwd), el('span', 'r', f.lastActivity ? relTime(f.lastActivity, Date.now()) : ''));
-      r.addEventListener('click', () => { folder = f.cwd; onBrowse = false; mark(); input.focus(); });
-      r.addEventListener('dblclick', () => { folder = f.cwd; onBrowse = false; mark(); go(); });
+      r.addEventListener('dblclick', () => { pick(); go(); });
       list.append(r);
       rows.push({ e: r, cwd: f.cwd });
     });
     if (!hits.length) list.append(el('div', 'note', offered.length ? 'No matching folders.' : 'No recent folders.'));
-    const b = el('div', 'it');
+    const b = row('folder-opened', 'Browse…', '', 'any folder', browse);
     b.id = 'ns-browse';
-    b.setAttribute('role', 'option');
-    b.append(icon('folder-opened'), el('span', undefined, 'Browse…'), el('span', 'd'), el('span', 'r', 'any folder'));
-    b.addEventListener('click', browse);
     const g = el('div', 'grpl');
     g.append(b);
     list.append(g);
@@ -301,36 +297,34 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   };
 
   // Agent cards: a radio group with one tab stop; arrow keys move between the available ones.
-  const cards: { e: HTMLElement; id: (typeof c.agents)[number]['id']; ok: boolean }[] = [];
-  const pickAgent = (id: (typeof c.agents)[number]['id'], focus = false) => {
-    agent = id;
+  const cards: { e: HTMLElement; id: AgentId; ok: boolean }[] = [];
+  const paintCards = (focus = false) => {
     for (const k of cards) {
-      const on = k.id === id;
+      const on = k.id === agent;
       k.e.setAttribute('aria-checked', String(on));
       k.e.tabIndex = on ? 0 : -1;
       if (on && focus) k.e.focus();
     }
-    sync();
   };
+  const pickAgent = (id: AgentId) => { agent = id; paintCards(true); sync(); };
   for (const a of c.agents) {
-    const card = el('div', `card agent-card-${a.id}`);
+    const card = el('div', 'card');
     card.setAttribute('role', 'radio');
-    card.setAttribute('aria-checked', String(a.id === agent));
-    card.tabIndex = a.id === agent ? 0 : -1;
     if (!a.available) card.setAttribute('aria-disabled', 'true');
     const txt = el('span', 'txt');
     txt.append(el('span', 'nm', a.label), el('span', 'nt', a.note));
     card.append(agentIcon(a.id, false), txt, el('span', 'radio'));
-    if (a.available) card.addEventListener('click', () => pickAgent(a.id, true));
+    if (a.available) card.addEventListener('click', () => pickAgent(a.id));
     else card.addEventListener('mousedown', (e) => e.preventDefault()); // a card that cannot be picked does not take focus either
     cards.push({ e: card, id: a.id, ok: a.available });
     agents.append(card);
   }
+  paintCards();
   agents.addEventListener('keydown', (e) => {
     const ok = cards.map((k) => k.ok);
     const cur = cards.findIndex((k) => k.id === agent);
     const move = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 'next' : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 'prev' : null;
-    if (move) { e.preventDefault(); e.stopPropagation(); pickAgent(cards[nextSelectable(ok, cur, move)]!.id, true); }
+    if (move) { e.preventDefault(); e.stopPropagation(); pickAgent(cards[nextSelectable(ok, cur, move)]!.id); }
     else if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); }
   });
 
@@ -342,13 +336,12 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
   input.addEventListener('input', () => {
     draw();
     // Typing selects the first match, so Enter starts it; clearing the filter keeps the selection (or takes the top folder).
-    const top = rows.find((r) => r.cwd !== null)?.cwd ?? null;
-    if (input.value.trim() || folder === null) folder = top;
+    if (input.value.trim() || folder === null) folder = topFolder();
     onBrowse = folder === null; // nothing matches (or nothing is listed): Enter browses
     mark();
   });
   draw();
-  if (folder === null) folder = rows.find((r) => r.cwd !== null)?.cwd ?? null;
+  if (folder === null) folder = topFolder();
   onBrowse = folder === null; // no folder at all: Browse… is the only choice
   mark();
   // Opened from a folder's "+": the workspace is decided, so Enter (on Start) begins at once; otherwise type to find one.
@@ -366,7 +359,7 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     const inList = e.target === input;
     if (inList && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       // Every row, Browse… (last) included; up/down wrap around.
-      const i = rows.findIndex((r) => (r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder)));
+      const i = rows.findIndex(isOn);
       const n = i < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
       const r = rows[n]!;
       onBrowse = r.cwd === null;
@@ -403,7 +396,7 @@ function showPickerAttach(): void {
   const attach = () => { if (chosen.size) overlay.attach([...chosen]); };
   const ids: string[] = [];
   const draw = () => {
-    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd, agentInfo(m.agent).short));
+    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd, agentInfo(m.agent).label));
     const rows: HTMLElement[] = [];
     ids.length = 0;
     boxes.clear();

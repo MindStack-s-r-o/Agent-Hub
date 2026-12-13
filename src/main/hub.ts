@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
 import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
-import { startableAgent, type AgentId } from '../shared/agents.js';
+import { DEFAULT_AGENT, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { readWorktree } from './jsonl.js';
@@ -128,9 +128,6 @@ export class Hub extends EventEmitter {
   /** What is on screen and which chat the last click is still opening. */
   view(): { showing: Showing; opening: string | null; stopping: string[] } { return { showing: { ...this.showing }, opening: this.opening, stopping: [...this.stoppingNow] }; }
 
-  /** The folders of the new chats still waiting for a session id. */
-  pendingFolders(): string[] { return this.pending.map((p) => p.folder); }
-
   /** The new chats still waiting for a session id: folder and when it was asked for. */
   pendingChats(): { folder: string; requestedAt: number }[] { return this.pending.map((p) => ({ folder: p.folder, requestedAt: p.requestedAt })); }
 
@@ -248,7 +245,7 @@ export class Hub extends EventEmitter {
   }
 
   /** Starts a chat in `folder` on `agent` (only Claude Code can start one today). */
-  newSession(folder: string, agent: AgentId = 'claude'): Promise<string> {
+  newSession(folder: string, agent: AgentId = DEFAULT_AGENT): Promise<string> {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
     try { startableAgent(agent); } catch (e) { return Promise.reject(e); }
     this.userPicked = true;

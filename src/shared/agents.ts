@@ -8,8 +8,6 @@ export interface AgentInfo {
   id: AgentId;
   /** The name in the New Session dialog. */
   label: string;
-  /** The short name: a term the Attach filter matches, so typing "codex" lists the Codex chats. */
-  short: string;
   /** Whether a session can be started on it now. */
   available: boolean;
   /** One line under the name in the dialog. */
@@ -17,11 +15,11 @@ export interface AgentInfo {
 }
 
 export const AGENTS: readonly AgentInfo[] = [
-  { id: 'claude', label: 'Claude Code', short: 'Claude', available: true, note: 'Anthropic' },
-  { id: 'codex', label: 'Codex', short: 'Codex', available: false, note: 'Coming soon' },
+  { id: 'claude', label: 'Claude Code', available: true, note: 'Anthropic' },
+  { id: 'codex', label: 'Codex', available: false, note: 'Coming soon' },
 ];
 
-/** What every session saved before agents existed ran on, and what the dialog selects first. */
+/** What every session saved before agents existed ran on. */
 export const DEFAULT_AGENT: AgentId = 'claude';
 
 export const isAgentId = (v: unknown): v is AgentId => AGENTS.some((a) => a.id === v);
