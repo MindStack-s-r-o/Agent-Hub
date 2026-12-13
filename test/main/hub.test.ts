@@ -288,7 +288,7 @@ describe('selectSession', () => {
   it('opens the chat in the embedded view', async () => {
     await hub.selectSession(S);
     expect(d.shown).toBe(1);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('reveals the view only after the chat is open, and also when the open fails', async () => {
@@ -313,14 +313,14 @@ describe('selectSession', () => {
     expect(await hub.selectSession(S)).toBe('opened');
     expect(d.notes).toEqual(['This chat is also running elsewhere; opening it here too may conflict.']);
     expect(d.levels).toEqual(['warning']);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('does not warn for a chat running in the hub', async () => {
     registry = [run(10, S, CWD)];
     await hub.selectSession(S);
     expect(d.notes).toEqual([]);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('skips the slow process listing for a chat that is not running, and asks about the registry it read', async () => {
@@ -399,7 +399,7 @@ describe('the one embedded view', () => {
     expect(editorCalls()).toEqual([]);
     helpers.emit('hello', embedded, true);
     await new Promise((r) => setTimeout(r, 10));
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('re-opens nothing when no chat was ever selected', async () => {
@@ -434,7 +434,7 @@ describe('the one embedded view', () => {
 describe('newSession and refresh', () => {
   it('binds the new hub chat from the registry and drops the pending item', async () => {
     const id = await hub.newSession('C:\\Repos\\Demo');
-    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
     expect((await hub.list()).filter((i) => i.pendingId === id)).toHaveLength(1);
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
@@ -703,7 +703,7 @@ describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];
     expect(await hub.close(S)).toBe('closed');
-    expect(editorCalls()).toEqual([['close', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['close', { agent: 'claude', sessionId: S, folder: CWD }]]);
     expect(d.revealed).toBe(1);
   });
 
@@ -758,7 +758,7 @@ describe('close', () => {
     await hub.close(S);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
   });
 
   it('queues behind other editor commands', async () => {
@@ -806,7 +806,7 @@ it('opening and starting chats run in click order across folders', async () => {
   const first = hub.selectSession(S);
   await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled()); // S is already opening when the next clicks come
   await Promise.all([first, hub.selectSession(S2), hub.newSession('E:/Third')]);
-  expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }], ['new', { folder: 'E:/Third' }]]);
+  expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }], ['new', { agent: 'claude', folder: 'E:/Third' }]]);
 });
 
 describe('a click that a later click replaced', () => {
@@ -814,7 +814,7 @@ describe('a click that a later click replaced', () => {
     state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached', agent: 'claude' });
     const [a, b] = await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
     expect([a, b]).toEqual(['refused', 'opened']);
-    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S2, folder: 'D:/Other' }]]);
     expect(hub.view().opening).toBeNull();
   });
 });
@@ -979,11 +979,11 @@ describe('what reopenShowing re-opens', () => {
   it('follows a new chat once the registry gives it an id; nothing while it is only pending', async () => {
     await hub.newSession(CWD);
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
     registry = [run(10, S2, CWD)];
     await hub.refresh();
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { folder: CWD }], ['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }], ['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
   });
 
   it('a new chat replaces the previously selected one as the showing chat', async () => {
@@ -1620,7 +1620,7 @@ describe("capture never binds another agent's new chat", () => {
   it('a pending Codex chat past the scan grace is not bound to a Claude transcript in its folder, and costs no scan', async () => {
     codexStarts.on = true;
     await hub.newSession(CWD, 'codex');
-    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD }]]);
     const scan = vi.fn(async () => [claudeMeta(S2, 5000)]);
     d.index.scanAll = scan;
     nowMs += 31_000;
@@ -1684,7 +1684,7 @@ describe('a chat of an agent this version does not know', () => {
     state.update(S, { open: true });
     state.update(S2, { open: true });
     await hub.restore();
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
     expect(state.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
     expect(d.notes).toEqual([]);
   });

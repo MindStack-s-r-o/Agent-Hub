@@ -157,7 +157,8 @@ and `ELECTRON_RUN_AS_NODE` are inherited). Values starting with `-` are refused 
 WebSocket on 127.0.0.1; upgrades carrying an `Origin` header are rejected (blocks web pages in your
 browser); both sides prove they hold the token with HMACs over fresh nonces, **domain-separated** so the
 hub's reply can't be reflected back as a hello; the helper uses the `ws` library, which sends no Origin header. Session IDs
-are validated as UUIDs on both sides. The domain strings are `agent-hub/v2/…`, so a bridge left in your normal VS Code by
+are validated as UUIDs on both sides. `open`, `new` and `close` carry the chat's agent: the hub sends only one it can
+open, and the helper refuses a missing or unknown one and runs only Claude's. The domain strings are `agent-hub/v2/…`, so a bridge left in your normal VS Code by
 an old version fails the handshake.
 
 ### D16. View navigation and permissions — build

@@ -7,6 +7,8 @@ import { createHelperClient } from './client.js';
 import { createFolderHook } from './folders.js';
 import { createTerminals } from './terminals.js';
 import type { TabInfo } from '../../src/shared/types.js';
+import { agentInfo } from '../../src/shared/agents.js';
+import type { CmdArgs } from '../../src/shared/protocol.js';
 
 const HEAD_BYTES = 16 * 1024;
 const readHead = (file: string): string | null => {
@@ -28,6 +30,10 @@ const keepTab = (t: vscode.Tab) => isClaudeTab(t) || t.input instanceof vscode.T
   || (t.input instanceof vscode.TabInputTextDiff && DIFF_SCHEMES.includes(t.input.modified.scheme));
 const tabInfos = (): TabInfo[] =>
   vscode.window.tabGroups.all.flatMap((g) => g.tabs.filter(isClaudeTab).map((t) => ({ label: t.label, active: t.isActive, column: g.viewColumn })));
+// The client has checked that open, new and close name a known agent; only Claude's chats run here so far.
+const claudeOnly = (a: CmdArgs | undefined) => {
+  if (a?.agent !== 'claude') throw new Error(`${a?.agent ? agentInfo(a.agent).label : 'These'} chats cannot run in this editor yet`);
+};
 const openClaude = (sessionId: string | undefined) =>
   vscode.commands.executeCommand('claude-vscode.editor.open', sessionId, undefined, undefined, undefined, undefined, { programmatic: 'pin-to-panel' });
 
@@ -112,18 +118,21 @@ export function activate(context: vscode.ExtensionContext): void {
     windowId: randomUUID(),
     handlers: {
       open: async (args) => {
+        claudeOnly(args);
         if (args?.sessionId && args.folder) hook.remember(args.sessionId, args.folder);
         dbg(`open ${args?.sessionId} before tabs=`); // [DEBUG-st0p]
         await openClaude(args?.sessionId);
         dbg(`open ${args?.sessionId} after tabs=`); // [DEBUG-st0p]
       },
       new: async (args) => {
+        claudeOnly(args);
         if (!args?.folder) throw new Error('new: folder is required');
         await hook.openNew(args.folder, () => openClaude(undefined));
       },
       closeAllClaude,
       closeFiles,
       close: async (a) => {
+        claudeOnly(a);
         if (a?.folder) hook.remember(a.sessionId!, a.folder);
         return close(a!.sessionId!);
       },

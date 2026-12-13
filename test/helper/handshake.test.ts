@@ -49,20 +49,20 @@ describe('createHelperClient', () => {
     const conn = await hello;
     expect(conn.windowId).toBe('w1');
 
-    await expect(conn.call('open', { sessionId: UUID })).rejects.toThrow(/folder is required/);
+    await expect(conn.call('open', { agent: 'claude', sessionId: UUID })).rejects.toThrow(/folder is required/);
     expect(h.open).not.toHaveBeenCalled();
     await expect(conn.call('open', { sessionId: 'bad' })).rejects.toThrow();
-    await expect(conn.call('open', { sessionId: UUID, folder: '-x' })).rejects.toThrow(/Folder/);
-    await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBe('opened');
+    await expect(conn.call('open', { agent: 'claude', sessionId: UUID, folder: '-x' })).rejects.toThrow(/Folder/);
+    await expect(conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() })).resolves.toBe('opened');
     expect(h.open).toHaveBeenCalledTimes(1);
     await expect(conn.call('listTabs')).resolves.toEqual([{ label: 'Claude', active: true, column: 1 }]);
-    await expect(conn.call('close', { sessionId: UUID, folder: os.tmpdir() })).resolves.toBe(1);
+    await expect(conn.call('close', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() })).resolves.toBe(1);
     await expect(conn.call('close', { sessionId: 'x', folder: os.tmpdir() })).rejects.toThrow(/UUID/);
     expect(h.close).toHaveBeenCalledTimes(1);
     await expect(conn.call('nope' as never)).rejects.toThrow(/unknown/i);
-    await expect(conn.call('new')).rejects.toThrow(/folder/i);
+    await expect(conn.call('new', { agent: 'claude' })).rejects.toThrow(/folder/i);
     h.new.mockRejectedValueOnce(new Error('boom'));
-    await expect(conn.call('new', { folder: os.tmpdir() })).rejects.toThrow('boom');
+    await expect(conn.call('new', { agent: 'claude', folder: os.tmpdir() })).rejects.toThrow('boom');
     expect(onHello).toHaveBeenCalledTimes(1);
 
     const tabs = new Promise((res) => server.once('tabsChanged', (_c, t) => res(t)));
@@ -104,7 +104,7 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h, { onHello: () => new Promise<void>((res) => setTimeout(() => { events.push('setup done'); res(); }, 300)) });
     const conn = await hello;
-    await conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
+    await conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() });
     expect(events).toEqual(['setup done', 'open']);
   });
 
@@ -127,8 +127,8 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     const conn = await hello;
-    const p1 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
-    const p2 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
+    const p1 = conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() });
+    const p2 = conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() });
     await vi.waitFor(() => expect(events).toEqual(['start1']));
     await new Promise((r) => setTimeout(r, 150));
     expect(events).toEqual(['start1']);
@@ -147,8 +147,8 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     const conn = await hello;
-    await expect(conn.call('open', { sessionId: UUID, folder: os.tmpdir() }, 100)).rejects.toThrow(/timeout/);
-    const p2 = conn.call('open', { sessionId: UUID, folder: os.tmpdir() });
+    await expect(conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() }, 100)).rejects.toThrow(/timeout/);
+    const p2 = conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() });
     await new Promise((r) => setTimeout(r, 150));
     expect(events).toEqual(['start1']);
     release1();
@@ -163,8 +163,26 @@ describe('createHelperClient', () => {
     client(h);
     const conn = await hello;
     const missing = String.raw`C:\no\such\folder-` + Date.now();
-    await expect(conn.call('open', { sessionId: UUID, folder: missing })).rejects.toThrow('Folder not found: ' + missing);
+    await expect(conn.call('open', { agent: 'claude', sessionId: UUID, folder: missing })).rejects.toThrow('Folder not found: ' + missing);
     expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it('open, new and close require a known agent, checked before anything runs', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const folder = String.raw`C:\Repos\Demo`;
+    for (const agent of [undefined, 'gemini', 'Claude', 5]) {
+      const a = { agent: agent as never, folder };
+      await expect(conn.call('open', { ...a, sessionId: UUID })).rejects.toThrow('open: agent must be a known agent');
+      await expect(conn.call('close', { ...a, sessionId: UUID })).rejects.toThrow('close: agent must be a known agent');
+      await expect(conn.call('new', a)).rejects.toThrow('new: agent must be a known agent');
+    }
+    expect(h.open).not.toHaveBeenCalled();
+    expect(h.close).not.toHaveBeenCalled();
+    expect(h.new).not.toHaveBeenCalled();
   });
 
   it('terminal requires a UUID and an existing folder', async () => {
@@ -215,7 +233,7 @@ describe('createHelperClient', () => {
     const hello = onceHello();
     client(h);
     const conn = await hello;
-    void conn.call('open', { sessionId: UUID, folder: os.tmpdir() }, 100).catch(() => { /* timeout */ });
+    void conn.call('open', { agent: 'claude', sessionId: UUID, folder: os.tmpdir() }, 100).catch(() => { /* timeout */ });
     await vi.waitFor(() => expect(h.open).toHaveBeenCalledTimes(1));
     await expect(conn.call('terminals', undefined, 2000)).resolves.toEqual([{ sessionId: UUID, busy: false }]);
   });

@@ -1,11 +1,13 @@
 // Bundled into the helper extension: node:crypto only, no electron / ws / src/main imports.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { TabInfo } from './types.js';
+import type { AgentId } from './agents.js';
 
 export type Command = 'open' | 'new' | 'closeAllClaude' | 'close' | 'listTabs' | 'closeFiles'
   | 'terminal' | 'showTerminal' | 'closeTerminal' | 'closeAllTerminals' | 'restartTerminal' | 'terminals';
-// from: the chat's old session id (restartTerminal); sessionId is then the new one.
-export interface CmdArgs { sessionId?: string; folder?: string; visible?: boolean; from?: string }
+// from: the chat's old session id (restartTerminal); sessionId is then the new one. agent: the chat's agent, required by
+// open, new and close (the helper refuses them without a known one, and runs Claude's only).
+export interface CmdArgs { sessionId?: string; folder?: string; visible?: boolean; from?: string; agent?: AgentId }
 export type HelperToHub =
   | { type: 'challenge'; nonce: string }
   | { type: 'hello'; mac: string; windowId: string }

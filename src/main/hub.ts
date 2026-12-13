@@ -172,7 +172,7 @@ export class Hub extends EventEmitter {
       // The user picked a chat meanwhile: the reopens after it covered it, so put it back on screen.
       const picked = this.userPicked && this.d.state.state.sessions.find((s) => s.sessionId === this.showing.sessionId);
       const agent = picked && this.agentOf(picked); // the user opened it, so its agent can be opened
-      if (picked && agent) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { sessionId: picked.sessionId, folder: picked.cwd })));
+      if (picked && agent) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { agent, sessionId: picked.sessionId, folder: picked.cwd })));
       await this.serial(EMBEDDED, () => this.showTerminalFor(this.showing.sessionId));
     })();
   }
@@ -193,7 +193,7 @@ export class Hub extends EventEmitter {
         // Open in VS Code by now: opening it here too would make two editors write one chat.
         if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
         this.stopping.delete(sessionId);
-        await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
+        await this.inEmbedded((c) => c.call('open', { agent, sessionId, folder: s.cwd }));
         if (!this.userPicked) this.setShowing(sessionId); // a chat the user picked stays the one that counts as shown
       } catch (e) {
         if (s) s.open = false;
@@ -220,7 +220,8 @@ export class Hub extends EventEmitter {
   /** 'refused': the chat is open elsewhere, or its agent cannot be opened (warned). Throws when the open fails. */
   async selectSession(sessionId: string): Promise<OpenOutcome> {
     const s = this.session(sessionId);
-    try { openableAgent(s.agent); } catch (e) {
+    let agent: AgentId;
+    try { agent = openableAgent(s.agent); } catch (e) {
       this.d.ui.notify('warning', e instanceof Error ? e.message : String(e)); // no helper command: the helper would read it as Claude's
       return 'refused';
     }
@@ -240,7 +241,7 @@ export class Hub extends EventEmitter {
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
       await this.rememberPanel();
-      await this.inEmbedded((c) => c.call('open', { sessionId, folder: s.cwd }));
+      await this.inEmbedded((c) => c.call('open', { agent, sessionId, folder: s.cwd }));
       this.setShowing(sessionId);
       await this.showTerminalFor(sessionId);
       this.d.state.update(sessionId, { attention: false });
@@ -265,7 +266,7 @@ export class Hub extends EventEmitter {
     return this.serial(EMBEDDED, async () => {
       try {
         await this.rememberPanel(); // the chat on screen is about to leave it
-        await this.inEmbedded((c) => c.call('new', { folder }));
+        await this.inEmbedded((c) => c.call('new', { agent, folder }));
         this.showing = { pendingId: p.pendingId };
         await this.showTerminalFor(undefined);
       } catch (e) {
@@ -436,7 +437,7 @@ export class Hub extends EventEmitter {
     const chatBusy = mine.some((r) => r.status === 'busy'), termBusy = term?.busy === true;
     if (ask && (chatBusy || termBusy) && await this.d.ui.confirm(chatBusy && termBusy ? ask.both : chatBusy ? ask.chat : ask.terminal, ask.buttons) !== 0) return 'cancelled';
     await this.rememberPanel(); // a panel the user closed with its x is hidden for the chat on screen, whichever chat stops
-    if (mine.length) await this.stopLive(sessionId, s.cwd);
+    if (mine.length) await this.stopLive(sessionId, s.cwd, 'claude');
     if (term) await this.endTerminal(sessionId);
     // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
     await this.showTerminalFor(this.showing.sessionId);
@@ -444,12 +445,12 @@ export class Hub extends EventEmitter {
   }
 
   /** The part of stop() for a chat running in the hub editor. */
-  private async stopLive(sessionId: string, folder: string): Promise<void> {
+  private async stopLive(sessionId: string, folder: string, agent: AgentId): Promise<void> {
     this.stopping.add(sessionId);
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {
-      await this.inEmbedded(async (c) => { await c.call('close', { sessionId, folder }); });
+      await this.inEmbedded(async (c) => { await c.call('close', { agent, sessionId, folder }); });
     } catch (e) {
       this.stopping.delete(sessionId); // still running: its end of work stays news
       throw e;
