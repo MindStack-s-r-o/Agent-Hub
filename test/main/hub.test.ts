@@ -1655,6 +1655,57 @@ describe("capture never binds another agent's new chat", () => {
   });
 });
 
+describe('a chat of an agent this version does not know', () => {
+  const S3 = '33333333-3333-4333-8333-333333333333';
+  const UNSUPPORTED = "This chat's agent is not supported by this version of the hub.";
+  beforeEach(() => { state.addSession({ sessionId: S2, cwd: CWD, origin: 'created', agent: 'gemini' }); });
+
+  it('lists as saved, not as Claude', async () => {
+    expect((await hub.list()).find((i) => i.sessionId === S2)).toMatchObject({ agent: 'gemini', state: 'stopped', live: false });
+  });
+
+  it('cannot be opened: selecting it warns and sends no helper command', async () => {
+    expect(await hub.selectSession(S2)).toBe('refused');
+    expect(d.notes).toEqual([UNSUPPORTED]);
+    expect(d.levels).toEqual(['warning']);
+    expect(embedded!.calls).toEqual([]);
+    expect(d.shown).toBe(0);
+    expect(hub.view()).toEqual({ showing: {}, opening: null, stopping: [] });
+  });
+
+  it('nor a saved Codex chat while Codex is not available', async () => {
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    expect(await hub.selectSession(S3)).toBe('refused');
+    expect(d.notes).toEqual(['Codex sessions are not available yet']);
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('is not reopened by restore, and the others still are', async () => {
+    state.update(S, { open: true });
+    state.update(S2, { open: true });
+    await hub.restore();
+    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('a Claude registry entry with its id is not stopped as its chat, and it can still be archived and detached', async () => {
+    registry = [run(10, S2, CWD, 'busy')];
+    expect(await hub.close(S2)).toBe('none');
+    expect(editorCalls()).toEqual([]);
+    await hub.archive(S2);
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.archived).toBe(true);
+    await hub.detach(S2);
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+  });
+
+  it('attach refuses its id under another agent and adds nothing of that batch', async () => {
+    await expect(hub.attach([{ sessionId: S3, cwd: CWD, agent: 'claude' }, { sessionId: S2, cwd: CWD, agent: 'claude' }]))
+      .rejects.toThrow('already in the hub under another agent');
+    expect(state.state.sessions.map((s) => [s.sessionId, s.agent])).toEqual([[S, 'claude'], [S2, 'gemini']]);
+  });
+});
+
 describe('listItem', () => {
   it('builds the row from the session, its meta and state', () => {
     const s = state.state.sessions[0]!;

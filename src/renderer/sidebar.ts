@@ -95,6 +95,8 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     row.append(st, el('span', 'title', title));
     const meta = el('span', 'meta');
     const agent = agentInfo(i.agent);
+    // An agent this version does not know: greyed; selecting it only says so (Hub.selectSession).
+    if (agent.id === null) row.classList.add('unknown-agent');
     meta.append(agentIcon(agent.id));
     if (busyLabel) meta.append(el('span', 'working', busyLabel));
     else {
@@ -102,7 +104,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     }
     row.append(meta);
     const ago = /^\d+ /.test(rt) ? `${rt} ago` : rt === 'now' ? 'just now' : rt;
-    row.title = `${title}\n${i.cwd}\n${agent.label} · ${words} · last activity ${ago}`;
+    row.title = `${title}\n${i.cwd}\n${agent.id === null ? `${agent.label} "${i.agent}"` : agent.label} · ${words} · last activity ${ago}`;
     if (i.sessionId) {
       const entries = (i.archived ? archivedMenu : sessionMenu)({ live: i.live, ready: s.ready, vsCode: s.vsCode });
       const acts = el('span', 'actions');

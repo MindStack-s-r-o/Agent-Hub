@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
 import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
-import { DEFAULT_AGENT, startableAgent, type AgentId } from '../shared/agents.js';
+import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { readWorktree } from './jsonl.js';
@@ -171,7 +171,8 @@ export class Hub extends EventEmitter {
       for (const id of order) await this.reopen(id);
       // The user picked a chat meanwhile: the reopens after it covered it, so put it back on screen.
       const picked = this.userPicked && this.d.state.state.sessions.find((s) => s.sessionId === this.showing.sessionId);
-      if (picked) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { sessionId: picked.sessionId, folder: picked.cwd })));
+      const agent = picked && this.agentOf(picked); // the user opened it, so its agent can be opened
+      if (picked && agent) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { sessionId: picked.sessionId, folder: picked.cwd })));
       await this.serial(EMBEDDED, () => this.showTerminalFor(this.showing.sessionId));
     })();
   }
@@ -182,6 +183,8 @@ export class Hub extends EventEmitter {
       try {
         if (!s) return; // detached meanwhile
         if (s.archived) { s.open = false; return; } // archived meanwhile: archiving stops a chat, so it stays stopped
+        const agent = this.agentOf(s);
+        if (!agent) { s.open = false; return; } // an agent this version cannot open: it stays stopped, without a message per chat
         if (this.userPicked && this.showing.sessionId === sessionId) return; // the user opened it already
         // A new chat is on screen and has no id to switch back to yet: leave the rest stopped rather than cover it.
         if (this.showing.pendingId) { s.open = false; return; }
@@ -214,9 +217,13 @@ export class Hub extends EventEmitter {
     this.d.state.state.lastShown = sessionId;
   }
 
-  /** 'refused': the chat is open elsewhere (warned). Throws when the open fails. */
+  /** 'refused': the chat is open elsewhere, or its agent cannot be opened (warned). Throws when the open fails. */
   async selectSession(sessionId: string): Promise<OpenOutcome> {
     const s = this.session(sessionId);
+    try { openableAgent(s.agent); } catch (e) {
+      this.d.ui.notify('warning', e instanceof Error ? e.message : String(e)); // no helper command: the helper would read it as Claude's
+      return 'refused';
+    }
     this.userPicked = true;
     const token = ++this.openSeq;
     this.opening = sessionId;
@@ -359,6 +366,8 @@ export class Hub extends EventEmitter {
     for (const { sessionId, cwd, agent } of ids) {
       if (!isUuid(sessionId) || typeof cwd !== 'string' || !cwd) throw new Error('Invalid session');
       startableAgent(agent);
+      // Checked before any is added, so a refused batch adds none (addSession refuses it too).
+      if (this.d.state.state.sessions.some((s) => s.sessionId === sessionId && s.agent !== agent)) throw new Error('This chat is already in the hub under another agent');
     }
     for (const { sessionId, cwd, agent } of ids) {
       this.detached.delete(sessionId);
@@ -419,7 +428,8 @@ export class Hub extends EventEmitter {
     const s = this.session(sessionId);
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
-    const mine = running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid));
+    // Claude's registry lists only Claude chats: another agent's chat never matches an entry there, whatever its id.
+    const mine = s.agent === 'claude' ? running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid)) : [];
     // A terminal the helper cannot report on is treated as absent: stopping goes ahead without it.
     const term = (await this.terminals().catch((): TerminalInfo[] => [])).find((t) => t.sessionId === sessionId);
     if (!mine.length && !term) return 'none';
@@ -680,6 +690,11 @@ export class Hub extends EventEmitter {
   /** Closes the editors opened beside the chats (see the helper's closeFiles). No helper connection: nothing is open.
    *  The default timeout, not term()'s: the helper queues it behind a chat that is still opening. */
   closeFiles(): Promise<unknown> { return Promise.resolve(this.d.helpers.get()?.call('closeFiles')); }
+
+  /** The saved chat's agent when the hub can open it, else null (unknown, or not available yet). */
+  private agentOf(s: HubSession): AgentId | null {
+    try { return openableAgent(s.agent); } catch { return null; }
+  }
 
   private session(sessionId: string) {
     if (!isUuid(sessionId)) throw new Error('Invalid session id');

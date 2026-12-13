@@ -116,6 +116,24 @@ describe('StateStore', () => {
     expect(runs).toBe(1);
   });
 
+  it("keeps a chat's unknown agent as saved, through the migration and a save, never rewritten to Claude", async () => {
+    const f = tmp + '\\state.json';
+    const session = { sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created', agent: 'gemini' };
+    await fs.writeFile(f, JSON.stringify({ port: null, sessions: [session], prefs: {}, __internal__: { migrations: { version: '0.1.10' } } }));
+    const s = await StateStore.load(f);
+    expect(s.state.sessions).toEqual([session]);
+    await s.save();
+    expect((await StateStore.load(f)).state.sessions).toEqual([session]);
+    await expect(fs.access(f + '.bad-1')).rejects.toThrow();
+  });
+
+  it('addSession refuses an id already saved under another agent, and keeps the saved one', async () => {
+    const s = await StateStore.load(tmp + '\\state.json');
+    s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'attached', agent: 'gemini' });
+    expect(() => s.addSession({ sessionId: 'a', cwd: 'C:\\x', origin: 'created', agent: 'claude' })).toThrow('already in the hub under another agent');
+    expect(s.state.sessions).toEqual([expect.objectContaining({ sessionId: 'a', agent: 'gemini', origin: 'attached' })]);
+  });
+
   it('loads a state whose prefs.theme is unknown without treating it as corrupt', async () => {
     const f = tmp + '\\state.json';
     const session = { sessionId: 'a', cwd: 'C:\\x', addedAt: 't', archived: false, origin: 'created', agent: 'claude' };

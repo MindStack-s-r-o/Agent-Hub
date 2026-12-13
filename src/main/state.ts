@@ -24,7 +24,8 @@ export const MIGRATIONS: NonNullable<Options<HubState>['migrations']> = {
 
 const defaults = (): HubState => ({ port: null, sessions: [], prefs: {} });
 
-// Throws on anything that is not a well-formed state, so load() treats it like corrupt JSON.
+// Throws on anything that is not a well-formed state, so load() treats it like corrupt JSON. A session's `agent` is not
+// checked: one this version does not know is kept as saved (a newer hub's), never rewritten to Claude.
 function parseState(text: string): void {
   const j = JSON.parse(text);
   const obj = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -67,8 +68,10 @@ export class StateStore {
 
   get state(): HubState { return this._state; }
 
+  /** An id already saved is kept as it is; saved under another agent it is refused (two agents' chats never merge). */
   addSession(s: Omit<HubSession, 'addedAt' | 'archived'>): HubSession {
     const existing = this._state.sessions.find((x) => x.sessionId === s.sessionId);
+    if (existing && existing.agent !== s.agent) throw new Error(`This chat is already in the hub under another agent (${String(existing.agent)})`);
     if (existing) return existing;
     const added: HubSession = { ...s, addedAt: new Date().toISOString(), archived: false };
     this._state.sessions.push(added);

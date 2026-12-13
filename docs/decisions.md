@@ -399,6 +399,10 @@ dialog: they differ per agent and the agent's own chat sets them.
   were tried first and read as less clear), and Attach is one list
   over every agent the hub reads (only Claude's transcripts today). The dialog's agent cards carry the same icon beside the
   name, not a second label.
+- A chat's agent is kept as saved. One this version does not know (a newer hub's, or a hand edit) is never read as
+  Claude: its row shows "Unknown agent" (a plain ring, greyed), selecting it only says the agent is not supported, restore
+  skips it, and the hub sends the helper no command for it; Archive and Detach still work. A saved Codex chat is refused
+  the same way while Codex is not available. An id already saved under one agent is not added under another.
 - Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
   too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
 - **Not yet:** a first message typed in the dialog. Passing it needs the pinned extension's `claude-vscode.editor.open`

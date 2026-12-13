@@ -1,8 +1,11 @@
-import type { AgentId } from './agents.js';
+import type { AgentId, SavedAgent } from './agents.js';
 import type { ThemePref } from './theme.js';
-/** open/working: as of the last capture (restored on start); attention: the chat needs the user's look (orange "!"). agent: what the chat runs on. */
+/**
+ * open/working: as of the last capture (restored on start); attention: the chat needs the user's look (orange "!"). agent:
+ * what the chat runs on, as saved: one this version does not know is kept, shown as "Unknown agent" and never opened.
+ */
 export interface HubSession {
-  sessionId: string; cwd: string; addedAt: string; archived: boolean; origin: 'created' | 'attached'; agent: AgentId;
+  sessionId: string; cwd: string; addedAt: string; archived: boolean; origin: 'created' | 'attached'; agent: SavedAgent;
   open?: boolean; working?: boolean; attention?: boolean;
 }
 /** lastShown: the chat the editor showed last; restore opens it last so it ends up on screen. */
@@ -10,7 +13,7 @@ export interface HubState { port: number | null; sessions: HubSession[]; prefs: 
 export interface SessionMeta { sessionId: string; agent: AgentId; file: string; cwd: string | null; title: string | null; entrypoint: string | null; lastActivity: number; apiError: boolean }
 export interface RunningSession { pid: number; sessionId: string; cwd: string; entrypoint: string | null; status: string; updatedAt: number }
 export type ChatState = 'stopped' | 'idle' | 'working' | 'interaction' | 'error';
-export interface HubListItem { sessionId: string | null; pendingId: string | null; agent: AgentId; cwd: string; workspaceName: string; title: string; lastActivity: number;
+export interface HubListItem { sessionId: string | null; pendingId: string | null; agent: SavedAgent; cwd: string; workspaceName: string; title: string; lastActivity: number;
   /** When the chat joined the hub: the list's order, so agents at work never move a row (lastActivity is display only). */
   addedAt: number; archived: boolean; state: ChatState;
   /** The chat runs in the hub editor (a process to Stop); `state` alone cannot say: a saved attention flag also reads 'interaction'. */
