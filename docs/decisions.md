@@ -42,7 +42,8 @@ tail of each session file; the live registry `~\.claude\sessions\<pid>.json`).
 ### D11. Identify new chats via Claude's live registry — build
 `claude-vscode.editor.open` returns no session ID. The hub binds a new chat by matching registry entries
 whose process is inside the hub's own editor-server process tree and whose folder matches. This also keeps
-chats started in your normal VS Code out of the hub's list. A session-file scan is a throttled fallback.
+chats started in your normal VS Code out of the hub's list. A session-file scan is a throttled fallback. Both bind only
+Claude's pending chats: a new chat of another agent is never bound to a Claude chat in its folder.
 
 ### D12. Fixed editor port — build
 The extension keys saved state by `remoteName` (which includes the port) and browser storage is

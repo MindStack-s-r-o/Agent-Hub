@@ -13,7 +13,7 @@ import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { SessionIndex } from './sessionIndex.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
-import { matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
+import { boundByClaude, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
 export interface HubDeps {
   state: StateStore; index: Pick<SessionIndex, 'meta' | 'scanAll' | 'running'>;
@@ -560,13 +560,14 @@ export class Hub extends EventEmitter {
     const matches = matchNewChats(this.pending, running, hubPids, known);
     const bound = new Set<string>();
     for (const m of matches) {
-      // Claude's registry lists only Claude chats (a /clear restart has no pending row).
+      // Claude's registry lists only Claude chats and matchNewChats offers it only Claude's pending ones (a /clear restart has no pending row).
       this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created', agent: 'claude' });
       known.add(m.sessionId);
       if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
       else this.cleared(m.sessionId, running, hubPids);
     }
-    const unbound = this.pending.filter((p) => !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
+    // Claude transcripts bind only Claude's pending chats: another agent's waits for its own source, without a scan.
+    const unbound = this.pending.filter((p) => boundByClaude(p) && !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
     if (unbound.length && now - this.lastScan >= SCAN_EVERY_MS) {
       this.lastScan = now;
       // Chats the registry puts outside the hub (normal VS Code) must never be adopted by the jsonl guess.
@@ -576,7 +577,7 @@ export class Hub extends EventEmitter {
         const id = matchNewChatFromJsonl(p, metas, known);
         const cwd = id && metas.find((m) => m.sessionId === id)?.cwd;
         if (!id || !cwd) continue;
-        this.d.state.addSession({ sessionId: id, cwd, origin: 'created', agent: p.agent });
+        this.d.state.addSession({ sessionId: id, cwd, origin: 'created', agent: 'claude' }); // a Claude transcript
         known.add(id);
         bound.add(p.pendingId);
         this.promote(p.pendingId, id);

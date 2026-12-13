@@ -61,6 +61,19 @@ describe('matchNewChats', () => {
     expect(matchNewChats([], running.reverse(), new Set([1]), new Set())).toHaveLength(1);
   });
 
+  it("never offers another agent's pending chat to Claude's registry, even when it is older", () => {
+    const pending: PendingChat[] = [
+      { pendingId: 'codex', folder: 'C:\\Repos\\Demo', requestedAt: 50, agent: 'codex' },
+      { pendingId: 'claude', folder: 'C:\\Repos\\Demo', requestedAt: 100, agent: 'claude' },
+    ];
+    const running = [run(1, 'A', 'C:\\Repos\\Demo'), run(2, 'B', 'C:\\Repos\\Demo')];
+    expect(matchNewChats(pending, running, new Set([1, 2]), new Set())).toEqual([
+      { pendingId: 'claude', sessionId: 'A', cwd: 'C:\\Repos\\Demo' },
+      { pendingId: null, sessionId: 'B', cwd: 'C:\\Repos\\Demo' },
+    ]);
+    expect(matchNewChats([pending[0]], running.slice(0, 1), new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'A', cwd: 'C:\\Repos\\Demo' }]);
+  });
+
   it('does not bind across folders', () => {
     expect(matchNewChats(P, [run(1, 'X', 'C:\\Repos\\Other')], new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'X', cwd: 'C:\\Repos\\Other' }]);
   });
@@ -75,6 +88,12 @@ describe('matchNewChatFromJsonl', () => {
     const metas = [meta('old', 'c:/repos/demo', 50), meta('known', 'c:/repos/demo', 150), meta('cli', 'c:/repos/demo', 150, 'cli'),
       meta('other', 'c:/repos/x', 150), meta('nocwd', null, 150)];
     expect(matchNewChatFromJsonl(P[0], metas, new Set(['known']))).toBeNull();
+  });
+
+  it("binds no Claude transcript to another agent's pending chat, and no other agent's transcript to Claude's", () => {
+    const codex: PendingChat = { ...P[0], agent: 'codex' };
+    expect(matchNewChatFromJsonl(codex, [meta('J', 'c:/repos/demo', 150)], new Set())).toBeNull();
+    expect(matchNewChatFromJsonl(P[0], [{ ...meta('X', 'c:/repos/demo', 150), agent: 'codex' }], new Set())).toBeNull();
   });
 
   it('picks the newest candidate', () => {

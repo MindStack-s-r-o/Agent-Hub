@@ -12,6 +12,13 @@ import type { HelperConn } from '../../src/main/helperServer.js';
 import { addWorktree, makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
 
+// No build can start a Codex chat yet; the capture tests stand in for the one that will (codexStarts.on).
+const codexStarts = vi.hoisted(() => ({ on: false }));
+vi.mock('../../src/shared/agents.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/shared/agents.js')>();
+  return { ...real, startableAgent: (v: unknown) => (codexStarts.on && v === 'codex' ? 'codex' : real.startableAgent(v)) };
+});
+
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
 const CWD = 'C:\\Repos\\Demo';
@@ -50,6 +57,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached', agent: 'claude' });
+  codexStarts.on = false;
   embedded = conn();
   termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
   nowMs = 1000; registry = []; focusedFlag = true;
@@ -1601,6 +1609,49 @@ describe('chat terminal', () => {
       expect(asked).toEqual([]);
       expect(await hub.terminalBusy(S)).toBe(false);
     });
+  });
+});
+
+describe("capture never binds another agent's new chat", () => {
+  const claudeMeta = (sessionId: string, lastActivity: number): SessionMeta =>
+    ({ sessionId, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity, apiError: false, agent: 'claude' });
+  const pendingRows = async () => (await hub.list()).filter((i) => i.pendingId).map((i) => i.agent);
+
+  it('a pending Codex chat past the scan grace is not bound to a Claude transcript in its folder, and costs no scan', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    const scan = vi.fn(async () => [claudeMeta(S2, 5000)]);
+    d.index.scanAll = scan;
+    nowMs += 31_000;
+    await hub.refresh();
+    expect(scan).not.toHaveBeenCalled();
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect(await pendingRows()).toEqual(['codex']);
+  });
+
+  it('a new Claude chat in the registry binds the pending Claude chat, not an older pending Codex chat in the same folder', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    nowMs += 1000;
+    const claude = await hub.newSession(CWD);
+    registry = [run(10, S2, CWD)];
+    await hub.refresh();
+    expect(state.state.sessions.find((s) => s.sessionId === S2)).toMatchObject({ origin: 'created', agent: 'claude' });
+    expect(hub.view().showing).toEqual({ sessionId: S2 }); // the Claude chat on screen was promoted
+    expect((await hub.list()).some((i) => i.pendingId === claude)).toBe(false);
+    expect(await pendingRows()).toEqual(['codex']);
+  });
+
+  it('the jsonl fallback still binds a pending Claude chat beside a pending Codex chat, and only that one', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    await hub.newSession(CWD);
+    nowMs += 31_000;
+    d.index.scanAll = async () => [claudeMeta(S2, 2000), claudeMeta('33333333-3333-4333-8333-333333333333', 1500)];
+    await hub.refresh();
+    expect(state.state.sessions.map((s) => [s.sessionId, s.agent])).toEqual([[S, 'claude'], [S2, 'claude']]);
+    expect(await pendingRows()).toEqual(['codex']);
   });
 });
 
