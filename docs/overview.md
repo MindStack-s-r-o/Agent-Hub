@@ -9,7 +9,7 @@ all your local workspaces and both of your Claude accounts, into one window:
   File / View / Help menus and the folder of the chat on screen with an Open Folder in VS Code button. The sidebar
   has New Session and Attach Existing Chats, then your chats grouped by folder (Sessions), and a collapsed Archived
   group. Archive stops a running chat first and moves it; Unarchive, Detach and Stop are on the row. Each row has a
-  small tag naming the agent the chat runs on (Claude today; Codex is planned). New Session opens a dialog that asks for
+  small icon of the agent the chat runs on (Claude today; Codex is planned). New Session opens a dialog that asks for
   the workspace and the agent (D41).
 - **Chat panel:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
   hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside

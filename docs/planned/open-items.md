@@ -16,7 +16,7 @@ which an automated run doesn't have:
 - The chat terminal (25 to 32): all of it needs live chats, and `/clear`, the Czech and Hungarian Ctrl+` and Task Manager
   checks need the owner's desktop.
 - All of V1–V8 (Agents-window look).
-- The New Session dialog (4a), the agent tag on rows and in Attach (4, 14), and the 0.1.11 migration of a real
+- The New Session dialog (4a), the agent icon on rows and in Attach (4, 14), and the 0.1.11 migration of a real
   `state.json` with archived chats (D41). Checked only in unit tests and a browser rendering of the dialog.
 - Resuming `sdk-py` and `sdk-cli` chats (D23). Attach hides `sdk-cli` chats until one is verified.
 

@@ -1,4 +1,5 @@
 import { agentInfo } from '../shared/agents.js';
+import { agentIcon } from './agentIcon.js';
 import { relTime } from '../shared/listModel.js';
 import { BAR_NAMES, clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView, SessionMeta } from '../shared/types.js';
@@ -317,10 +318,9 @@ function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): vo
     card.setAttribute('aria-checked', String(a.id === agent));
     card.tabIndex = a.id === agent ? 0 : -1;
     if (!a.available) card.setAttribute('aria-disabled', 'true');
-    const dot = el('span', 'radio');
     const txt = el('span', 'txt');
     txt.append(el('span', 'nm', a.label), el('span', 'nt', a.note));
-    card.append(dot, txt, el('span', `agent agent-${a.id}`, a.short));
+    card.append(agentIcon(a.id, false), txt, el('span', 'radio'));
     if (a.available) card.addEventListener('click', () => pickAgent(a.id, true));
     else card.addEventListener('mousedown', (e) => e.preventDefault()); // a card that cannot be picked does not take focus either
     cards.push({ e: card, id: a.id, ok: a.available });
@@ -416,7 +416,7 @@ function showPickerAttach(): void {
       ids.push(m.sessionId);
       const a = agentInfo(m.agent);
       const r = row(cb, m.title ?? 'Untitled chat', folderName(m.cwd ?? ''), relTime(m.lastActivity, Date.now()), () => toggle(m.sessionId), `${m.cwd ?? ''}\n${a.label}`);
-      r.querySelector('.r')!.before(el('span', `agent agent-${a.id}`, a.short));
+      cb.after(agentIcon(a.id));
       r.setAttribute('aria-selected', String(cb.checked));
       rows.push(r);
     }

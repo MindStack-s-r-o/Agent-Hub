@@ -1,5 +1,6 @@
 import { buildTree, counts, relTime, stateWords, type Filter, type TreeNode } from '../shared/listModel.js';
 import { agentInfo } from '../shared/agents.js';
+import { agentIcon } from './agentIcon.js';
 import { archivedMenu, rowButtons, sessionMenu } from '../shared/menus.js';
 import type { ActionId } from '../shared/menus.js';
 import type { ChatState, HubListItem, HubSnapshot } from '../shared/types.js';
@@ -94,7 +95,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     row.append(st, el('span', 'title', title));
     const meta = el('span', 'meta');
     const agent = agentInfo(i.agent);
-    meta.append(el('span', `agent agent-${agent.id}`, agent.short));
+    meta.append(agentIcon(agent.id));
     if (busyLabel) meta.append(el('span', 'working', busyLabel));
     else {
       meta.append(el('span', i.state === 'working' ? 'working' : i.state === 'interaction' ? 'needs' : i.state === 'error' ? 'err' : '', words), el('span', 'dot', '·'), el('span', undefined, pendingNew ? 'now' : rt));

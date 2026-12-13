@@ -34,7 +34,7 @@ Setup for the whole run:
    its own folder.
 
 4. New Session in a scratch folder: the new chat's transcript lands under that folder's project directory
-   (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title and a Claude tag, and the first
+   (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title and the Claude icon, and the first
    message streams.
 
 4a. The New Session dialog (D41). Ctrl+N: the chat on screen's folder is selected, typing filters and selects the first
@@ -82,7 +82,7 @@ Setup for the whole run:
 13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open Folder in VS Code"
     button and menu items are simply missing.
 
-14. Attach an existing chat, including one from the other org (every row has a Claude tag; typing "claude" filters by it): it opens with history and sending works
+14. Attach an existing chat, including one from the other org (every row has the Claude icon; typing "claude" filters by it): it opens with history and sending works
     under the current login. Archive, Unarchive and Detach behave. Restart the hub: the list, archive
     flags and port are unchanged, and no restored Claude tabs reappear uninvited.
 

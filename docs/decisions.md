@@ -391,8 +391,10 @@ that folder selected and Start focused, so "+" then Enter starts at once; otherw
 selected and the filter has the keyboard. Model, effort, permissions and modes such as ultracode are **not** in the
 dialog: they differ per agent and the agent's own chat sets them.
 - Every chat records its agent (`agent` in `state.json`, `HubSession`); chats saved before 0.1.11 are migrated to
-  `claude`, archived ones too. The sidebar rows and the Attach list show it as a small tag, and Attach is one list over
-  every agent the hub reads (only Claude's transcripts today).
+  `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: plain
+  glyphs drawn in the app, a spark for Claude and a terminal prompt for Codex, not the vendors' logos), and Attach is one list
+  over every agent the hub reads (only Claude's transcripts today). The dialog's agent cards carry the same icon beside the
+  name, not a second label.
 - Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
   too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
 - **Not yet:** a first message typed in the dialog. Passing it needs the pinned extension's `claude-vscode.editor.open`
