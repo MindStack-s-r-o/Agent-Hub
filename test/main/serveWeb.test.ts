@@ -26,7 +26,7 @@ describe('parseReadyLine', () => {
 
 describe('serverCommand', () => {
   it('runs the bundled node.exe in the server root with the spike command line plus --extensions-dir', () => {
-    const o = { serverDir: path.join('C:\\', 'v', 'server'), port: 8123, tokenFile: 'C:\\d\\token', dataDir: 'C:\\d\\server', extensionsDir: 'C:\\d\\server\\extensions-abc' };
+    const o = { serverDir: path.join('C:\\', 'v', 'server'), port: 8123, tokenFile: 'C:\\d\\token', dataDir: 'C:\\d\\server', extensionsDir: 'C:\\v\\extensions' };
     expect(serverCommand(o)).toEqual({
       file: path.join(o.serverDir, 'node.exe'),
       cwd: o.serverDir,

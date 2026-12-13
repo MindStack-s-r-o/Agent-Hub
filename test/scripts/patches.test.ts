@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
+import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
+import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
 const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme'];
@@ -233,14 +234,58 @@ describe('chat selectors', () => {
   });
 });
 
-it('PATCH_FILES lists the patch code and the build glue, and the files exist', () => {
-  for (const name of ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs']) {
-    expect(PATCH_FILES.filter((f) => f.replaceAll('\\', '/').endsWith('scripts/' + name))).toHaveLength(1);
-  }
+it('PATCH_FILES is the patch code, and the file exists (the build glue is in vendorLib BUILD_FILES)', () => {
+  expect(PATCH_FILES).toHaveLength(1);
+  expect(PATCH_FILES[0].replaceAll('\\', '/').endsWith('scripts/patches.mjs')).toBe(true);
   for (const f of PATCH_FILES) expect(existsSync(f)).toBe(true);
+  expect(patcher.code).toBe(PATCH_FILES);
 });
 
-const VSIX = 'vendor/downloads/Anthropic.claude-code-2.1.345@win32-x64.vsix';
+describe('patchClaudeExtension', () => {
+  const unpacked = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ah-claude-'));
+    mkdirSync(path.join(dir, 'webview'));
+    writeFileSync(path.join(dir, 'extension.js'), FIXTURE);
+    writeFileSync(path.join(dir, 'webview', 'index.js'), WEB);
+    for (const css of ['index.css', 'newLook.css']) writeFileSync(path.join(dir, 'webview', css), 'a{}');
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify(miniPkg()));
+    return dir;
+  };
+
+  it('patches every file it lists as patched, and keeps the original extension.js', async () => {
+    const dir = unpacked();
+    try {
+      await expect(patchClaudeExtension(dir)).rejects.toThrow(SyntaxError); // the snippet is not a whole script: nothing is written
+      expect(readFileSync(path.join(dir, 'extension.js'), 'utf8')).toBe(FIXTURE);
+      await patchClaudeExtension(dir, { checkScript: () => undefined });
+      const read = (f: string) => readFileSync(path.join(dir, f), 'utf8');
+      expect(read('extension.js')).toBe(patched(FIXTURE));
+      expect(read('extension.js.orig')).toBe(FIXTURE);
+      expect(read('webview/index.js')).not.toContain('Fork session from here');
+      for (const css of ['index.css', 'newLook.css']) expect(read(`webview/${css}`)).toBe(`a{}${chatCss(CHAT_SELECTORS)}`);
+      expect(JSON.parse(read('package.json'))).toEqual(patchPackageJson(miniPkg()));
+      expect(patcher.patched).toEqual(['extension.js', 'webview/index.js', 'webview/index.css', 'webview/newLook.css', 'package.json']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('throws with the name of a patch that does not fit', async () => {
+    const dir = unpacked();
+    try {
+      writeFileSync(path.join(dir, 'webview', 'index.js'), WEB.replace('Fork session and rewind code', 'Other'));
+      await expect(patchClaudeExtension(dir, { checkScript: () => undefined })).rejects.toThrow('Chat UI patch did not fit: fork+rewind');
+      writeFileSync(path.join(dir, 'extension.js'), 'nothing here');
+      await expect(patchClaudeExtension(dir)).rejects.toThrow(/^Patch did not fit: dictation/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// The pinned VSIX as `npm run vendor` downloads it, named after vendor.json's URL.
+const CLAUDE_PIN = readPins(JSON.parse(readFileSync('vendor.json', 'utf8'))).extensions.find((e) => e.key === 'claude')!;
+const VSIX = path.join('vendor', 'downloads', path.basename(new URL(CLAUDE_PIN.url).pathname));
 describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
   it('applies cleanly to the pinned extension', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ah-vsix-'));
@@ -249,7 +294,9 @@ describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
       const read = (f: string) => readFileSync(path.join(dir, 'extension', f), 'utf8');
       expect(() => new vm.Script(patched(read('extension.js')), { filename: 'extension.js' })).not.toThrow(); // the splice leaves valid JavaScript
       expect(patchWebviewJs(read('webview/index.js')).ok).toBe(true);
-      expect(() => patchPackageJson(JSON.parse(read('package.json')))).not.toThrow();
+      const pkg = JSON.parse(read('package.json'));
+      expect(`${pkg.publisher}.${pkg.name}-${pkg.version}-win32-x64`.toLowerCase()).toBe(CLAUDE_PIN.dir); // the folder vendor.json names
+      expect(() => patchPackageJson(pkg)).not.toThrow();
       expect(checkSelectors(read('webview/index.js'), CHAT_SELECTORS)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

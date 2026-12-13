@@ -1,4 +1,7 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 // Patches applied to the Claude extension at build time (`npm run vendor`).
 // D7: dictation and live streaming outside the desktop app.
@@ -39,8 +42,8 @@ const PANELS_PATCHED = `sessionPanels=(${PANELS_DONE}(s)=>this.sessionPanels.get
 // Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by these schemes (closing it rejects the edit).
 const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
 
-/** Files whose content is hashed into the vendor stamp (the patches and the build glue): a change here re-runs the build. */
-export const PATCH_FILES = ['patches.mjs', 'vendor.mjs', 'vendorLib.mjs', '../assets/mark.svg'].map((f) => fileURLToPath(new URL(f, import.meta.url)));
+/** Files whose content is hashed into the vendor stamp: a change here re-runs the build (the build glue is in vendorLib.mjs, BUILD_FILES). */
+export const PATCH_FILES = [fileURLToPath(import.meta.url)];
 
 /** Chat UI buttons that open a chat from inside the editor; hidden by CSS. */
 export const CHAT_SELECTORS = ['button[aria-label="New session"]', 'button[aria-label="Session history"]'];
@@ -197,3 +200,43 @@ export function patchPackageJson(pkg) {
   delete c.walkthroughs;
   return out;
 }
+
+const CHAT_CSS_FILES = ['index.css', 'newLook.css']; // newLook.css replaces index.css when the "new look" is on
+
+/**
+ * Patches the unpacked extension folder (the VSIX's `extension/`) in place; throws when a patch does not fit.
+ * `checkScript` throws on JavaScript that does not parse (tests pass a no-op for their snippet fixture).
+ */
+export async function patchClaudeExtension(dir, { checkScript = (js) => new vm.Script(js, { filename: 'extension.js' }) } = {}) {
+  const extJs = path.join(dir, 'extension.js');
+  const src = await fs.readFile(extJs, 'utf8');
+  const patched = patchExtensionJs(src);
+  if (!patched.ok) throw new Error(`Patch did not fit: ${patched.missing.join(', ')}`);
+  checkScript(patched.out); // a bad splice would only show as an extension that fails to activate
+  await fs.writeFile(`${extJs}.orig`, src);
+  await fs.writeFile(extJs, patched.out);
+
+  // Chat UI: drop the fork / slash-menu entries, hide the new-session and history buttons, and fail on any miss.
+  const webDir = path.join(dir, 'webview');
+  const webJs = await fs.readFile(path.join(webDir, 'index.js'), 'utf8');
+  const webPatched = patchWebviewJs(webJs);
+  if (!webPatched.ok) throw new Error(`Chat UI patch did not fit: ${webPatched.missing.join(', ')}`);
+  const missingSelectors = checkSelectors(webJs, CHAT_SELECTORS);
+  if (missingSelectors.length) throw new Error(`Chat selectors not found in webview/index.js: ${missingSelectors.join(', ')}`);
+  await fs.writeFile(path.join(webDir, 'index.js'), webPatched.out);
+  for (const css of CHAT_CSS_FILES) await fs.appendFile(path.join(webDir, css), chatCss(CHAT_SELECTORS));
+
+  const pkgFile = path.join(dir, 'package.json');
+  await fs.writeFile(pkgFile, JSON.stringify(patchPackageJson(JSON.parse(await fs.readFile(pkgFile, 'utf8'))), null, 2));
+}
+
+/** The vendor build's view of this patcher (scripts/vendorLib.mjs, PATCHERS). */
+export const patcher = {
+  /** Patch code hashed into the stamp. */
+  code: PATCH_FILES,
+  /** Files the patches write, relative to the extension folder; their result is hashed into the stamp. */
+  patched: ['extension.js', 'webview/index.js', ...CHAT_CSS_FILES.map((f) => `webview/${f}`), 'package.json'],
+  /** Other files the package must hold. */
+  required: [],
+  patch: patchClaudeExtension,
+};

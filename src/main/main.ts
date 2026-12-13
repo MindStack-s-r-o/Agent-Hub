@@ -11,20 +11,21 @@ import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
-import type { HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
+import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
+import { CodexIndex } from './codexIndex.js';
 import { writeMachineSettings } from './embeddedSetup.js';
-import { prepareExtensionsDir } from './extensionsDir.js';
+import { onNewVendorStamp, removeExtensionCopies } from './extensionsDir.js';
 import { HelperServer } from './helperServer.js';
 import { Hub, listItem, pendingItem, stillRunning } from './hub.js';
 import type { PendingChat } from './newChatCapture.js';
-import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
+import { allowedFolder, attachList, resolveAttach } from './ipcInput.js';
 import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
-import { claudeDir, hubDataDir } from './paths.js';
+import { claudeDir, codexHome, hubDataDir } from './paths.js';
 import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
@@ -58,6 +59,8 @@ function setProgress(text: string | null): void { progress = text === null ? nul
 
 let state: StateStore; // loaded in start(), before any handler can run
 const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
+// Read only for Attach, and only once Codex chats can be opened (attachList skips an agent that is not available yet).
+const codexIndex = new CodexIndex(() => codexHome());
 const helperServer = new HelperServer();
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;
@@ -220,7 +223,10 @@ async function startNew(folder: unknown, agent: AgentId): Promise<void> {
   await h.newSession(f, agent);
 }
 
-const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
+const candidates = () => attachList(
+  [{ agent: 'claude', scan: () => index.scanAll() }, { agent: 'codex', scan: () => codexIndex.scanAll() }],
+  new Set(state.state.sessions.map((s) => s.sessionId)),
+);
 
 // Focus goes back to whichever page had it when the overlay opened.
 let focusBack: 'chrome' | 'editor' = 'chrome';
@@ -413,10 +419,10 @@ function registerIpc(): void {
     if (f !== null) browsed = f;
     return f;
   });
-  handle('overlay:attachCandidates', 'overlay', [], candidates);
+  handle('overlay:attachCandidates', 'overlay', { items: [], failed: [] } as AttachList, candidates);
   listen('overlay:attach', 'overlay', async (ids: unknown) => {
     // The page sends session ids only; the folders come from the session files.
-    const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, await candidates());
+    const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, (await candidates()).items);
     overlay?.close();
     await (await hubReady).attach(picked);
   });
@@ -553,8 +559,11 @@ async function start(): Promise<void> {
   const serverDataDir = path.join(dataDir, 'server');
   // The server sends its static files (the letterpress we rewrite among them) with a one-year max-age under a URL keyed by
   // VSCodium's commit, which our vendor build does not change: a new vendor stamp must drop the editor's HTTP cache.
-  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir, () => session.fromPartition(PARTITION).clearCache());
+  await onNewVendorStamp(vendorDir, dataDir, () => session.fromPartition(PARTITION).clearCache());
   if (quitting) return;
+  // The server runs the extensions where vendor/ put them (the install folder; the repo in development) and writes its
+  // extensions.json there. An update replaces the whole folder, so that file never outlives a version.
+  const extensionsDir = path.join(vendorDir, 'extensions');
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
   // AGENT_HUB_NO_FOLDER: the empty folder the patched extension gives chats the hub did not place; the bridge refuses to run without it.
@@ -569,6 +578,7 @@ async function start(): Promise<void> {
   let origin: string;
   try { ({ origin } = await sw.start()); } catch (e) { throw new Error(`${errText(e)} (log: ${logFile})`); } finally { sw.off('progress', onProgress); }
   if (quitting) return;
+  void removeExtensionCopies(serverDataDir); // the copies earlier hubs made (hundreds of MB each): not awaited
   sw.on('exit', (code) => {
     if (quitting) return;
     // The clicks still waiting for the editor fail with this same text, so the user sees the one message.

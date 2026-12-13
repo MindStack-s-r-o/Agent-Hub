@@ -13,7 +13,7 @@ There are three layers against clicks and keys, each for what it can reach:
 3. **The command filter** (section 3). It refuses commands from every route, so it covers extension calls, toolbar
    buttons in panels an extension shows, and notification buttons.
 
-A test (`test/docs/lockdown.test.ts`) fails when a filtered command or a hidden Claude command is missing from this page.
+A test (`test/docs/lockdown.test.ts`) fails when a filtered command or a hidden Claude or Codex command is missing from this page.
 Settings and keys are listed by hand: keep them in step with the code.
 
 ## 1. Hidden chrome (`MACHINE_SETTINGS`)
@@ -56,9 +56,11 @@ already holds and rewrite it.
 ## 3. Command filter (`COMMAND_FILTERS`)
 
 VS Code's `CommandService` refuses any command id that `commands.filters` maps to `"off"`. Every route runs through it:
-palette, keybindings, menus, toolbar and notification buttons, and commands an extension sends (Claude's UI included).
-Claude's "open settings" buttons call `workbench.action.openSettings`, so they now do nothing (an error toast may show;
-patching Claude's UI to hide them is out of scope).
+palette, keybindings, menus, toolbar and notification buttons, and commands an extension sends to the workbench
+(Claude's UI included). A command registered in the same extension host (for example a `chatgpt.*` command run from
+Codex's webview or the helper) runs without these filters. Claude's "open settings" buttons call
+`workbench.action.openSettings`, so they now do nothing (an error toast may show; patching Claude's UI to hide them is
+out of scope).
 
 The list is the exported const `COMMAND_FILTERS` in `embeddedSetup.ts`. Ids are grouped by the door they close.
 The guard that every id still exists in the bundle is a vitest test (`test/main/commandFilters.test.ts`), not part of the build, and it skips when `vendor/` is absent: after a bundle bump run `npm test`.
@@ -72,7 +74,7 @@ The guard that every id still exists in the bundle is a vitest test (`test/main/
 | Other views: `workbench.view.explorer`, `revealInExplorer`, `workbench.view.search`, `workbench.view.scm`, `workbench.view.debug`, `workbench.debug.action.toggleRepl`, `workbench.action.toggleSidebarVisibility`, `workbench.action.toggleAuxiliaryBar` | filter `off` | `embeddedSetup.ts` | The hub shows chats only; `revealInExplorer` is one Claude calls | No file tree, search, source control or debug. Remove the ids | D30 |
 | Walkthroughs: `workbench.action.openWalkthrough` | filter `off` | `embeddedSetup.ts` | A walkthrough's buttons reach commands the hub hides | Remove the id | D24 |
 
-Not filtered on purpose: `workbench.action.closeSidebar` and `workbench.action.closePanel` (the helper's cleanup, section 7),
+Not filtered on purpose: `workbench.action.closeSidebar` and `workbench.action.closePanel` (the helper's cleanup, section 8),
 `workbench.action.togglePanel` (the panel's ×), `workbench.action.terminal.kill`, `workbench.action.toggleMaximizedPanel`,
 `workbench.action.focusFirstEditorGroup`, the editor-group and diff commands Claude uses, and
 `workbench.action.reloadWindow` (Claude calls it in three places, and a reload is recoverable, D27).
@@ -128,7 +130,33 @@ the hub (D24).
 
 "Rewind code to here" and `/clear` stay.
 
-## 7. Helper cleanup on hello (`helper/src/extension.ts`)
+## 7. Codex extension patches (`scripts/patchesCodex.mjs`)
+
+The Codex extension (`openai.chatgpt`) is in every build (D42). For now only its manifest is patched (spec C7); the hub
+does not open Codex chats yet, so with these removed Codex cannot be used from the editor at all, and it never
+activates, so `codex.exe` does not run. A listed entry that is missing fails the build, and so does a command,
+keybinding, menu entry, view or any other contribution point the patch does not know (VS Code derives activation events
+from many of them: languages, authentication, chatParticipants, languageModelTools, ...; only `commands`,
+`configuration`, `customEditors` and `menus` are kept, list `KEPT_CONTRIBUTIONS`). A pin bump that adds one must be
+reviewed. The extension's commands are still registered in code; filtering them is still to do, with the in-chat
+controls (spec C4), before Codex chats can open.
+
+| Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
+|---|---|---|---|---|---|
+| Hidden commands (palette entries `when: false`): `chatgpt.implementTodo`, `chatgpt.openSidebar`, `chatgpt.openCommandMenu`, `chatgpt.newCodexPanel`, `chatgpt.addToThread`, `chatgpt.addFileToThread`, `chatgpt.newChat`, `chatgpt.dumpNuxState`, `chatgpt.resetNuxState` | `patchCodexPackageJson`, list `HIDDEN_COMMANDS` | `scripts/patchesCodex.mjs` | They open the sidebar or start a chat outside the hub. `newCodexPanel` is hidden here, not filtered, because the helper was to run it; the design now opens new chats with `vscode.openWith` instead, so it can be filtered with the rest (M3) | Move a name to `KEPT_COMMANDS` | D24 |
+| Ctrl+N (`chatgpt.newChat`) | keybinding removed, list `KEYBINDINGS_REMOVED` | `patchesCodex.mjs` | Starts a chat in the sidebar | Remove the name from the list | D24 |
+| Codex sidebar and secondary sidebar (chat home and list) | views and their containers removed, list `REMOVED_VIEWS` | `patchesCodex.mjs` | They list chats and start new ones in a folder the hub did not pick | Remove a view id | D24 |
+| Editor-title Codex button, "Add to Codex Chat" in the editor and tab menus, "New chat" in the sidebar's menu, the native sessions view's new-session button | menu entries removed, `MENUS_REMOVED` | `patchesCodex.mjs` | They open the sidebar or start a chat | Remove an entry | D24 |
+| Native chat-sessions list | `contributes.chatSessions` and `enabledApiProposals` deleted | `patchesCodex.mjs` | It lists Codex chats in the editor's own chat view; the extension guards both proposed-API calls | n/a | D24, D42 |
+| Codex dictation companion | `extensionPack` (`openai.codex-audio`) deleted | `patchesCodex.mjs` | It is not vendored, and nothing is installed from the network | No Codex dictation | D42 |
+| Activation on start and on a `vscode://` link | `activationEvents` (`onStartupFinished`, `onUri`) emptied, list `ACTIVATION_EVENTS` | `patchesCodex.mjs` | Activation starts `codex app-server` at once, which creates and migrates the databases in the Codex home (or creates `~\.codex`) for every user, Codex used or not. Only the implicit events of its commands and chat tab remain (the `.rules` language is gone too: next row), which nothing in the editor triggers until the hub runs one | n/a | D10, D42 |
+| `.rules` files (language `codex-rules` and its grammar) | `contributes.languages` and `contributes.grammars` deleted, list `LANGUAGES_REMOVED` | `patchesCodex.mjs` | VS Code adds the implicit activation event `onLanguage:codex-rules` for a language with a configuration, so opening any `*.rules` file (Firestore's included, also when Claude reads one before an edit) activated Codex: `codex app-server` started, the databases in the Codex home were created and OpenAI was contacted | No highlighting of Codex's `.rules` files | D10, D42 |
+| "Implement with Codex" CodeLens above TODO comments (`chatgpt.commentCodeLensEnabled`) | setting's default set to `false`, list `SETTINGS_OFF` | `patchesCodex.mjs` | Clicking it runs `chatgpt.implementTodo` through `executeCommand`, past the hidden palette entry | Remove the name from the list | D24 |
+
+The chat tab itself (custom editor `chatgpt.conversationEditor`) stays; the build fails if it is gone or if a second
+custom editor appears.
+
+## 8. Helper cleanup on hello (`helper/src/extension.ts`)
 
 | Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
 |---|---|---|---|---|---|

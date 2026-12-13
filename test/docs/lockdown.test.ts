@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HIDDEN_COMMANDS } from '../../scripts/patches.mjs';
+import { HIDDEN_COMMANDS as CODEX_HIDDEN_COMMANDS } from '../../scripts/patchesCodex.mjs';
 import { COMMAND_FILTERS } from '../../src/main/embeddedSetup.js';
 
 const doc = readFileSync('docs/lockdown.md', 'utf8');
@@ -12,5 +13,8 @@ describe('docs/lockdown.md', () => {
   });
   it('every hidden Claude command is documented', () => {
     expect(HIDDEN_COMMANDS.filter((n) => !doc.includes(`\`claude-vscode.${n}\``))).toEqual([]);
+  });
+  it('every hidden Codex command is documented', () => {
+    expect(CODEX_HIDDEN_COMMANDS.filter((n) => !doc.includes(`\`chatgpt.${n}\``))).toEqual([]);
   });
 });

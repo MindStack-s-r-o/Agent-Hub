@@ -6,3 +6,5 @@
 .agent-icon { flex: none; }
 .agent-claude { color: var(--agent-claude); }
 .agent-codex { color: inherit; }
+/* A chat of an agent this version does not know: a faint ring, and its row is greyed (left.css). */
+.agent-unknown { color: inherit; opacity: .6; }

@@ -12,6 +12,13 @@ import type { HelperConn } from '../../src/main/helperServer.js';
 import { addWorktree, makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
 
+// No build can start a Codex chat yet; the capture tests stand in for the one that will (codexStarts.on).
+const codexStarts = vi.hoisted(() => ({ on: false }));
+vi.mock('../../src/shared/agents.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/shared/agents.js')>();
+  return { ...real, startableAgent: (v: unknown) => (codexStarts.on && v === 'codex' ? 'codex' : real.startableAgent(v)) };
+});
+
 const S = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
 const CWD = 'C:\\Repos\\Demo';
@@ -50,6 +57,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached', agent: 'claude' });
+  codexStarts.on = false;
   embedded = conn();
   termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
   nowMs = 1000; registry = []; focusedFlag = true;
@@ -280,7 +288,7 @@ describe('selectSession', () => {
   it('opens the chat in the embedded view', async () => {
     await hub.selectSession(S);
     expect(d.shown).toBe(1);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('reveals the view only after the chat is open, and also when the open fails', async () => {
@@ -305,14 +313,14 @@ describe('selectSession', () => {
     expect(await hub.selectSession(S)).toBe('opened');
     expect(d.notes).toEqual(['This chat is also running elsewhere; opening it here too may conflict.']);
     expect(d.levels).toEqual(['warning']);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('does not warn for a chat running in the hub', async () => {
     registry = [run(10, S, CWD)];
     await hub.selectSession(S);
     expect(d.notes).toEqual([]);
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('skips the slow process listing for a chat that is not running, and asks about the registry it read', async () => {
@@ -391,7 +399,7 @@ describe('the one embedded view', () => {
     expect(editorCalls()).toEqual([]);
     helpers.emit('hello', embedded, true);
     await new Promise((r) => setTimeout(r, 10));
-    expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
   });
 
   it('re-opens nothing when no chat was ever selected', async () => {
@@ -426,7 +434,7 @@ describe('the one embedded view', () => {
 describe('newSession and refresh', () => {
   it('binds the new hub chat from the registry and drops the pending item', async () => {
     const id = await hub.newSession('C:\\Repos\\Demo');
-    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
     expect((await hub.list()).filter((i) => i.pendingId === id)).toHaveLength(1);
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
@@ -446,6 +454,14 @@ describe('newSession and refresh', () => {
     registry = [run(10, S2, CWD)];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, S2]);
+  });
+
+  it('neither adopts nor binds a `claude -p` run in a hub terminal (entrypoint sdk-cli)', async () => {
+    await hub.newSession(CWD);
+    registry = [run(10, S2, CWD, 'busy', 'sdk-cli')];
+    await hub.refresh();
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(true);
   });
 
   it('falls back to the newest claude-vscode jsonl when the registry misses', async () => {
@@ -486,9 +502,9 @@ describe('attach, archive, detach, list, busy', () => {
     expect(await hub.busySessions()).toEqual([S]);
   });
 
-  it('leaves a busy `claude` typed in a hub terminal (entrypoint cli) out of busySessions', async () => {
-    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy')];
-    d.hubPids = async () => new Set([10, 11]);
+  it('leaves a busy `claude` or `claude -p` run in a hub terminal (entrypoint cli, sdk-cli) out of busySessions', async () => {
+    registry = [run(10, S, CWD, 'busy', 'cli'), run(11, S2, CWD, 'busy'), run(12, '33333333-3333-4333-8333-333333333333', CWD, 'busy', 'sdk-cli')];
+    d.hubPids = async () => new Set([10, 11, 12]);
     expect(await hub.busySessions()).toEqual([S2]);
   });
 
@@ -695,7 +711,7 @@ describe('close', () => {
   it('reveals the chat it runs in the hub editor, then closes the active panel', async () => {
     registry = [run(10, S, CWD)];
     expect(await hub.close(S)).toBe('closed');
-    expect(editorCalls()).toEqual([['close', { sessionId: S, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['close', { agent: 'claude', sessionId: S, folder: CWD }]]);
     expect(d.revealed).toBe(1);
   });
 
@@ -750,7 +766,7 @@ describe('close', () => {
     await hub.close(S);
     embedded!.calls.length = 0;
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
   });
 
   it('queues behind other editor commands', async () => {
@@ -798,7 +814,7 @@ it('opening and starting chats run in click order across folders', async () => {
   const first = hub.selectSession(S);
   await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled()); // S is already opening when the next clicks come
   await Promise.all([first, hub.selectSession(S2), hub.newSession('E:/Third')]);
-  expect(editorCalls()).toEqual([['open', { sessionId: S, folder: CWD }], ['new', { folder: 'E:/Third' }]]);
+  expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }], ['new', { agent: 'claude', folder: 'E:/Third' }]]);
 });
 
 describe('a click that a later click replaced', () => {
@@ -806,7 +822,7 @@ describe('a click that a later click replaced', () => {
     state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached', agent: 'claude' });
     const [a, b] = await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
     expect([a, b]).toEqual(['refused', 'opened']);
-    expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S2, folder: 'D:/Other' }]]);
     expect(hub.view().opening).toBeNull();
   });
 });
@@ -971,11 +987,11 @@ describe('what reopenShowing re-opens', () => {
   it('follows a new chat once the registry gives it an id; nothing while it is only pending', async () => {
     await hub.newSession(CWD);
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
     registry = [run(10, S2, CWD)];
     await hub.refresh();
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { folder: CWD }], ['open', { sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }], ['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
   });
 
   it('a new chat replaces the previously selected one as the showing chat', async () => {
@@ -1601,6 +1617,111 @@ describe('chat terminal', () => {
       expect(asked).toEqual([]);
       expect(await hub.terminalBusy(S)).toBe(false);
     });
+  });
+});
+
+describe("capture never binds another agent's new chat", () => {
+  const claudeMeta = (sessionId: string, lastActivity: number): SessionMeta =>
+    ({ sessionId, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity, apiError: false, agent: 'claude' });
+  const pendingRows = async () => (await hub.list()).filter((i) => i.pendingId).map((i) => i.agent);
+
+  it('a pending Codex chat past the scan grace is not bound to a Claude transcript in its folder, and costs no scan', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD }]]);
+    const scan = vi.fn(async () => [claudeMeta(S2, 5000)]);
+    d.index.scanAll = scan;
+    nowMs += 31_000;
+    await hub.refresh();
+    expect(scan).not.toHaveBeenCalled();
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect(await pendingRows()).toEqual(['codex']);
+  });
+
+  it('a new Claude chat in the registry binds the pending Claude chat, not an older pending Codex chat in the same folder', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    nowMs += 1000;
+    const claude = await hub.newSession(CWD);
+    registry = [run(10, S2, CWD)];
+    await hub.refresh();
+    expect(state.state.sessions.find((s) => s.sessionId === S2)).toMatchObject({ origin: 'created', agent: 'claude' });
+    expect(hub.view().showing).toEqual({ sessionId: S2 }); // the Claude chat on screen was promoted
+    expect((await hub.list()).some((i) => i.pendingId === claude)).toBe(false);
+    expect(await pendingRows()).toEqual(['codex']);
+  });
+
+  it('the jsonl fallback still binds a pending Claude chat beside a pending Codex chat, and only that one', async () => {
+    codexStarts.on = true;
+    await hub.newSession(CWD, 'codex');
+    await hub.newSession(CWD);
+    nowMs += 31_000;
+    d.index.scanAll = async () => [claudeMeta(S2, 2000), claudeMeta('33333333-3333-4333-8333-333333333333', 1500)];
+    await hub.refresh();
+    expect(state.state.sessions.map((s) => [s.sessionId, s.agent])).toEqual([[S, 'claude'], [S2, 'claude']]);
+    expect(await pendingRows()).toEqual(['codex']);
+  });
+});
+
+describe('a chat of an agent this version does not know', () => {
+  const S3 = '33333333-3333-4333-8333-333333333333';
+  const UNSUPPORTED = "This chat's agent is not supported by this version of the hub.";
+  beforeEach(() => { state.addSession({ sessionId: S2, cwd: CWD, origin: 'created', agent: 'gemini' }); });
+
+  it('lists as saved, not as Claude', async () => {
+    expect((await hub.list()).find((i) => i.sessionId === S2)).toMatchObject({ agent: 'gemini', state: 'stopped', live: false });
+  });
+
+  it('cannot be opened: selecting it warns and sends no helper command', async () => {
+    expect(await hub.selectSession(S2)).toBe('refused');
+    expect(d.notes).toEqual([UNSUPPORTED]);
+    expect(d.levels).toEqual(['warning']);
+    expect(embedded!.calls).toEqual([]);
+    expect(d.shown).toBe(0);
+    expect(hub.view()).toEqual({ showing: {}, opening: null, stopping: [] });
+  });
+
+  it('nor a saved Codex chat while Codex is not available', async () => {
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    expect(await hub.selectSession(S3)).toBe('refused');
+    expect(d.notes).toEqual(['Codex sessions are not available yet']);
+    expect(embedded!.calls).toEqual([]);
+  });
+
+  it('is not reopened by restore, and the others still are', async () => {
+    state.update(S, { open: true });
+    state.update(S2, { open: true });
+    await hub.restore();
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
+    expect(d.notes).toEqual([]);
+  });
+
+  it('never shows the attention flag, which nothing could clear: not after a restore of it working, nor one saved by a newer hub', async () => {
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    state.update(S2, { open: true, working: true });
+    state.update(S3, { attention: true });
+    await hub.restore();
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.attention).not.toBe(true);
+    const rows = await hub.list();
+    expect(rows.find((i) => i.sessionId === S2)!.state).toBe('stopped');
+    expect(rows.find((i) => i.sessionId === S3)!.state).toBe('stopped');
+  });
+
+  it('a Claude registry entry with its id is not stopped as its chat, and it can still be archived and detached', async () => {
+    registry = [run(10, S2, CWD, 'busy')];
+    expect(await hub.close(S2)).toBe('none');
+    expect(editorCalls()).toEqual([]);
+    await hub.archive(S2);
+    expect(state.state.sessions.find((s) => s.sessionId === S2)!.archived).toBe(true);
+    await hub.detach(S2);
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+  });
+
+  it('attach refuses its id under another agent and adds nothing of that batch', async () => {
+    await expect(hub.attach([{ sessionId: S3, cwd: CWD, agent: 'claude' }, { sessionId: S2, cwd: CWD, agent: 'claude' }]))
+      .rejects.toThrow('already in the hub under another agent');
+    expect(state.state.sessions.map((s) => [s.sessionId, s.agent])).toEqual([[S, 'claude'], [S2, 'gemini']]);
   });
 });
 

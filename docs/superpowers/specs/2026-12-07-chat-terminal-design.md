@@ -172,7 +172,8 @@ window, so it stays at its default.
   `sessionMenu` only.
 - **A `claude` typed in a hub terminal:** its process is under the hub's server, so the capture would adopt it as an
   untitled hub chat (`matchNewChats`). Exclude sessions with entrypoint `cli` from adoption **(call)**. Quit and Reload
-  still count it, through the terminal it runs in.
+  still count it, through the terminal it runs in. (Since narrowed: a `claude -p` registers as `sdk-cli` and was still
+  adopted, so capture now takes only entrypoint `claude-vscode`, D11.)
 - **Editor settings (`MACHINE_SETTINGS`; all window-scoped, so machine settings apply):**
   - `terminal.integrated.tabs.enabled: false`
   - `workbench.panel.defaultLocation: 'bottom'` (the default; guards against a changed state)

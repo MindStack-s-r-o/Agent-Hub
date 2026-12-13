@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # The pinned VSCodium server and Claude extension (~270 MB); vendor.mjs reuses a download whose hash matches.
+      # The pinned VSCodium server, Claude and Codex extensions (~720 MB); vendor.mjs reuses a download whose hash matches.
       - uses: actions/cache@v6
         with:
           path: vendor/downloads

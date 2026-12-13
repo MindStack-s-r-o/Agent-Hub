@@ -19,9 +19,12 @@ describe('matchNewChats', () => {
     expect(matchNewChats([], R, new Set([10]), new Set())).toEqual([{ pendingId: null, sessionId: 'S-hub', cwd: 'c:\\repos\\demo\\' }]);
   });
 
-  it('does not adopt a claude typed in a hub terminal', () => {
-    const cli = { ...run(10, 'S-cli', 'C:\Repos\Demo'), entrypoint: 'cli' };
-    expect(matchNewChats(P, [cli], new Set([10]), new Set())).toEqual([]);
+  it('adopts only chats of Claude\'s extension: not a claude, claude -p or SDK script run in a hub terminal', () => {
+    for (const entrypoint of ['cli', 'sdk-cli', 'sdk-ts', 'sdk-py', null]) {
+      const other = { ...run(10, 'S-other', 'C:\\Repos\\Demo'), entrypoint };
+      expect(matchNewChats(P, [other], new Set([10]), new Set())).toEqual([]);
+      expect(matchNewChats([], [other], new Set([10]), new Set())).toEqual([]);
+    }
   });
 
   it('never returns known sessions', () => {
@@ -61,6 +64,19 @@ describe('matchNewChats', () => {
     expect(matchNewChats([], running.reverse(), new Set([1]), new Set())).toHaveLength(1);
   });
 
+  it("never offers another agent's pending chat to Claude's registry, even when it is older", () => {
+    const pending: PendingChat[] = [
+      { pendingId: 'codex', folder: 'C:\\Repos\\Demo', requestedAt: 50, agent: 'codex' },
+      { pendingId: 'claude', folder: 'C:\\Repos\\Demo', requestedAt: 100, agent: 'claude' },
+    ];
+    const running = [run(1, 'A', 'C:\\Repos\\Demo'), run(2, 'B', 'C:\\Repos\\Demo')];
+    expect(matchNewChats(pending, running, new Set([1, 2]), new Set())).toEqual([
+      { pendingId: 'claude', sessionId: 'A', cwd: 'C:\\Repos\\Demo' },
+      { pendingId: null, sessionId: 'B', cwd: 'C:\\Repos\\Demo' },
+    ]);
+    expect(matchNewChats([pending[0]], running.slice(0, 1), new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'A', cwd: 'C:\\Repos\\Demo' }]);
+  });
+
   it('does not bind across folders', () => {
     expect(matchNewChats(P, [run(1, 'X', 'C:\\Repos\\Other')], new Set([1]), new Set())).toEqual([{ pendingId: null, sessionId: 'X', cwd: 'C:\\Repos\\Other' }]);
   });
@@ -73,8 +89,14 @@ describe('matchNewChatFromJsonl', () => {
 
   it('rejects older activity, known, other entrypoint, other folder, null cwd', () => {
     const metas = [meta('old', 'c:/repos/demo', 50), meta('known', 'c:/repos/demo', 150), meta('cli', 'c:/repos/demo', 150, 'cli'),
-      meta('other', 'c:/repos/x', 150), meta('nocwd', null, 150)];
+      meta('print', 'c:/repos/demo', 150, 'sdk-cli'), meta('other', 'c:/repos/x', 150), meta('nocwd', null, 150)];
     expect(matchNewChatFromJsonl(P[0], metas, new Set(['known']))).toBeNull();
+  });
+
+  it("binds no Claude transcript to another agent's pending chat, and no other agent's transcript to Claude's", () => {
+    const codex: PendingChat = { ...P[0], agent: 'codex' };
+    expect(matchNewChatFromJsonl(codex, [meta('J', 'c:/repos/demo', 150)], new Set())).toBeNull();
+    expect(matchNewChatFromJsonl(P[0], [{ ...meta('X', 'c:/repos/demo', 150), agent: 'codex' }], new Set())).toBeNull();
   });
 
   it('picks the newest candidate', () => {

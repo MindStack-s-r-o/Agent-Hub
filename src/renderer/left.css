@@ -90,6 +90,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* The agent a chat runs on (agents.css): its icon, first in the row's second line. */
 .agent-icon { width: 12px; height: 12px; }
 .row.busy { opacity: .85; }
+.row.unknown-agent .title, .row.unknown-agent .meta { opacity: .6; }
 .st-interaction, .meta .needs { color: var(--vscode-list-warningForeground); }
 .st-error, .meta .err { color: var(--vscode-list-errorForeground); }
 .st-idle, .meta .working { color: var(--blue); }

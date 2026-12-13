@@ -9,8 +9,8 @@ all your local workspaces and both of your Claude accounts, into one window:
   File / View / Help menus and the folder of the chat on screen with an Open Folder in VS Code button. The sidebar
   has New Session and Attach Existing Chats, then your chats grouped by folder (Sessions), and a collapsed Archived
   group. Archive stops a running chat first and moves it; Unarchive, Detach and Stop are on the row. Each row has a
-  small icon of the agent the chat runs on (Claude today; Codex is planned). New Session opens a dialog that asks for
-  the workspace and the agent (D41).
+  small icon of the agent the chat runs on (Claude today; Codex is coming: its extension is already bundled, D42). New
+  Session opens a dialog that asks for the workspace and the agent (D41).
 - **Chat panel:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
   hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside
   the app, in a rounded panel (36 px below the top, 8 px margins) and reduced to a chat-only look. Every chat runs in
@@ -46,7 +46,10 @@ MindStack Agent Hub (Electron)
 ├─ main process
 │  ├─ state.json                   which chats the hub owns, their agent, archive flags, port
 │  ├─ session index (read-only)    ~\.claude\projects (titles, folders) + ~\.claude\sessions (running/busy)
-│  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir
+│  ├─ Codex reader (read-only)     <Codex home>\sessions rollouts + session_index.jsonl, for Attach; built, but
+│  │                               Attach lists Codex chats only once Codex chats can be opened (D42)
+│  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir; runs
+│  │                               vendor/extensions in place (no copy, D22)
 │  ├─ helper channel               authenticated WebSocket on 127.0.0.1, one connection (newest wins)
 │  └─ editor view                  one Electron WebContentsView: the empty editor window, kept alive, shown as the panel
 └─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
@@ -54,6 +57,10 @@ MindStack Agent Hub (Electron)
    └─ extensions/
       ├─ Claude Code extension     Anthropic's 2.1.345 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
+      ├─ Codex extension           OpenAI's openai.chatgpt 26.51209.41427 from Open VSX, with codex.exe; manifest
+      │                            patched (no in-editor chat opening or chat list, no activation events and no
+      │                            .rules language, so it never activates and codex.exe does not run); about
+      │                            500 MB of the installer (a 465 MB download), 1.3 GB unpacked; no hub chats yet
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 
@@ -70,8 +77,8 @@ opened in the hub (and the other way round the hub warns): see decisions.md D17.
 - Not a public product yet (no installer, no Marketplace publishing) — personal tool first.
 - Not account-aware: chats run under whatever the Claude CLI is signed in to (`/login` switches).
 - Not a history browser: the list holds only chats started in the hub or attached by you.
-- Never writes to `~\.claude`, never patches or reconfigures your normal VS Code (no extension of ours is
-  installed there).
+- Never writes to `~\.claude` or the Codex home (`~\.codex`), never patches or reconfigures your normal VS Code (no
+  extension of ours is installed there).
 
 ## Where to read more
 

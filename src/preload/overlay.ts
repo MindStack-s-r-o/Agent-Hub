@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { OverlayContent } from '../shared/overlay.js';
-import type { MessageView, SessionMeta } from '../shared/types.js';
+import type { AttachList, MessageView } from '../shared/types.js';
 
 // The only surface the overlay page gets; main validates every argument again.
 const api = {
@@ -16,7 +16,7 @@ const api = {
   /** The New Session dialog's Start: the folder picked and the agent (an AgentId). */
   newSession: (folder: string, agent: string): void => ipcRenderer.send('overlay:newSession', folder, agent),
   browse: (): Promise<string | null> => ipcRenderer.invoke('overlay:browse'),
-  attachCandidates: (): Promise<SessionMeta[]> => ipcRenderer.invoke('overlay:attachCandidates'),
+  attachCandidates: (): Promise<AttachList> => ipcRenderer.invoke('overlay:attachCandidates'),
   attach: (ids: string[]): void => ipcRenderer.send('overlay:attach', ids),
   messageAction: (id: number, index: number): void => ipcRenderer.send('overlay:messageAction', id, index),
   closeMessage: (id: number): void => ipcRenderer.send('overlay:closeMessage', id),

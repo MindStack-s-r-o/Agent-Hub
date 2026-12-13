@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import { helloMac, isUuid, MAX_RAW, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 import { isDriveDir } from './paths.js';
+import { isAgentId } from '../../src/shared/agents.js';
 
 export interface HelperClientOptions {
   /** From the server environment (AGENT_HUB_HELPER_PORT/TOKEN): fixed for the life of this extension host. */
@@ -99,6 +100,7 @@ export function createHelperClient(o: HelperClientOptions): {
       if (m.cmd === 'showTerminal' && a?.sessionId !== undefined && !isUuid(a.sessionId)) return bad('sessionId must be a UUID');
       if (m.cmd === 'restartTerminal' && !isUuid(a?.from)) return bad('from must be a UUID');
       if ((m.cmd === 'showTerminal' || m.cmd === 'restartTerminal') && typeof a?.visible !== 'boolean') return bad('visible must be a boolean');
+      if ((m.cmd === 'open' || m.cmd === 'close' || m.cmd === 'new') && !isAgentId(a?.agent)) return bad('agent must be a known agent');
       if (m.cmd === 'open' || m.cmd === 'close' || m.cmd === 'new' || m.cmd === 'terminal') {
         const folder = a?.folder;
         if (folder === undefined) return bad('folder is required');
