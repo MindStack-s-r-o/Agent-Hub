@@ -75,7 +75,9 @@ Codex: the manifest, from `scripts/patchesCodex.mjs`), strips `extensionsGallery
 does nothing when the stamp matches the pins, the helper build, the patch code and every patched file on disk. A patch that doesn't fit **fails the build**,
 so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
 is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (older stamps removed): Claude's `claude.exe`
-sits inside the extension folder and would lock a folder replaced in place. Extension auto-update is off
+sits inside the extension folder and would lock a folder replaced in place. **Cost:** with Codex the copy is about
+1.6 GB (Codex alone 1.3 GB in some 18,000 files, `codex.exe` 372 MB), made on the first start after every update,
+before the editor starts ("Setting up the editor for this version…"), and kept in the roaming profile. Extension auto-update is off
 (seed settings), and Python is never needed.
 **Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
 [verification.md](verification.md). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the

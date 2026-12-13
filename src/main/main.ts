@@ -559,7 +559,11 @@ async function start(): Promise<void> {
   const serverDataDir = path.join(dataDir, 'server');
   // The server sends its static files (the letterpress we rewrite among them) with a one-year max-age under a URL keyed by
   // VSCodium's commit, which our vendor build does not change: a new vendor stamp must drop the editor's HTTP cache.
-  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir, () => session.fromPartition(PARTITION).clearCache());
+  // A new stamp also copies the extensions, which can take a while on the first start after an update: say so.
+  const extensionsDir = await prepareExtensionsDir(vendorDir, dataDir, () => {
+    setProgress('Setting up the editor for this version…');
+    return session.fromPartition(PARTITION).clearCache();
+  });
   if (quitting) return;
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).

@@ -60,11 +60,16 @@ describe('prepareExtensionsDir', () => {
     warn.mockRestore();
   });
 
-  it('calls onNewStamp for a new stamp only, and a failing one does not stop the folder', async () => {
-    const onNew = vi.fn(async () => { throw new Error('cache locked'); });
+  it('calls onNewStamp for a new stamp only, before the copy, and a failing one does not stop the folder', async () => {
+    const copied: boolean[] = [];
+    const onNew = vi.fn(async () => {
+      copied.push(fs.existsSync(path.join(data, 'server', 'extensions-abc123def456.partial'))); // before the copy, so the caller can show progress
+      throw new Error('cache locked');
+    });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const dir = await prepareExtensionsDir(vendor, data, onNew);
     expect(onNew).toHaveBeenCalledTimes(1);
+    expect(copied).toEqual([false]);
     expect(warn).toHaveBeenCalled();
     expect(fs.existsSync(path.join(dir, 'a.b-1.0.0', 'package.json'))).toBe(true);
     await prepareExtensionsDir(vendor, data, onNew);
