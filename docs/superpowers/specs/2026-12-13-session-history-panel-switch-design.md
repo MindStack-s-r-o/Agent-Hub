@@ -104,9 +104,10 @@ Each patch anchors on text that must occur exactly once, as today; the build fai
    active by then. A left chat with a non-empty prompt box is left alone (call: never discard a draft). Switching back
    to the chat cancels its end.
 4. **End one chat in a panel (host).** `globalThis.__agentHubEndChat(sessionId)`: finds the comms holding a channel on
-   that id and ends it the same way the webview would (closing it with the page told, review objection 2); refuses
-   (returns false) when that id is the panel's current chat, so a race with the user switching back cannot kill the
-   chat on screen.
+   that id and ends it the same way the webview would (closing it with the page told, review objection 2); answers
+   `ended`, `none` (no panel holds it) or `current` (refused: that id is the panel's current chat, so a race with the
+   user switching back cannot kill the chat on screen). A second global, `__agentHubHeldElsewhere(id)`, tells the
+   helper when the extension refused to switch a panel back and opened a "held elsewhere" panel instead.
 5. **Chat open in another panel.** `open_in_editor` with a session id (after `resolveTeleportedCopy`) calls
    `globalThis.__agentHubOpenChat?.(id)` instead of doing nothing; the request without an id keeps its current path.
 6. **Folder dialogs.** Stub `open_folder` and `open_folder_in_new_window` (the "Different repository" dialog's Open
@@ -119,22 +120,27 @@ Each patch anchors on text that must occur exactly once, as today; the build fai
 
 - `__agentHubPanelSession` → new `HelperToHub` message `panelSession { sessionId, left?, leftAlive }`.
 - `__agentHubOpenChat` → new message `openChat { sessionId }`.
-- New command `endChat { sessionId }` → `__agentHubEndChat`; answers whether a chat was ended.
+- New command `endChat { sessionId }` → `__agentHubEndChat`; answers `ended`, `current` or `none`.
+- The `open` command answers `{ held }`: true when the extension opened a "held elsewhere" panel.
 - The hub validates every field at the boundary (`isUuid`, booleans), as for `openFile`.
 
 ### 3. Hub (`src/main`)
 
 `panelSession { sessionId: B, left: A, leftAlive }`:
 
-- **No `left`** (a new panel) or **`leftAlive` false** (`/clear`, a blank chat the webview ended): do nothing. Capture
-  keeps binding New session rows (`matchNewChats` → `promote`) and handing `/clear`'s terminal over (`cleared()`),
-  exactly as today (review objection 1). The hook never adds a chat itself.
+- **No `left`** (a new panel) or **`leftAlive` false** (`/clear`, a blank chat the webview ended): A is not marked
+  left. Capture keeps binding New session rows (`matchNewChats` → `promote`) and handing `/clear`'s terminal over
+  (`cleared()`), exactly as today (review objection 1). The hook never adds a chat itself. The screen still follows
+  when the panel on screen moved (plan review): A on screen, or a pending row on screen, or the chat New session just
+  bound on screen. This covers "Clear session" (a new process, so `cleared()` does not see it) and a history pick
+  straight after New session.
 - **`leftAlive` true** (a history pick or teleport; A still runs in the panel):
   - Record A as **left** (in memory): `track()` treats A like `stopping` (no attention when it ends) and keeps its
     `open` false, so restore and Reload do not reopen it in a panel of its own.
   - If A was on screen, B goes on screen: if B is already in the list, `setShowing(B)` and `showTerminalFor(B)` at once
     (as `selectSession` does, unarchiving an archived B); otherwise remember "show B when it arrives" and apply it in
-    the capture that adopts B. A detached B is un-detached so capture can adopt it (the user opened it on purpose).
+    the capture that adopts B, only if the screen has not moved since. A detached B is un-detached so capture can adopt
+    it (the user opened it on purpose).
   - A's terminal stays A's (one terminal per chat); the panel shows B's, or none.
 - **A comes back** (`panelSession { B: A, left: B }`): A is no longer left; B becomes left if alive.
 - A left chat is forgotten as left once its registry entry is gone.
@@ -149,7 +155,8 @@ Which hook reports the hub acts on (call, from the builder check):
   open itself (its own `open` calls are remembered for the duration of the call), drop the pending row and show B.
 - **`/clear` precedence:** if `leftAlive` reads true for a `/clear` (the old channel not yet torn down), capture still
   sees the same pid with the new id and runs `cleared()`, which wins: it moves the screen, `panelHidden` and the
-  terminal as today, and clears A's left mark. The same pid in the registry always means `/clear`.
+  terminal as today, and clears A's left mark. The same pid in the registry always means `/clear`. `cleared()` also
+  carries the left chain: a chat left by the old id is now left by the new one, so Stop still names it.
 - **"Show B when it arrives"** is keyed by B's id, so it cannot fire for another chat. It is dropped when the user
   selects any chat, and after `PENDING_TTL_MS` (a cancelled teleport whose B never starts).
 
@@ -160,17 +167,20 @@ setting `open` for left chats (keeps it false, like `restoring` keeps it), and t
 **Selecting a left chat from the hub's list** (call): `selectSession(A)` opens A as today. The extension's own
 `createPanel` finds the panel that left A (`panelThatLeftSession`) and switches it back to A instead of opening a
 second panel, and the hook then reports `(A, B)`. When the extension refuses to switch back (old look with B working:
-`panelMaySwitchTo`), it opens a panel that shows "held elsewhere" rather than a second process; the hub then ends that
-extra panel and leaves the selection on B with a notice that A is finishing. Manual check 8 settles which look applies.
+`panelMaySwitchTo`), it opens a panel that shows "held elsewhere" rather than a second process; the helper's `open`
+answers `held`, and the hub closes that extra panel and leaves the selection on B with the notice "That chat is still
+finishing its turn in its panel. Select it again when it is done." Manual check 8 settles which look applies.
 
 `openChat { sessionId }`: if the hub holds that chat, select it (`selectSession`); otherwise ignore.
 
 Stop, Archive and Detach (review objection 4):
 
-- Of a **left** chat: `endChat` (not `close`); the existing busy confirm applies; the panel and the chat on screen are
-  untouched. If `endChat` returns false (the user switched back meanwhile), fall back to today's path.
+- Of a **left** chat: `endChat` replaces only the panel close; the existing busy confirm applies, its terminal still
+  ends; the panel and the chat on screen are untouched. If `endChat` answers `current` (the user switched back
+  meanwhile), fall back to today's path.
 - Of the chat on screen while its panel still holds a left chat: the panel is disposed as today, which ends both; the
-  confirm also names the left chat when it is working.
+  confirm also names the left chat when it is working, appended to the chat or terminal wording when those are busy
+  too.
 
 Quit and Reload: `busySessions` already lists every busy hub process; a left chat is counted like any other.
 
