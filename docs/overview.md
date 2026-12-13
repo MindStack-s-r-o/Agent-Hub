@@ -48,7 +48,8 @@ MindStack Agent Hub (Electron)
 │  ├─ session index (read-only)    ~\.claude\projects (titles, folders) + ~\.claude\sessions (running/busy)
 │  ├─ Codex reader (read-only)     <Codex home>\sessions rollouts + session_index.jsonl, for Attach; built, but
 │  │                               Attach lists Codex chats only once Codex chats can be opened (D42)
-│  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir
+│  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir; runs
+│  │                               vendor/extensions in place (no copy, D22)
 │  ├─ helper channel               authenticated WebSocket on 127.0.0.1, one connection (newest wins)
 │  └─ editor view                  one Electron WebContentsView: the empty editor window, kept alive, shown as the panel
 └─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
@@ -57,8 +58,9 @@ MindStack Agent Hub (Electron)
       ├─ Claude Code extension     Anthropic's 2.1.345 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
       ├─ Codex extension           OpenAI's openai.chatgpt 26.51209.41427 from Open VSX, with codex.exe; manifest
-      │                            patched (no in-editor chat opening or chat list, never activated, so codex.exe
-      │                            does not run); about 465 MB of the installer, 1.3 GB unpacked; no hub chats yet
+      │                            patched (no in-editor chat opening or chat list, no activation events and no
+      │                            .rules language, so it never activates and codex.exe does not run); about
+      │                            380 MB of the installer (a 465 MB download), 1.3 GB unpacked; no hub chats yet
       └─ MindStack Agent Hub helper   ours; gives each chat its folder, opens/starts chats on the hub's request
 ```
 

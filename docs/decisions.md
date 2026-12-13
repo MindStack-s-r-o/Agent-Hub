@@ -43,7 +43,10 @@ tail of each session file; the live registry `~\.claude\sessions\<pid>.json`).
 `claude-vscode.editor.open` returns no session ID. The hub binds a new chat by matching registry entries
 whose process is inside the hub's own editor-server process tree and whose folder matches. This also keeps
 chats started in your normal VS Code out of the hub's list. A session-file scan is a throttled fallback. Both bind only
-Claude's pending chats: a new chat of another agent is never bound to a Claude chat in its folder.
+Claude's pending chats: a new chat of another agent is never bound to a Claude chat in its folder. Both also bind only
+chats of Claude's extension (entrypoint `claude-vscode`, which the extension sets for every chat it starts): a `claude`
+(`cli`), `claude -p` (`sdk-cli`) or Agent SDK script run in a hub terminal is never taken as a chat; Quit and Reload
+count it through its terminal (D40).
 
 ### D12. Fixed editor port — build
 The extension keys saved state by `remoteName` (which includes the port) and browser storage is
@@ -61,7 +64,7 @@ and close the focused column's active Claude tab; Detach does the same first, an
 in the hub editor, listed or not. The main frame may load only the empty-window URL (`ew=true`); any same-origin navigation
 with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn it into a folder window.
 Chat frames: D16. Browser storage is the partition `persist:agent-hub-codium`. The server data dir is
-`%APPDATA%\Agent Hub\server`.
+`%APPDATA%\Agent Hub\server`; the extensions run from the app's own `vendor\extensions` (D22).
 **Rejected:** one window per folder (memory, start time); Microsoft's server downloaded at run time (not deterministic,
 needs VS Code).
 
@@ -74,14 +77,30 @@ Codex: the manifest, from `scripts/patchesCodex.mjs`), strips `extensionsGallery
 `product.json`, builds the helper extension and writes `vendor/stamp.json`. `npm start` runs it first; it
 does nothing when the stamp matches the pins, the helper build, the patch code and every patched file on disk, and
 every extension's required files (`codex.exe` included) are there; a pin list without Claude's or Codex's fails. A
-patch that doesn't fit **fails the build**, so an extension update shows up when you bump the pin, never at run time. At run time `vendor/extensions`
-is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (older stamps removed): Claude's `claude.exe`
-sits inside the extension folder and would lock a folder replaced in place. **Cost:** with Codex the copy is about
-1.6 GB (Codex alone 1.3 GB in some 18,000 files, `codex.exe` 372 MB), made on the first start after every update,
-before the editor starts ("Setting up the editor for this version…"), and kept in the roaming profile. Where it goes
-(Roaming or `%LOCALAPPDATA%`) and whether Codex joins it before Codex chats work is for the owner to confirm
-(open-items.md). The downloads grew from about 270 MB to about 720 MB. Extension auto-update is off
-(seed settings), and Python is never needed.
+patch that doesn't fit **fails the build**, so an extension update shows up when you bump the pin, never at run time.
+At run time the editor server runs the extensions where they are (`--extensions-dir` is the app's `vendor\extensions`:
+`%LOCALAPPDATA%\Programs\agent-hub\resources\app\vendor\extensions` when installed, the repo's `vendor\extensions` in
+development); nothing is copied (owner, 2026-12-13). The server writes its `extensions.json` there, which needs a
+writable folder (the per-user install is, D36; seen on Linux, a Windows install still to check), and Claude's
+extension keeps V8's compiled code (`extension.*.compiled`) beside its `extension.js`. An update replaces the whole
+install folder (the hub's quit force-stops the server tree, D26, and the installer first stops any process still
+running from the install folder), so neither file outlives a version. `afterPack.cjs` leaves them out of the package
+when a dev run wrote them into the repo's `vendor/extensions`, and `checkPackage.mjs` fails a package that holds one.
+A new stamp drops the editor's HTTP cache (the server sends its static files, the letterpress among them, with a
+one-year max-age under a URL keyed by VSCodium's commit, which the vendor build does not change); the last stamp seen
+is in the data folder's `vendor-stamp` (`%APPDATA%\Agent Hub`, or `%APPDATA%\Agent Hub Dev` for a dev build). Earlier
+versions copied the extensions to `%APPDATA%\Agent Hub\server\extensions-<stamp>` (about 300 MB in released versions;
+1.6 GB in builds with Codex); the hub deletes those copies after the editor has started, and retries a locked one at
+the next start. The downloads grew from about 270 MB to about 720 MB.
+Extension auto-update is off (seed settings), and Python is never needed.
+**Rejected:** the stamped copy in `%APPDATA%` (about 1.6 GB with Codex, in the roaming profile, remade on every new stamp,
+left behind by uninstall). It kept a leftover `claude.exe` from locking a folder an update replaces, but the server's own
+`node.exe` already runs from the install folder and the installer stops both alike.
+**Cost:** an extension folder put beside an `extensions.json` of another version (by hand; neither an update nor
+`npm run vendor` leaves one) is marked obsolete and never loads until that file is deleted; `npm run vendor` fails while
+a development hub runs from `vendor/`, as it already did for `vendor/server`. From M3, Codex's elevated
+`codex-windows-sandbox-setup.exe` would run from the install folder too, and neither the hub nor the installer can stop
+it (open-items.md).
 **Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
 [verification.md](verification.md). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the
 folder patch uses minified names; the other patches anchor on text).
@@ -328,14 +347,17 @@ Replaces D2 (personal tool first): colleagues install the hub from one `.exe` on
 electron-builder builds an NSIS installer that installs for the current user into `%LOCALAPPDATA%\Programs\agent-hub`, with
 no admin rights, so updates never need a UAC prompt. `asar` is off, because `vendor\server\node.exe` is started from the app
 folder and Windows cannot run a program from inside an asar archive; every runtime path stays as in the source tree.
-`vendor/` is copied into the package as-is by `scripts/afterPack.cjs` (electron-builder's file filters drop `node_modules`,
-`*.d.ts` and test folders from every copy it makes), and `scripts/checkPackage.mjs` fails the build if any vendor file is
-missing. The installer is not code-signed: SmartScreen warns on the first install, and an update is trusted on HTTPS and the
+`vendor/` is copied into the package as-is by `scripts/afterPack.cjs`, except the files a dev run writes into
+`vendor/extensions` (D22) (electron-builder's file filters drop `node_modules`, `*.d.ts` and test folders from every copy
+it makes), and `scripts/checkPackage.mjs` fails the build if any vendor file is missing. The installer is not
+code-signed: SmartScreen warns on the first install, and an update is trusted on HTTPS and the
 SHA-512 in the release's `latest.yml` only, so whoever can publish a release in this repository can ship an update.
 **Rejected:** MSIX (needs a certificate every machine trusts, and its container redirects AppData writes for the app and,
 likely, the `claude.exe`, `node.exe` and VS Code it starts); a portable single exe (unpacks the ~3,900 vendor files to
 `%TEMP%` on every start, and cannot update itself); a per-machine install (every update needs admin).
-**Cost:** a ~320 MB installer; no publisher check until the builds are signed.
+**Cost:** an installer of about 700 MB with Codex (323 MB before it, D42), a cached copy of the same size per user in
+`%LOCALAPPDATA%\agent-hub-updater`, and the full app unpacked under `%TEMP%` during every install; no publisher check
+until the builds are signed.
 
 ### D37. Updates work like VS Code's — owner
 The packaged app checks GitHub Releases (electron-updater) right after the window opens, before any startup step that can
@@ -373,9 +395,13 @@ Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO a
 installer also carries the VSCodium server (MIT), the patched Claude Code extension (Anthropic's terms) and the patched
 Codex extension (D42), both from Open VSX, which keep their own licences; the README says so. The Codex extension is
 under OpenAI's terms: its `LICENSE.md` says only "See https://openai.com/policies/row-terms-of-use." The programs it
-bundles keep theirs: `codex.exe` is built from openai/codex (Apache-2.0, with its NOTICE) and `rg.exe` is ripgrep (MIT
-or the Unlicense). The other helper programs in its `bin` folder are not named, as their source was not confirmed.
-**Not yet:** the licence and NOTICE texts inside the installer (no notices file yet). The agent icons' path data comes
+bundles keep theirs: `codex.exe` and the helpers `codex-command-runner`, `codex-windows-sandbox-setup`,
+`codex-code-mode-host` and `codex-voice-host` are built from openai/codex (commit 50c90d2e; Apache-2.0, with its NOTICE)
+and `rg.exe` is ripgrep (MIT or the Unlicense). `codex-resources\voice` also ships GStreamer and GLib (LGPL-2.1), opus,
+zlib, PCRE2, libffi and proxy-libintl, with their licence texts, and Microsoft's `vcruntime140.dll`; their terms still
+need checking (OpenAI's own notice there says Microsoft's runtime terms alone do not grant redistribution).
+**Not yet:** the Apache-2.0 licence and NOTICE of the Codex programs and ripgrep's licence inside the installer (no
+notices file yet; open-items.md). The agent icons' path data comes
 from lobe-icons (MIT, LobeHub): its notice is a `/*! */` comment in `agentIcon.ts`, which esbuild keeps in the shipped bundle; the Claude and OpenAI marks stay their owners'
 trademarks (D41).
 
@@ -418,7 +444,8 @@ dialog: they differ per agent and the agent's own chat sets them.
   helper no command for it; Archive and Detach still work. A saved Codex chat is refused the same way while Codex is
   not available. An id already saved under one agent is not added under another, and Attach adds nothing from a batch
   in which one id is. Every helper `open`, `new` and `close` names the chat's agent (D15). **Why:** before this, an
-  unknown agent read as Claude, and a Codex id handed to Claude's extension opens a wrong, empty chat. **Cost:** a chat
+  unknown agent read as Claude, so a Codex id would have been handed to Claude's extension; what that shows is
+  untested. **Cost:** a chat
   saved by a newer hub cannot be used in an older one, only archived or detached.
 - Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
   too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
@@ -436,9 +463,13 @@ copy wherever it needs to, as it does Claude's (D7). The pin is the win32-x64 VS
 Built so far:
 - Only the manifest is patched (`scripts/patchesCodex.mjs`, lockdown.md section 7): every in-editor way to open, start
   or list a Codex chat is removed or hidden, the dictation companion (`openai.codex-audio`) and the native
-  chat-sessions list with its proposed APIs are dropped, and the extension has **no activation events**. Activating
-  it starts `codex app-server` at once, which creates or migrates the databases in the Codex home for every user,
-  Codex used or not (D10). So until Codex chats work the extension never activates and `codex.exe` never runs.
+  chat-sessions list with its proposed APIs are dropped, and the extension has **no activation events** of its own and
+  no `codex-rules` language or grammar: VS Code derives `onLanguage:codex-rules` from that language, so any `*.rules`
+  file opened in the editor (a `firestore.rules` that Claude reads before an edit, for one) activated it. Only the
+  implicit events of its commands and its chat tab are left, and the build fails on any other contribution point.
+  Activating it starts `codex app-server` at once, which creates or migrates the databases in the Codex home for every
+  user, Codex used or not (D10), and contacts OpenAI. So until Codex chats work nothing in the editor activates the
+  extension and `codex.exe` never runs.
 - The New Session card shows Codex as "Coming soon" until Codex chats work end to end; until then no Codex chat can be
   started, listed in Attach or opened (D41).
 - The hub can read Codex's chat files for Attach (`codexIndex.ts`, `codexRollout.ts`): only the rollouts under
@@ -450,7 +481,9 @@ Built so far:
 because an agent that is not usable yet must not touch the user's Codex home. **Rejected:** a dev-only or
 licence-gated build; installing from Open VSX on first use (D21, D22); the Codex CLI in a terminal as the chat surface
 (D1, D24); the hub running its own `codex app-server` (a second writer).
-**Cost:** every installer grows by about 465 MB compressed and 1.3 GB unpacked, and D22's run-time copy by as much;
-OpenAI's extension is closed and minified, so its patches will need re-fitting on most bumps; once active it sends its
+**Cost:** every installer grows by about 380 MB compressed (from 323 MB to about 700 MB; the VSIX download itself is
+465 MB) and the installed app by 1.3 GB; OpenAI's extension is closed and minified: anchors written with `\w+` for
+mangled names held on every build from 26.51117 to 26.51209, so its patches need re-fitting when the code's structure
+changes, not on most bumps; once active it sends its
 own telemetry to OpenAI unless the user's Codex config turns it off. Design and the rest of the plan:
 `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`.

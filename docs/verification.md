@@ -109,17 +109,31 @@ Setup for the whole run:
 17. `npm run vendor` on a clean checkout (no `vendor/`) downloads every pin (the server, the Claude extension and the
     Codex extension), passes the hash checks and ends with a stamp; `vendor\extensions` holds both extensions, the
     Codex one with `bin\windows-x86_64\codex.exe`. A second run prints "up to date". **On bump** (hashes and patches).
+    On a Codex bump, also list the DLL imports of every `.exe` and `.dll` under the extension's `bin\windows-x86_64`
+    (`dumpbin /dependents`, or `objdump -p`): only Windows system DLLs and API sets, apart from the voice DLLs in
+    `codex-resources\voice\bin`, which may import `vcruntime140.dll` because they ship it there. A `VCRUNTIME140`,
+    `VCRUNTIME140_1` or `MSVCP140` import anywhere else means the README must list the VC++ runtime as a prerequisite
+    (26.51209.41427 needs none).
 
 17b. Codex stays idle (D42). Start the hub and open a Claude chat, with Codex never used: Task Manager shows no
      `codex.exe` under the hub's server, the extension host log shows no "Activating Codex extension", and the Codex
      home is unchanged (compare a listing with sizes and modification times of `%USERPROFILE%\.codex`, or of
-     `CODEX_HOME`, from before and after; on a machine without one, no `.codex` folder appears). New Session still shows
-     Codex as "Coming soon", and Attach lists no Codex chats even when the Codex home has some. **On bump.**
+     `CODEX_HOME`, from before and after; on a machine without one, no `.codex` folder appears). Then have Claude open
+     and edit a `firestore.rules` file in the chat's folder: still no `codex.exe`, no activation line, and the Codex home
+     unchanged (lockdown.md section 7). New Session still shows Codex as "Coming soon", and Attach lists no Codex chats
+     even when the Codex home has some. **On bump.**
 
-17c. The first start after a new stamp (a fresh vendor build, or an update): the panel area shows "Setting up the
-     editor for this version…" while `vendor\extensions` is copied to `%APPDATA%\Agent Hub\server\extensions-<stamp>`
-     (about 1.6 GB), then the editor starts; the previous stamp's folder is gone. Note how long the copy takes. The next
-     start copies nothing.
+17c. The extensions run from the app's own folder (D22). The first start after an update (or a fresh vendor build):
+     the editor starts with no setup step, and a minute later `%APPDATA%\Agent Hub\server` (`%APPDATA%\Agent Hub Dev\server`
+     for a dev build) holds no `extensions-*` or `extensions` folder (the copies earlier versions made are deleted: about
+     300 MB for a released version, 1.6 GB after a dev or pre-release build with Codex).
+     `<install folder>\resources\app\vendor\extensions\extensions.json` (the repo's `vendor\extensions` in a dev
+     build) lists both extensions at the pinned versions, and `Get-Process claude | Select-Object Path` shows
+     `claude.exe` under that `vendor\extensions`. Restart to Update while a Claude chat is working, and once more with
+     a plain quit: the installer window shows no "cannot be closed" or "Can't rename" message, the new version starts,
+     `extensions.json` lists the new versions, and Claude chats open. After a dev run, `npm run dist`:
+     `release\win-unpacked\resources\app\vendor\extensions` has no `extensions.json`, `.obsolete` or
+     `extension.*.compiled`.
 
 18. Task Manager while a chat runs: no VS Code agent host or `copilot-runtime.exe` under the hub's
     server.
@@ -182,9 +196,10 @@ long-running command.
     else interrupt) and Ctrl+V work.
 
 31. Nothing else reaches a terminal. In the panel's "…" menu and the terminal's right-click menu there is nothing that
-    switches, creates or moves a terminal or shows another panel view. A `claude` typed in a hub terminal does not
-    add a chat to the list. Open Terminal is missing from the row menu of a stopped chat, and Ctrl+` does nothing in a chat
-    that has not started yet.
+    switches, creates or moves a terminal or shows another panel view. Neither `claude` nor
+    `claude -p "wait 30 seconds then say hi"` run in a hub terminal adds a chat to the list (D11), and Quit asks about
+    them as a busy terminal, not as a chat. Open Terminal is missing from the row menu of a stopped chat, and Ctrl+`
+    does nothing in a chat that has not started yet.
 
 32. Claude's auto-mode setup terminal (check 24) still works, shares the panel and closes as before.
 

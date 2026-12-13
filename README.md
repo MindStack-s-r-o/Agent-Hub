@@ -113,9 +113,14 @@ Agent Hub's own code is under the [MIT licence](LICENSE). The installer also con
 extension and OpenAI's Codex extension (`openai.chatgpt`, with its bundled Codex CLI), which keep their own licences:
 the Claude Code extension is Anthropic's, under Anthropic's terms; the Codex extension is OpenAI's, under OpenAI's
 terms (<https://openai.com/policies/row-terms-of-use>). The programs bundled in the Codex extension's
-`bin\windows-x86_64` keep their own open-source licences: the Codex CLI (`codex.exe`) is built from
-[openai/codex](https://github.com/openai/codex) (Apache-2.0, Copyright 2025 OpenAI, with its NOTICE), and `rg.exe` is
-[ripgrep](https://github.com/BurntSushi/ripgrep) (MIT or the Unlicense). The agent
+`bin\windows-x86_64` keep their own licences: the Codex CLI (`codex.exe`) and the helpers beside it
+(`codex-command-runner.exe`, `codex-windows-sandbox-setup.exe`, `codex-code-mode-host.exe`, and
+`codex-resources\voice\bin\codex-voice-host.exe`) are built from [openai/codex](https://github.com/openai/codex)
+(Apache-2.0, Copyright 2025 OpenAI, with its NOTICE), and `rg.exe` is [ripgrep](https://github.com/BurntSushi/ripgrep)
+(MIT or the Unlicense). The voice runtime in `codex-resources\voice` also holds GStreamer and GLib (LGPL-2.1), opus,
+zlib, PCRE2, libffi and proxy-libintl, whose licence texts ship beside it in `licenses`, and Microsoft's Visual C++
+runtime `vcruntime140.dll`, under Microsoft's terms. The installer does not yet carry the Apache-2.0 licence and NOTICE
+of the Codex programs or ripgrep's licence ([docs/planned/open-items.md](docs/planned/open-items.md)). The agent
 icons are the Claude and OpenAI marks, their owners' trademarks, used to name their products; their path data comes from
 [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), whose notice ships in the app's
 renderer bundles.
