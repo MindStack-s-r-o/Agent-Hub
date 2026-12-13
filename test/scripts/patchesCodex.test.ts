@@ -41,8 +41,8 @@ const miniPkg = (): Pkg => ({
       'chatSessions/newSession': [{ command: 'chatgpt.newCodexPanel', when: 'chatSessionType == openai-codex' }],
     },
     chatSessions: [{ type: 'openai-codex', name: 'Codex' }],
-    grammars: [{ language: 'codex-rules' }],
-    languages: [{ id: 'codex-rules' }],
+    grammars: [{ language: 'codex-rules', scopeName: 'source.codex-rules', path: './syntaxes/starlark.tmLanguage.json' }],
+    languages: [{ id: 'codex-rules', extensions: ['.rules'], configuration: './syntaxes/starlark.configuration.json' }],
   },
 });
 
@@ -53,10 +53,11 @@ describe('patchCodexPackageJson', () => {
     const out = patchCodexPackageJson(input);
     expect(JSON.stringify(input)).toBe(before); // input untouched
     for (const gone of ['extensionPack', 'enabledApiProposals']) expect(out).not.toHaveProperty(gone);
-    for (const gone of ['keybindings', 'viewsContainers', 'views', 'chatSessions', 'walkthroughs']) expect(out.contributes).not.toHaveProperty(gone);
+    // only these are left; the .rules language (and its grammar) would activate it on any *.rules file
+    expect(Object.keys(out.contributes).sort()).toEqual(['commands', 'configuration', 'customEditors', 'menus']);
     expect(out.contributes.menus).toEqual({ commandPalette: COMMANDS.map((command) => ({ command, when: 'false' })) });
     expect(out.contributes.customEditors).toEqual(miniPkg().contributes.customEditors);
-    for (const kept of ['commands', 'grammars', 'languages']) expect(out.contributes[kept]).toEqual(miniPkg().contributes[kept]);
+    expect(out.contributes.commands).toEqual(miniPkg().contributes.commands);
     // no "Implement with Codex" CodeLens; the other settings as they were
     expect(out.contributes.configuration.properties).toEqual({ ...miniPkg().contributes.configuration.properties, 'chatgpt.commentCodeLensEnabled': { type: 'boolean', default: false } });
     // it never activates on its own (activation starts codex.exe): only its commands and chat tab activate it
@@ -92,14 +93,16 @@ describe('patchCodexPackageJson', () => {
     fails((p) => { delete p.contributes.chatSessions; }, /chatSessions is not openai-codex/);
     fails((p) => { delete p.extensionPack; }, /extensionPack is not openai\.codex-audio/);
     fails((p) => { p.enabledApiProposals = ['chatSessionsProvider']; }, /enabledApiProposals/);
-    fails((p) => { p.contributes.customEditors = []; }, new RegExp(`no custom editor ${CONVERSATION_EDITOR}`));
+    fails((p) => { p.contributes.customEditors = []; }, new RegExp(`customEditors is not ${CONVERSATION_EDITOR}`));
+    fails((p) => { delete p.contributes.languages; }, /languages is not codex-rules/);
+    fails((p) => { delete p.contributes.grammars; }, /grammars is not codex-rules/);
     fails((p) => { delete p.contributes; }, /no contributes/);
     fails((p) => { p.activationEvents = ['onStartupFinished', 'onUri', 'onView:chatgpt.historyView']; }, /activationEvents is not onStartupFinished, onUri/);
     fails((p) => { p.activationEvents = ['onUri']; }, /activationEvents/);
     fails((p) => { delete p.contributes.configuration.properties['chatgpt.commentCodeLensEnabled']; }, /no boolean setting chatgpt\.commentCodeLensEnabled/);
   });
 
-  it('throws on a command, keybinding, menu, view or dependency it does not know, so a bump that adds one is reviewed', () => {
+  it('throws on a command, keybinding, menu, view, contribution or dependency it does not know, so a bump that adds one is reviewed', () => {
     const fails = (edit: (p: Pkg) => void, msg: RegExp) => {
       const pkg = miniPkg();
       edit(pkg);
@@ -113,6 +116,11 @@ describe('patchCodexPackageJson', () => {
     fails((p) => { p.contributes.viewsContainers.panel = [{ id: 'codexPanel' }]; }, /new view container codexPanel/);
     fails((p) => { p.contributes.viewsWelcome = [{ view: 'chatgpt.historyView' }]; }, /new viewsWelcome for chatgpt\.historyView/);
     fails((p) => { p.extensionDependencies = ['openai.codex-audio']; }, /new extensionDependencies openai\.codex-audio/);
+    // VS Code activates an extension on its own for these (onLanguage, onCustomEditor, onAuthenticationRequest, ...)
+    fails((p) => { p.contributes.languages.push({ id: 'codex-toml', configuration: './x.json' }); }, /languages is not codex-rules/);
+    fails((p) => { p.contributes.customEditors.push({ viewType: 'chatgpt.diffEditor' }); }, /customEditors is not chatgpt\.conversationEditor/);
+    fails((p) => { p.contributes.authentication = [{ id: 'openai', label: 'OpenAI' }]; }, /new contribution authentication/);
+    fails((p) => { p.contributes.languageModelTools = [{ name: 'codex' }]; }, /new contribution languageModelTools/);
   });
 });
 
@@ -159,6 +167,7 @@ describe.skipIf(!pinned)('pinned Codex extension', () => {
       expect(out.contributes.customEditors.map((e: Pkg) => e.viewType)).toEqual([CONVERSATION_EDITOR]);
       expect(Object.keys(out.contributes.menus)).toEqual(['commandPalette']);
       expect(out.activationEvents).toEqual([]);
+      expect(out.contributes).not.toHaveProperty('languages');
       expect(out.contributes.configuration.properties['chatgpt.commentCodeLensEnabled'].default).toBe(false);
       if (UNPACKED) for (const f of patcher.required) expect(existsSync(path.join(root, f))).toBe(true);
     } finally {

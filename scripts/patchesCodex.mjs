@@ -39,6 +39,13 @@ const ACTIVATION_EVENTS = ['onStartupFinished', 'onUri'];
 // Settings whose default the patch turns off: the "Implement with Codex" CodeLens above every TODO comment runs
 // chatgpt.implementTodo through executeCommand, past the hidden palette entry.
 const SETTINGS_OFF = ['chatgpt.commentCodeLensEnabled'];
+// VS Code adds an activation event for each language that has a configuration (onLanguage:codex-rules), so opening any
+// *.rules file (Firestore's too) would activate the extension. The language and its grammar go; the hub needs neither.
+const LANGUAGES_REMOVED = ['codex-rules'];
+// The contribution points left after the patch. VS Code derives activation events from many others (authentication,
+// chatParticipants, languageModelTools, terminal, taskDefinitions, notebooks, ...), so a bump that adds one fails the
+// build until it is reviewed. commands gives onCommand and customEditors onCustomEditor, which only the hub triggers.
+const KEPT_CONTRIBUTIONS = ['commands', 'configuration', 'customEditors', 'menus'];
 /** The chat tab itself: kept, the hub opens Codex chats in it. */
 export const CONVERSATION_EDITOR = 'chatgpt.conversationEditor';
 
@@ -46,9 +53,9 @@ const sameSet = (a, b) => Array.isArray(a) && a.length === b.length && b.every((
 
 /**
  * The extension's package.json with every in-editor way of opening, starting or listing a chat switched off (C7), and
- * no activation of its own.
- * Throws when a listed entry is absent, and when the manifest contributes a command, keybinding, view or menu entry
- * that is not listed here, so a pin bump that adds one fails the build until it is reviewed.
+ * no activation of its own (no activation events, no `.rules` language).
+ * Throws when a listed entry is absent, and when the manifest contributes a command, keybinding, view, menu entry or
+ * other contribution point that is not listed here, so a pin bump that adds one fails the build until it is reviewed.
  */
 export function patchCodexPackageJson(pkg) {
   const out = structuredClone(pkg);
@@ -125,7 +132,14 @@ export function patchCodexPackageJson(pkg) {
   if (c.viewsWelcome?.length) throw new Error(`package.json: new viewsWelcome for ${c.viewsWelcome.map((w) => w.view).join(', ')}`);
   delete c.viewsWelcome;
 
-  if (!c.customEditors?.some((e) => e.viewType === CONVERSATION_EDITOR)) throw new Error(`package.json: no custom editor ${CONVERSATION_EDITOR}`);
+  if (!sameSet(c.languages?.map((l) => l.id), LANGUAGES_REMOVED)) throw new Error(`package.json: languages is not ${LANGUAGES_REMOVED.join(', ')}`);
+  delete c.languages;
+  if (!sameSet(c.grammars?.map((g) => g.language), LANGUAGES_REMOVED)) throw new Error(`package.json: grammars is not ${LANGUAGES_REMOVED.join(', ')}`);
+  delete c.grammars;
+
+  if (!sameSet(c.customEditors?.map((e) => e.viewType), [CONVERSATION_EDITOR])) throw new Error(`package.json: customEditors is not ${CONVERSATION_EDITOR}`);
+  const other = Object.keys(c).filter((k) => !KEPT_CONTRIBUTIONS.includes(k));
+  if (other.length) throw new Error(`package.json: new contribution ${other.join(', ')}: review it in patchesCodex.mjs`);
   return out;
 }
 
