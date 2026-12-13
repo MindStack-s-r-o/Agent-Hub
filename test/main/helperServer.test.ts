@@ -26,14 +26,16 @@ const nextMsg = (ws: WebSocket) => new Promise<any>((res) => ws.once('message', 
 const closed = (ws: WebSocket) => new Promise<void>((res) => { if (ws.readyState === WebSocket.CLOSED) res(); else ws.once('close', () => res()); });
 
 /** Full helper-side handshake; returns the connected client. */
-async function connect(windowId = 'w1', useToken = token) {
+const AGENTS = [{ id: 'claude', version: '2.1.0', state: 'ready' }, { id: 'codex', version: null, state: 'missing' }];
+const NO_AGENTS = Symbol('no agents');
+async function connect(windowId = 'w1', useToken = token, agents: unknown = AGENTS) {
   const ws = await open();
   const hn = randomBytes(16).toString('hex');
   const reply = nextMsg(ws);
   ws.send(JSON.stringify({ type: 'challenge', nonce: hn }));
   const r = await reply;
   expect(r.mac).toBe(replyMac(token, hn));
-  ws.send(JSON.stringify({ type: 'hello', mac: helloMac(useToken, hn, r.nonce), windowId }));
+  ws.send(JSON.stringify({ type: 'hello', mac: helloMac(useToken, hn, r.nonce), windowId, ...(agents === NO_AGENTS ? {} : { agents }) }));
   return ws;
 }
 const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', res));
@@ -230,7 +232,7 @@ describe('HelperServer', () => {
     const reply = nextMsg(ws);
     ws.send(JSON.stringify({ type: 'challenge', nonce: hn }));
     const r = await reply;
-    ws.send(JSON.stringify({ type: 'hello', mac: helloMac(token, hn, r.nonce), ...fields }));
+    ws.send(JSON.stringify({ type: 'hello', mac: helloMac(token, hn, r.nonce), agents: AGENTS, ...fields }));
     await closed(ws);
     expect(hello).toBe(false);
   });
@@ -338,7 +340,7 @@ describe('HelperServer', () => {
     const sid = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
     const got = new Promise<unknown[]>((res) => server.once('strayPanel', (...a) => res(a)));
     ws.send(JSON.stringify({ type: 'strayPanel', sessionId: sid }));
-    expect(await got).toEqual([sid]);
+    expect(await got).toEqual([sid, undefined]);
     ws.send(JSON.stringify({ type: 'strayPanel', sessionId: 'nope' }));
     await closed(ws);
   });
@@ -365,6 +367,138 @@ describe('HelperServer', () => {
       ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', ...bad }));
       await closed(ws);
     }
+  });
+
+  it('refuses a hello without agents', async () => {
+    let hello = false;
+    server.on('hello', () => { hello = true; });
+    for (const agents of [NO_AGENTS, [], [{ id: 'claude', version: null, state: 'weird' }]]) {
+      await closed(await connect('w', token, agents));
+    }
+    expect(hello).toBe(false);
+    expect(server.get()).toBeUndefined();
+  });
+
+  it('emits hello with the agents', async () => {
+    const got = new Promise<unknown>((res) => server.once('hello', (_c, _r, agents) => res(agents)));
+    await connect();
+    expect(await got).toEqual(AGENTS);
+  });
+
+  const UID = '11111111-1111-4111-8111-111111111111';
+  const THREAD = { id: UID, cwd: 'C:\\r', status: 'busy', hubPlaced: true };
+  const next = (ev: string) => new Promise<unknown[]>((res) => server.once(ev, (...a) => res(a)));
+
+  it('emits agentLive, chatStarted, agentStatus, reloadEditor and refusedOpen from the current connection', async () => {
+    const ws = await connect();
+    await onceHello();
+    let got = next('agentLive');
+    ws.send(JSON.stringify({ type: 'agentLive', agent: 'codex', threads: [THREAD], openPending: [UID] }));
+    expect(await got).toEqual([[THREAD], [UID]]);
+    got = next('chatStarted');
+    ws.send(JSON.stringify({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID }));
+    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID }]);
+    got = next('chatStarted');
+    ws.send(JSON.stringify({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r' }));
+    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: undefined, replaces: undefined }]);
+    got = next('agentStatus');
+    ws.send(JSON.stringify({ type: 'agentStatus', agents: AGENTS }));
+    expect(await got).toEqual([AGENTS]);
+    got = next('reloadEditor');
+    ws.send(JSON.stringify({ type: 'reloadEditor' }));
+    expect(await got).toEqual([]);
+    got = next('refusedOpen');
+    ws.send(JSON.stringify({ type: 'refusedOpen', agent: 'codex' }));
+    expect(await got).toEqual([]);
+  });
+
+  it('closes on an agentLive with a bad UUID, a bad status, a non-drive cwd or 257 threads', async () => {
+    const live = (threads: unknown, openPending: unknown = []) => ({ type: 'agentLive', agent: 'codex', threads, openPending });
+    const long = (n: number) => Array.from({ length: n }, () => THREAD);
+    for (const msg of [
+      live([{ ...THREAD, id: 'nope' }]), live([{ ...THREAD, status: 'weird' }]), live([{ ...THREAD, cwd: '/tmp' }]),
+      live([{ ...THREAD, cwd: 'C:\\' + 'x'.repeat(1030) }]), live([{ ...THREAD, hubPlaced: 'yes' }]), live(long(257)),
+      live([], ['nope']), live([], 'x'), { ...live([]), agent: 'claude' },
+    ]) {
+      const ws = await connect();
+      await onceHello();
+      ws.send(JSON.stringify(msg));
+      await closed(ws);
+    }
+    const ws = await connect();
+    await onceHello();
+    const got = next('agentLive');
+    ws.send(JSON.stringify(live(long(256))));
+    expect((await got)[0]).toHaveLength(256);
+  });
+
+  it('closes on a chatStarted with a bad pendingId or replaces', async () => {
+    const started = (extra: object) => ({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r', ...extra });
+    for (const msg of [started({ pendingId: 'nope' }), started({ replaces: 'nope' }), started({ sessionId: 'nope' }), started({ folder: '/tmp' }), started({ agent: 'claude' })]) {
+      const ws = await connect();
+      await onceHello();
+      ws.send(JSON.stringify(msg));
+      await closed(ws);
+    }
+  });
+
+  it('closes on a malformed agentStatus or refusedOpen', async () => {
+    for (const msg of [{ type: 'agentStatus', agents: [] }, { type: 'refusedOpen', agent: 'claude' }]) {
+      const ws = await connect();
+      await onceHello();
+      ws.send(JSON.stringify(msg));
+      await closed(ws);
+    }
+  });
+
+  it('hears none of them from a replaced connection', async () => {
+    const events: string[] = [];
+    for (const ev of ['agentLive', 'chatStarted', 'agentStatus', 'reloadEditor', 'refusedOpen']) server.on(ev, () => events.push(ev));
+    const h1 = onceHello();
+    const ws1 = await connect('w1');
+    await h1;
+    const h2 = onceHello();
+    await connect('w2');
+    await h2;
+    for (const m of [
+      { type: 'agentLive', agent: 'codex', threads: [], openPending: [] },
+      { type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r' },
+      { type: 'agentStatus', agents: AGENTS }, { type: 'reloadEditor' }, { type: 'refusedOpen', agent: 'codex' },
+    ]) ws1.send(JSON.stringify(m));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual([]);
+  });
+
+  it('emits gone when the current connection closes, not when a replaced one does', async () => {
+    let gone = 0;
+    server.on('gone', () => gone++);
+    const h1 = onceHello();
+    const ws1 = await connect('w1');
+    await h1;
+    const h2 = onceHello();
+    const ws2 = await connect('w2');
+    await h2;
+    ws1.close();
+    await closed(ws1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(gone).toBe(0);
+    ws2.close();
+    await closed(ws2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(gone).toBe(1);
+  });
+
+  it('emits strayPanel with its agent', async () => {
+    const ws = await connect();
+    await onceHello();
+    let got = next('strayPanel');
+    ws.send(JSON.stringify({ type: 'strayPanel', sessionId: UID, agent: 'codex' }));
+    expect(await got).toEqual([UID, 'codex']);
+    got = next('strayPanel');
+    ws.send(JSON.stringify({ type: 'strayPanel' }));
+    expect(await got).toEqual([undefined, undefined]);
+    ws.send(JSON.stringify({ type: 'strayPanel', agent: 'gemini' }));
+    await closed(ws);
   });
 
   it('start() twice throws', async () => {

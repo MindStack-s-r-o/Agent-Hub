@@ -1,10 +1,10 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
-import { helloMac, isUuid, MAX_RAW, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type CmdArgs, type Command, type HelperToHub, type HubToHelper } from '../../src/shared/protocol.js';
+import { helloMac, isUuid, MAX_CWD, MAX_RAW, MAX_THREADS, validAgentStatuses, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type AgentStatus, type CmdArgs, type Command, type HelperToHub, type HubToHelper, type LiveThread } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
-import { isDriveDir } from './paths.js';
-import { isAgentId } from '../../src/shared/agents.js';
+import { isDriveDir, isDrivePath } from './paths.js';
+import { isAgentId, type AgentId } from '../../src/shared/agents.js';
 
 export interface HelperClientOptions {
   /** From the server environment (AGENT_HUB_HELPER_PORT/TOKEN): fixed for the life of this extension host. */
@@ -12,12 +12,16 @@ export interface HelperClientOptions {
   token: string;
   windowId: string;
   handlers: Record<Command, (args?: CmdArgs) => Promise<unknown>>;
+  /** The agents' state, sent in every hello. */
+  agents(): AgentStatus[];
   /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
   onHello?: () => void | Promise<void>;
 }
 
 export function createHelperClient(o: HelperClientOptions): {
-  stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
+  stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string, agent?: AgentId): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
+  agentStatus(agents: AgentStatus[]): void; agentLive(threads: LiveThread[], openPending: string[]): void;
+  chatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }): void; reloadEditor(): void; refusedOpen(): void;
 } {
   let stopped = false;
   let delay = 1000;
@@ -58,7 +62,7 @@ export function createHelperClient(o: HelperClientOptions): {
       if (!ready) {
         if (m.type !== 'challengeReply' || typeof m.nonce !== 'string' || !verifyReplyMac(token, nonce, m.mac)) return s.terminate();
         clearTimeout(handshakeTimer);
-        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), windowId: o.windowId });
+        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), windowId: o.windowId, agents: o.agents() });
         ready = true;
         delay = 1000;
         setup = Promise.resolve(o.onHello?.()).catch((e) => console.error('agent-hub-helper: onHello failed:', e));
@@ -101,6 +105,7 @@ export function createHelperClient(o: HelperClientOptions): {
       if (m.cmd === 'restartTerminal' && !isUuid(a?.from)) return bad('from must be a UUID');
       if ((m.cmd === 'showTerminal' || m.cmd === 'restartTerminal') && typeof a?.visible !== 'boolean') return bad('visible must be a boolean');
       if ((m.cmd === 'open' || m.cmd === 'close' || m.cmd === 'new') && !isAgentId(a?.agent)) return bad('agent must be a known agent');
+      if (m.cmd === 'new' && a?.agent === 'codex' && !isUuid(a.pendingId)) return bad('pendingId must be a UUID');
       if (m.cmd === 'open' || m.cmd === 'close' || m.cmd === 'new' || m.cmd === 'terminal') {
         const folder = a?.folder;
         if (folder === undefined) return bad('folder is required');
@@ -112,6 +117,8 @@ export function createHelperClient(o: HelperClientOptions): {
     }
   }
 
+  const sendLive = (m: HelperToHub) => { if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
+
   void attempt();
   return {
     stop() {
@@ -122,9 +129,29 @@ export function createHelperClient(o: HelperClientOptions): {
     tabsChanged(tabs) {
       if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'tabsChanged', tabs } satisfies HelperToHub));
     },
-    strayPanel(sessionId) {
-      if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'strayPanel', ...(isUuid(sessionId) ? { sessionId } : {}) } satisfies HelperToHub));
+    strayPanel(sessionId, agent) {
+      if (ready && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'strayPanel', ...(isUuid(sessionId) ? { sessionId } : {}), ...(isAgentId(agent) ? { agent } : {}) } satisfies HelperToHub));
     },
+    agentStatus(agents) {
+      if (!validAgentStatuses(agents)) return void console.warn('agent-hub-helper: agentStatus not sent');
+      sendLive({ type: 'agentStatus', agents });
+    },
+    // Threads and ids come from Codex: one the hub would reject is dropped (a bad message closes the connection).
+    agentLive(threads, openPending) {
+      const ok = threads.filter((t) => isUuid(t.id) && isDrivePath(t.cwd) && t.cwd.length <= MAX_CWD).slice(0, MAX_THREADS);
+      const pending = openPending.filter(isUuid).slice(0, MAX_THREADS);
+      if (ok.length < Math.min(threads.length, MAX_THREADS) || pending.length < Math.min(openPending.length, MAX_THREADS)) console.warn('agent-hub-helper: agentLive entries dropped');
+      sendLive({ type: 'agentLive', agent: 'codex', threads: ok, openPending: pending });
+    },
+    chatStarted(m) {
+      if (!isUuid(m.sessionId) || !isDrivePath(m.folder) || m.folder.length > MAX_CWD
+        || (m.pendingId !== undefined && !isUuid(m.pendingId)) || (m.replaces !== undefined && !isUuid(m.replaces))) {
+        return void console.warn('agent-hub-helper: chatStarted not sent');
+      }
+      sendLive({ type: 'chatStarted', agent: 'codex', sessionId: m.sessionId, folder: m.folder, ...(m.pendingId ? { pendingId: m.pendingId } : {}), ...(m.replaces ? { replaces: m.replaces } : {}) });
+    },
+    reloadEditor() { sendLive({ type: 'reloadEditor' }); },
+    refusedOpen() { sendLive({ type: 'refusedOpen', agent: 'codex' }); },
     // Values come from the patched Claude extension: a line the hub would reject is dropped, not sent.
     openFile(folder, file, line, raw, sessionId) {
       if (typeof folder !== 'string' || !folder || typeof file !== 'string' || !file || !ready || ws?.readyState !== WebSocket.OPEN) {

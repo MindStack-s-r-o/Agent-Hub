@@ -34,8 +34,9 @@ const handlers = () => ({
   restartTerminal: vi.fn(async () => undefined),
   terminals: vi.fn(async () => [{ sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', busy: false }]),
 });
+const AGENTS = [{ id: 'claude', version: '2.1.0', state: 'ready' }, { id: 'codex', version: null, state: 'missing' }] as const;
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
-  const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, ...extra });
+  const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, agents: () => [...AGENTS], ...extra });
   stoppers.push(() => c.stop());
   return { c, h };
 }
@@ -278,6 +279,93 @@ describe('createHelperClient', () => {
     c.openFile('C:\\r', '', 1);
     c.openFile('C:\\r', 'C:\\r\\b.ts', 2);
     await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\b.ts', 2, none]);
+  });
+
+  it('sends the agents in hello', async () => {
+    ({ port, token } = await server.start());
+    const got = new Promise<unknown>((res) => server.once('hello', (_c, _r, agents) => res(agents)));
+    client();
+    await expect(got).resolves.toEqual(AGENTS);
+  });
+
+  it('new for codex requires a pendingId UUID', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const folder = os.tmpdir();
+    await expect(conn.call('new', { agent: 'codex', folder })).rejects.toThrow('new: pendingId must be a UUID');
+    await expect(conn.call('new', { agent: 'codex', folder, pendingId: 'bad' })).rejects.toThrow('new: pendingId must be a UUID');
+    expect(h.new).not.toHaveBeenCalled();
+    await expect(conn.call('new', { agent: 'codex', folder, pendingId: UUID })).resolves.toBe('new');
+    await expect(conn.call('new', { agent: 'claude', folder })).resolves.toBe('new');
+    expect(h.new).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a chatStarted with a non-UUID id instead of sending it', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const got: unknown[] = [];
+    server.on('chatStarted', (m) => got.push(m));
+    const folder = os.tmpdir();
+    c.chatStarted({ sessionId: 'bad', folder });
+    c.chatStarted({ sessionId: UUID, folder, pendingId: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder, replaces: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder: '/tmp' });
+    c.chatStarted({ sessionId: UUID, folder });
+    // A bad one would make the hub close the socket; the good one arriving last proves the others never left.
+    await vi.waitFor(() => expect(got).toEqual([{ sessionId: UUID, folder, pendingId: undefined, replaces: undefined }]));
+    expect(warn).toHaveBeenCalledTimes(4);
+    expect(String(warn.mock.calls[0])).toContain('chatStarted');
+    expect(String(warn.mock.calls[0])).not.toContain('bad');
+    warn.mockRestore();
+  });
+
+  it('agentLive sends at most 256 threads', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = () => new Promise<unknown[]>((res) => server.once('agentLive', (...a) => res(a)));
+    const thread = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, cwd: 'C:/r', status: 'idle' as const, hubPlaced: false });
+    let got = next();
+    c.agentLive(Array.from({ length: 300 }, (_, i) => thread(i)), [UUID, 'bad']);
+    const [threads, pending] = (await got) as [Array<{ id: string }>, string[]];
+    expect(threads).toHaveLength(256);
+    expect(threads[255].id).toBe(thread(255).id);
+    expect(pending).toEqual([UUID]);
+    got = next();
+    c.agentLive([thread(1), { ...thread(2), id: 'bad' }, { ...thread(3), cwd: '/tmp' }], []);
+    expect((await got)[0]).toEqual([thread(1)]);
+    warn.mockRestore();
+  });
+
+  it('forwards agentStatus, reloadEditor, refusedOpen and the stray panel agent', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = (ev: string) => new Promise<unknown[]>((res) => server.once(ev, (...a) => res(a)));
+    c.agentStatus([]); // refused by the hub: dropped here
+    let got = next('agentStatus');
+    c.agentStatus([...AGENTS]);
+    await expect(got).resolves.toEqual([AGENTS]);
+    got = next('reloadEditor');
+    c.reloadEditor();
+    await expect(got).resolves.toEqual([]);
+    got = next('refusedOpen');
+    c.refusedOpen();
+    await expect(got).resolves.toEqual([]);
+    got = next('strayPanel');
+    c.strayPanel(UUID, 'codex');
+    await expect(got).resolves.toEqual([UUID, 'codex']);
+    warn.mockRestore();
   });
 
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */

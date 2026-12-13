@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { TabInfo } from '../shared/types.js';
+import { isAgentId } from '../shared/agents.js';
 import {
-  HELLO_TIMEOUT_MS, MAX_PAYLOAD, MAX_RAW, isUuid, replyMac, verifyHelloMac,
+  HELLO_TIMEOUT_MS, MAX_CWD, MAX_PAYLOAD, MAX_RAW, MAX_THREADS, isUuid, replyMac, validAgentStatuses, verifyHelloMac,
   type CmdArgs, type Command, type HelperToHub, type HubToHelper,
 } from '../shared/protocol.js';
 
@@ -18,6 +19,12 @@ const nonEmpty = (s: unknown): s is string => typeof s === 'string' && s.length 
 const validTabs = (t: unknown): t is TabInfo[] =>
   Array.isArray(t) && t.every((x) => x && typeof x.label === 'string' && typeof x.active === 'boolean'
     && (x.column === undefined || x.column === null || typeof x.column === 'number'));
+
+const LIVE_STATUSES: readonly unknown[] = ['busy', 'waiting', 'idle', 'error'];
+const driveFolder = (p: unknown): p is string => typeof p === 'string' && p.length <= MAX_CWD && /^[A-Za-z]:[\\/]/.test(p);
+const validThreads = (t: unknown): boolean => Array.isArray(t) && t.length <= MAX_THREADS
+  && t.every((x) => x && isUuid(x.id) && driveFolder(x.cwd) && LIVE_STATUSES.includes(x.status) && typeof x.hubPlaced === 'boolean');
+const validIds = (t: unknown): t is string[] => Array.isArray(t) && t.length <= MAX_THREADS && t.every(isUuid);
 
 export class HelperServer extends EventEmitter {
   private wss?: WebSocketServer;
@@ -111,7 +118,7 @@ export class HelperServer extends EventEmitter {
     ws.on('error', kill);
     ws.on('close', () => {
       clearTimeout(helloTimer);
-      if (conn && this.current === conn) { this.current = undefined; this.abandonCurrent = undefined; }
+      if (conn && this.current === conn) { this.current = undefined; this.abandonCurrent = undefined; this.emit('gone'); }
       for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('helper socket closed')); }
       pending.clear();
     });
@@ -130,7 +137,7 @@ export class HelperServer extends EventEmitter {
           hubNonce = randomBytes(16).toString('hex');
           return send({ type: 'challengeReply', mac: replyMac(token, m.nonce), nonce: hubNonce });
         }
-        if (m.type === 'hello' && this.armed && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.windowId)) {
+        if (m.type === 'hello' && this.armed && helperNonce !== undefined && hubNonce !== undefined && verifyHelloMac(token, helperNonce, hubNonce, m.mac) && nonEmpty(m.windowId) && validAgentStatuses(m.agents)) {
           clearTimeout(helloTimer);
           const self: HelperConn = {
             windowId: m.windowId,
@@ -150,7 +157,7 @@ export class HelperServer extends EventEmitter {
           this.abandonCurrent?.(); // calls still waiting on the older connection fail instead of hanging
           this.current = self;
           this.abandonCurrent = abandon;
-          return void this.emit('hello', self, replaced);
+          return void this.emit('hello', self, replaced, m.agents);
         }
         return kill();
       }
@@ -166,9 +173,19 @@ export class HelperServer extends EventEmitter {
       if (m.type === 'tabsChanged' && validTabs(m.tabs)) {
         return void this.emit('tabsChanged', conn, m.tabs.map((t) => ({ label: t.label, active: t.active, column: t.column ?? undefined })));
       }
-      if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId))) {
-        return void this.emit('strayPanel', m.sessionId);
+      if (m.type === 'strayPanel' && (m.sessionId === undefined || isUuid(m.sessionId)) && (m.agent === undefined || isAgentId(m.agent))) {
+        return void this.emit('strayPanel', m.sessionId, m.agent);
       }
+      if (m.type === 'agentStatus' && validAgentStatuses(m.agents)) return void this.emit('agentStatus', m.agents);
+      if (m.type === 'agentLive' && m.agent === 'codex' && validThreads(m.threads) && validIds(m.openPending)) {
+        return void this.emit('agentLive', m.threads, m.openPending);
+      }
+      if (m.type === 'chatStarted' && m.agent === 'codex' && isUuid(m.sessionId) && driveFolder(m.folder)
+        && (m.pendingId === undefined || isUuid(m.pendingId)) && (m.replaces === undefined || isUuid(m.replaces))) {
+        return void this.emit('chatStarted', { sessionId: m.sessionId, folder: m.folder, pendingId: m.pendingId, replaces: m.replaces });
+      }
+      if (m.type === 'reloadEditor') return void this.emit('reloadEditor');
+      if (m.type === 'refusedOpen' && m.agent === 'codex') return void this.emit('refusedOpen');
       if (m.type === 'openFile' && nonEmpty(m.folder) && nonEmpty(m.path) && (m.line === undefined || (Number.isInteger(m.line) && m.line > 0))
         && (m.raw === undefined || (nonEmpty(m.raw) && m.raw.length <= MAX_RAW)) && (m.sessionId === undefined || isUuid(m.sessionId))) {
         return void this.emit('openFile', m.folder, m.path, m.line, { raw: m.raw, sessionId: m.sessionId });

@@ -6,12 +6,17 @@ import { createHelperClient } from './client.js';
 import { createClaudeAgent } from './agents/claude.js';
 import { createTerminals } from './terminals.js';
 import { agentInfo } from '../../src/shared/agents.js';
-import type { CmdArgs } from '../../src/shared/protocol.js';
+import type { AgentStatus, CmdArgs } from '../../src/shared/protocol.js';
 
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
 // The client has checked that open, new and close name a known agent; Codex's chats do not run here yet.
 const codexPending = (): never => { throw new Error(`${agentInfo('codex').label} chats cannot run in this editor yet`); };
 const codex = { open: codexPending, new: codexPending, close: codexPending };
+
+const agentStatus = (id: 'claude' | 'codex', extensionId: string): AgentStatus => {
+  const version = vscode.extensions.getExtension(extensionId)?.packageJSON?.version;
+  return { id, version: typeof version === 'string' ? version : null, state: typeof version === 'string' ? 'ready' : 'missing' };
+};
 
 export function activate(context: vscode.ExtensionContext): void {
   // The hub puts its helper channel into the editor server's environment; without it there is nothing to connect to.
@@ -73,6 +78,8 @@ export function activate(context: vscode.ExtensionContext): void {
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
     },
+    // Codex's part is a placeholder until its module reports the real state.
+    agents: () => [agentStatus('claude', 'anthropic.claude-code'), agentStatus('codex', 'openai.chatgpt')],
     onHello: () => {
       claude.helloSeen();
       if (setupDone) return;
