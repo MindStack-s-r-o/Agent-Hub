@@ -122,6 +122,9 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(FIXTURE.replace(report, report + report))).toEqual({ ok: false, missing: ['panel-session'] });
   });
 
+  const uuid = (c: string) => [8, 4, 4, 4, 12].map((n) => c.repeat(n)).join('-');
+  const [A, B, C] = [uuid('a'), uuid('b'), uuid('c')];
+
   it('panel-session hook fires once per change and keeps the left chat across a farewell', () => {
     const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
     const calls: unknown[][] = [], errors: unknown[][] = [];
@@ -130,17 +133,30 @@ describe('patchExtensionJs', () => {
     const q = vm.runInNewContext(`${cls};new Q()`, g);
     const p = {};
     q.panelComms.set(p, { hasChannelOnSession: (id: string) => alive.has(id) });
-    q.report(p, 'A');
-    q.report(p, 'A');
+    q.report(p, A);
+    q.report(p, A);
     q.farewell(p); // the extension forgets the panel's chat; the hook's own map must not
-    alive.add('A');
-    q.report(p, 'B');
-    q.report(p, 'B');
-    q.report(p, 'C');
-    expect(calls).toEqual([['A', undefined, false], ['B', 'A', true], ['C', 'B', false]]);
+    alive.add(A);
+    q.report(p, B);
+    q.report(p, B);
+    q.report(p, C);
+    expect(calls).toEqual([[A, undefined, false], [B, A, true], [C, B, false]]);
     g.__agentHubPanelSession = () => { throw new Error('hook'); };
-    expect(() => q.report(p, 'D')).not.toThrow(); // a failing hook never reaches the extension
+    expect(() => q.report(p, uuid('d'))).not.toThrow(); // a failing hook never reaches the extension
     expect(errors).toHaveLength(1);
+  });
+
+  it('skips a non-UUID panel key and reports the switch from the last chat', () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const calls: unknown[][] = [];
+    const g = { __agentHubPanelSession: (...a: unknown[]) => calls.push(a) };
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    const p = {};
+    q.panelComms.set(p, { hasChannelOnSession: (id: string) => id === A });
+    q.report(p, A);
+    q.report(p, `remote:${uuid('e')}`); // a cloud chat is keyed by a remote: id; the hub cannot take it
+    q.report(p, B);
+    expect(calls).toEqual([[A, undefined, false], [B, A, true]]);
   });
 });
 

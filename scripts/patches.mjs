@@ -41,10 +41,11 @@ const PANELS_PATCHED = `sessionPanels=(${PANELS_DONE}(s)=>this.sessionPanels.get
 
 // The panel reports the chat it shows on every change; the hub follows the panel (Session history switches chats in place).
 // The hook keeps its own panel -> chat map: the extension deletes its entry on a farewell report, and the hub still needs the chat left.
+// A panel key can be "remote:<id>" (a cloud chat); the hub only takes UUIDs, so those reports are skipped and the map keeps the last UUID.
 const PANEL_SESSION = /this\.panelLastReportedSession\.set\((\w+),(\w+)\);/g;
 const PANEL_SESSION_DONE = 'globalThis.__agentHubPanelSession?.(';
 const panelSessionHook = (panel, sid) =>
-  `{let __ahM=globalThis.__agentHubPanelLast??=new WeakMap,__ahL=__ahM.get(${panel});if(__ahL!==${sid}){__ahM.set(${panel},${sid});try{${PANEL_SESSION_DONE}${sid},__ahL,__ahL!==void 0&&this.panelComms.get(${panel})?.hasChannelOnSession(__ahL)===!0)}catch(x){console.error("Agent Hub: panel report failed",x)}}}`;
+  `{let __ahM=globalThis.__agentHubPanelLast??=new WeakMap,__ahL=__ahM.get(${panel});if(__ahL!==${sid}&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(${sid})){__ahM.set(${panel},${sid});try{${PANEL_SESSION_DONE}${sid},__ahL,__ahL!==void 0&&this.panelComms.get(${panel})?.hasChannelOnSession(__ahL)===!0)}catch(x){console.error("Agent Hub: panel report failed",x)}}}`;
 
 // Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by these schemes (closing it rejects the edit).
 const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
