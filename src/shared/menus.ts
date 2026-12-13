@@ -4,14 +4,14 @@ import type { ThemePref } from './theme.js';
 export type ActionId = 'open' | 'stop' | 'archive' | 'unarchive' | 'unarchiveOpen' | 'openFolder' | 'copyId' | 'detach'
   | 'newHere' | 'copyPath' | 'archiveStopped' | 'new' | 'attach' | 'collapseAll' | 'expandAll' | 'exit'
   | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'closeFiles' | 'devtools' | 'openTerminal'
-  | 'filter:all' | 'filter:needs' | 'filter:working' | 'update' | 'ponytailBoard';
+  | 'filter:all' | 'filter:needs' | 'filter:working' | 'update';
 export type MenuEntry =
   | { id: ActionId; label: string; accel?: string; checked?: boolean; button?: 'stop' | 'archive' | 'unarchive' }
   | { separator: true } | { header: string };
 export interface MenuCtx { live: boolean; ready: boolean; vsCode: boolean }
 export type UpdateState = 'idle' | 'checking' | 'downloading' | 'ready';
-/** The menu bar's context. `update` is null in the dev build, which has no updater. `board`: ponytail's board file exists. */
-export interface BarCtx { version: string; update: UpdateState | null; board: boolean }
+/** The menu bar's context. `update` is null in the dev build, which has no updater. */
+export interface BarCtx { version: string; update: UpdateState | null }
 const UPDATE_LABEL: Record<UpdateState, string> = {
   idle: 'Check for Updates…', checking: 'Checking for Updates…', downloading: 'Downloading Update…', ready: 'Restart to Update',
 };
@@ -38,7 +38,7 @@ export const archivedMenu = (c: MenuCtx): MenuEntry[] => groups(
   common(c), detach(c));
 
 export const folderMenu = (folderName: string, c: MenuCtx): MenuEntry[] => groups(
-  [item('newHere', `New Session in ${folderName}`)],
+  [item('newHere', `New Session in ${folderName}…`)],
   [c.vsCode && item('openFolder', 'Open Folder in VS Code'), item('copyPath', 'Copy Path')],
   [c.ready && item('archiveStopped', 'Archive Stopped Sessions')]);
 
@@ -57,7 +57,7 @@ export const filterMenu = (current: Filter, n: { needs: number; working: number 
 export const moreMenu = (): MenuEntry[] => [item('collapseAll', 'Collapse All'), item('expandAll', 'Expand All')];
 
 export function menuBar(name: 'file' | 'view' | 'help', theme: ThemePref, bar: BarCtx): MenuEntry[] {
-  if (name === 'file') return groups([newSession(), attach()], [bar.board && item('ponytailBoard', 'Ponytail Board')], [item('exit', 'Exit')]);
+  if (name === 'file') return groups([newSession(), attach()], [item('exit', 'Exit')]);
   if (name === 'help') return groups(
     [{ header: `Version ${bar.version}` }, bar.update !== null && item('update', UPDATE_LABEL[bar.update])],
     [item('devtools', 'Toggle Developer Tools', { accel: 'Ctrl+Shift+I' })]);

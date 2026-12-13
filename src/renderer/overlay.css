@@ -63,6 +63,56 @@ button:disabled { opacity: .5; cursor: default; }
 .note { padding: 6px 8px; opacity: .7; white-space: normal; }
 .grpl { border-top: 1px solid var(--vscode-menu-separatorBackground); margin-top: 4px; padding-top: 4px; }
 
+/* ---------- New Session dialog ---------- */
+/* A dialog dims what is under it (menus and the Attach picker leave it as it is). */
+#scrim.dim { background: rgb(0 0 0 / .32); }
+.dlg { position: absolute; top: max(24px, 10vh); left: 50%; transform: translateX(-50%); width: 560px; max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px); display: flex; flex-direction: column; padding: 14px 16px 14px;
+  background: var(--vscode-quickInput-background); color: var(--vscode-menu-foreground); border: 1px solid var(--vscode-widget-border);
+  border-radius: 10px; box-shadow: 0 10px 32px var(--vscode-widget-shadow); }
+.dlg-head { display: flex; align-items: center; }
+.dlg-title { flex: 1; font-size: 14px; font-weight: 600; }
+.dlg .x { padding: 0 2px; border: 0; background: transparent; color: inherit; line-height: 18px; }
+.dlg .x:hover { background: var(--vscode-list-hoverBackground); }
+.dlg-label { display: block; margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--vscode-descriptionForeground); }
+/* The workspace box: the filter on top, the folders under it; it shrinks first when the window is short. */
+.dlg-ws { display: flex; flex-direction: column; min-height: 96px; border: 1px solid var(--vscode-widget-border); border-radius: 6px; overflow: hidden;
+  background: var(--vscode-input-background); }
+.dlg-ws:focus-within { border-color: var(--vscode-focusBorder); }
+.dlg-search { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--vscode-menu-separatorBackground); }
+.dlg-search .codicon { opacity: .6; }
+.dlg-search input { flex: 1; min-width: 0; height: 30px; padding: 0; font: inherit; border: 0; outline: none; background: transparent;
+  color: var(--vscode-input-foreground); user-select: text; }
+.dlg-list { flex: 1; min-height: 0; max-height: min(34vh, 264px); overflow-y: auto; scrollbar-gutter: stable; padding: 4px 0 4px 4px; }
+.dlg-list .it.f { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-menu-selectionForeground); }
+.dlg-list .it.f .d, .dlg-list .it.f .r { opacity: .85; }
+/* The agent choice: one card per agent, side by side. */
+.dlg-agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--vscode-widget-border); border-radius: 6px; cursor: pointer; }
+.card:hover { background: var(--vscode-list-hoverBackground); }
+.card[aria-checked="true"] { border-color: var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent); }
+.card[aria-disabled="true"] { cursor: default; opacity: .55; }
+.card[aria-disabled="true"]:hover { background: none; }
+.card .radio { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--vscode-descriptionForeground); display: grid; place-items: center; }
+.card[aria-checked="true"] .radio { border-color: var(--vscode-focusBorder); }
+.card[aria-checked="true"] .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-focusBorder); }
+.card .agent-icon { width: 22px; height: 22px; }
+.card[aria-disabled="true"] .agent-icon { filter: grayscale(1); }
+.card .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.card .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .nt { font-size: 11.5px; color: var(--vscode-descriptionForeground); }
+.dlg-hint { margin-top: 8px; font-size: 11.5px; color: var(--vscode-descriptionForeground); }
+.dlg-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.dlg-foot button { padding: 4px 14px; }
+/* A ring outside the button: the global inset outline is the same blue as a primary button. Also on a focus() at open. */
+.dlg button:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.dlg-where { flex: 1; min-width: 0; font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg-where.none { font-style: italic; }
+
+/* The agent a chat runs on (agents.css): its icon, after the checkbox in the Attach list. */
+.agent-icon { width: 14px; height: 14px; }
+.it.f .agent-icon { color: inherit; }
+
 /* ---------- message ---------- */
 /* Bottom-right of the view. Always 440 px wide (main clamps the view to the window), so the box measures the same whatever
    size the view has. Alone, the view is just this box and main places it; with a menu or picker the view is

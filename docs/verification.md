@@ -34,8 +34,14 @@ Setup for the whole run:
    its own folder.
 
 4. New Session in a scratch folder: the new chat's transcript lands under that folder's project directory
-   (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title, and the first
+   (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title and the Claude icon, and the first
    message streams.
+
+4a. The New Session dialog (D41). Ctrl+N: the chat on screen's folder is selected, typing filters and selects the first
+    match, Up/Down move (down to Browse…, where Enter opens the folder picker), Enter starts. A folder's "+": that folder is
+    selected and Enter starts at once, also for a folder whose new chat is still starting. Browse… selects the
+    folder picked without starting; a cancelled Browse keeps the selection. Codex is greyed out and cannot be picked, with
+    the mouse or the arrow keys. Tab stays inside the dialog; Esc and a click outside close it.
 
 5. The trust prompt: Claude's own trust question names that chat's folder (not the hub's, not the home
    folder), once per folder. No VS Code "Restricted Mode" prompt appears.
@@ -76,7 +82,7 @@ Setup for the whole run:
 13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open Folder in VS Code"
     button and menu items are simply missing.
 
-14. Attach an existing chat, including one from the other org: it opens with history and sending works
+14. Attach an existing chat, including one from the other org (every row has the Claude icon; typing "claude" filters by it): it opens with history and sending works
     under the current login. Archive, Unarchive and Detach behave. Restart the hub: the list, archive
     flags and port are unchanged, and no restored Claude tabs reappear uninvited.
 
@@ -200,5 +206,5 @@ V7. A message while typing in the chat (for example selecting a chat that is ope
     message appears bottom right, the text typed so far stays, and typing goes on without a click. Error messages stay until
     closed.
 
-V8. Copy and paste in the pickers' inputs (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z in the New Session and Attach filters), with the
+V8. Copy and paste in the dialog's and picker's inputs (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A, Ctrl+Z in the New Session and Attach filters), with the
     hub's application menu gone.

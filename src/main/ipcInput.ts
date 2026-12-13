@@ -24,18 +24,18 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
   return f;
 }
 
-/** Session files the user can attach: not already in the hub, with a known folder, and not an SDK-driven run. */
+/** Session files the user can attach, of every agent the hub reads: not already in the hub, with a known folder, and not an SDK-driven run. */
 export function attachCandidates(metas: SessionMeta[], mine: Set<string>): SessionMeta[] {
   return metas.filter((m) => m.cwd && !mine.has(m.sessionId) && m.entrypoint !== 'sdk-cli');
 }
 
-/** Ids from the renderer mapped to the cwd found in the session files; the renderer's own cwd is never trusted. */
-export function resolveAttach(ids: unknown, candidates: SessionMeta[]): { sessionId: string; cwd: string }[] {
+/** Ids from the renderer mapped to the cwd and agent found in the session files; the renderer's own are never trusted. */
+export function resolveAttach(ids: unknown, candidates: SessionMeta[]): { sessionId: string; cwd: string; agent: SessionMeta['agent'] }[] {
   if (!Array.isArray(ids)) throw new Error('Invalid sessions');
   return ids.map((i) => {
     const id: unknown = i?.sessionId;
     const m = isUuid(id) ? candidates.find((c) => c.sessionId === id) : undefined;
     if (!m?.cwd) throw new Error('Unknown session');
-    return { sessionId: m.sessionId, cwd: m.cwd };
+    return { sessionId: m.sessionId, cwd: m.cwd, agent: m.agent };
   });
 }

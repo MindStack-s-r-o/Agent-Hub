@@ -8,7 +8,9 @@ all your local workspaces and both of your Claude accounts, into one window:
 - **Sidebar and top bar:** the window is drawn in the look of the VS Code Agents window. The top bar has the hub's own
   File / View / Help menus and the folder of the chat on screen with an Open Folder in VS Code button. The sidebar
   has New Session and Attach Existing Chats, then your chats grouped by folder (Sessions), and a collapsed Archived
-  group. Archive stops a running chat first and moves it; Unarchive, Detach and Stop are on the row.
+  group. Archive stops a running chat first and moves it; Unarchive, Detach and Stop are on the row. Each row has a
+  small icon of the agent the chat runs on (Claude today; Codex is planned). New Session opens a dialog that asks for
+  the workspace and the agent (D41).
 - **Chat panel:** the selected chat, shown and driven by the **real Claude Code VS Code extension**. The
   hub runs a bundled VSCodium web server (loopback only, with a token) and shows one editor window inside
   the app, in a rounded panel (36 px below the top, 8 px margins) and reduced to a chat-only look. Every chat runs in
@@ -40,9 +42,9 @@ opens a chat that is already open in your normal VS Code.
 ```
 MindStack Agent Hub (Electron)
 ├─ chrome view (HTML/TS)           the whole window: top bar, menu bar, sessions sidebar, the MindStack mark behind the panel
-├─ overlay view (HTML/TS)          transparent, on top: menus, pickers, messages; hidden unless one is showing
+├─ overlay view (HTML/TS)          transparent, on top: menus, the New Session dialog, the Attach picker, messages; hidden unless one is showing
 ├─ main process
-│  ├─ state.json                   which chats the hub owns, archive flags, port
+│  ├─ state.json                   which chats the hub owns, their agent, archive flags, port
 │  ├─ session index (read-only)    ~\.claude\projects (titles, folders) + ~\.claude\sessions (running/busy)
 │  ├─ editor server                vendored VSCodium web server on 127.0.0.1:<fixed port>, own data dir
 │  ├─ helper channel               authenticated WebSocket on 127.0.0.1, one connection (newest wins)

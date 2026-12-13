@@ -43,7 +43,7 @@ export async function readWorktree(file: string, opts: { startBytes?: number; ma
   }
 }
 
-/** Reads only the head and tail of a session file; never the whole of a large one. */
+/** Reads only the head and tail of a Claude session file; never the whole of a large one. */
 export async function readSessionMeta(
   file: string,
   opts: { headBytes?: number; tailBytes?: number; titleFor?: (sessionId: string) => string | undefined } = {},
@@ -84,7 +84,7 @@ export async function readSessionMeta(
     const turnTimes = (size > headBytes ? tail : head)
       .filter((r) => r.type === 'user' || r.type === 'assistant').map((r) => Date.parse(String(r.timestamp))).filter((t) => !isNaN(t));
     const lastActivity = turnTimes.length ? Math.max(...turnTimes) : mtimeMs;
-    return { sessionId, file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity, apiError };
+    return { sessionId, agent: 'claude', file, cwd: first('cwd'), title, entrypoint: first('entrypoint'), lastActivity, apiError };
   } catch {
     return null;
   } finally {

@@ -227,7 +227,7 @@ appear only after the editor boots).
   view covers the window and draws the top bar, the hub's own File / View / Help menu bar, the sessions sidebar and the
   MindStack mark (or "Starting the editor…") behind the panel. The editor view is the panel: 36 px from the top, 8 px
   from the right and bottom, 8 px after the 300 px sidebar, rounded by 8 px (`src/main/layout.ts`).
-- A third, transparent overlay view holds menus, pickers (New Session, Attach Existing Chats) and messages. It is
+- A third, transparent overlay view holds menus, the New Session dialog (D41), the Attach Existing Chats picker and messages. It is
   hidden unless one is showing and is re-added on top each time it opens, because the editor view is created later.
   Its IPC is minimal: main builds each menu and takes back only the index picked, and folder and session ids from the
   pickers are checked again in main.
@@ -363,7 +363,9 @@ parts by comparing with the previous release's `.blockmap`.
 ### D39. MIT licence; bundled parts keep theirs — owner
 Agent Hub's own code is MIT (`LICENSE`, MindStack s.r.o.), and MindStack's CEO approved publishing the releases. The
 installer also carries the VSCodium server (MIT) and the patched Claude Code extension from Open VSX, which keep their own
-licences; the README says so.
+licences; the README says so. The agent icons' path data comes from lobe-icons (MIT, LobeHub): its notice is a `/*! */`
+comment in `agentIcon.ts`, which esbuild keeps in the shipped bundle; the Claude and OpenAI marks stay their owners'
+trademarks (D41).
 
 ### D40. A terminal per chat — owner
 Amends D30, which allowed no terminal you can open. The hub, only through the helper, opens one terminal per chat, in the
@@ -382,3 +384,24 @@ The editor is kept to that by three things: machine settings (`terminal.integrat
 **Rejected:** an external terminal (`wt -d <folder>`: opens outside the hub and cannot follow the chat); a terminal of the hub's own (xterm.js and node-pty: a native module and a new view to redo what the editor has); full shell keys while the terminal has focus (loosens the key filter). **Cost:** the CSS selectors come from
 the workbench's markup and break silently on a bundle bump (the manual checks cover it).
 Spec: `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`.
+
+### D41. New Session is a dialog: a workspace and an agent, nothing agent-specific — owner
+New Session (Ctrl+N, the sidebar button, File and the sidebar's right-click menu) and a folder's "+" (and its menu's
+New Session in …) open one dialog in the overlay. It asks two things: the **workspace** (recent folders, filtered by
+typing, or Browse…) and the **agent** (Claude Code; Codex shows as "Coming soon" and cannot be picked). A folder's "+" opens it with
+that folder selected and Start focused, so "+" then Enter starts at once; otherwise the folder of the chat on screen is
+selected and the filter has the keyboard. Model, effort, permissions and modes such as ultracode are **not** in the
+dialog: they differ per agent and the agent's own chat sets them.
+- Every chat records its agent (`agent` in `state.json`, `HubSession`); chats saved before 0.1.11 are migrated to
+  `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: the
+  vendors' own marks, Claude's for Claude and OpenAI's for Codex, as they name the products; plain glyphs drawn in the app
+  were tried first and read as less clear), and Attach is one list
+  over every agent the hub reads (only Claude's transcripts today). The dialog's agent cards carry the same icon beside the
+  name, not a second label.
+- Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
+  too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
+- **Not yet:** a first message typed in the dialog. Passing it needs the pinned extension's `claude-vscode.editor.open`
+  prompt argument verified (open-items.md).
+**Rejected:** a session-shaped page in the panel instead of a dialog (it would sit where the chat appears and look like
+one); per-agent settings in the dialog (vendor-specific, and the chat already has them).
+**Cost:** a click on "+" no longer starts a chat by itself; it takes Enter or Start Session.

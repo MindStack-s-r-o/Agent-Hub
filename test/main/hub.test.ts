@@ -49,7 +49,7 @@ let editorFocused: number;
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-hub-'));
   state = await StateStore.load(path.join(dir, 'state.json'));
-  state.addSession({ sessionId: S, cwd: CWD, origin: 'attached' });
+  state.addSession({ sessionId: S, cwd: CWD, origin: 'attached', agent: 'claude' });
   embedded = conn();
   termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
   nowMs = 1000; registry = []; focusedFlag = true;
@@ -185,8 +185,8 @@ describe('a chat in a worktree', () => {
   beforeEach(async () => {
     r = await makeRepo(realpathSync.native(dir)); // long names: the hub opens worktrees by their real path
     await fs.mkdir(path.join(r.repo, 'pkg'));
-    state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached' });
-    state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached', agent: 'claude' });
+    state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached', agent: 'claude' });
     const file = path.join(dir, 'in-worktree.jsonl');
     await fs.writeFile(file, JSON.stringify({ type: 'worktree-state', worktreeSession: { worktreePath: r.wt } }) + '\n');
     d.index.meta = async (id) => (id === S2 || id === S3 ? { file } as SessionMeta : null);
@@ -256,7 +256,7 @@ describe('a chat in a worktree', () => {
 
   it('follows a chat that /clear gave a new id, captured with the worktree as its folder', async () => {
     const S4 = '44444444-4444-4444-8444-444444444444';
-    state.addSession({ sessionId: S4, cwd: r.wt, origin: 'created' });
+    state.addSession({ sessionId: S4, cwd: r.wt, origin: 'created', agent: 'claude' });
     d.index.meta = async () => ({ file: path.join(dir, 'in-worktree.jsonl') }) as SessionMeta;
     await hub.openFile(r.repo, main(), 1, () => true, { raw: 'src/a.ts', sessionId: S4 });
     expect(fileOpens).toEqual([[r.wt, inWt(), 1]]);
@@ -355,8 +355,8 @@ describe('after Reload editor', () => {
   const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('reopens every chat that was running, the one on screen last, without flags', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
-    state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached' }); // not running: stays stopped
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' }); // not running: stays stopped
     registry = [run(10, S, CWD, 'busy'), run(10, S2, CWD)]; await hub.refresh();
     await hub.selectSession(S);
     await hub.reloadEditor();
@@ -369,7 +369,7 @@ describe('after Reload editor', () => {
   });
 
   it('a later helper restart without a reload reopens only the shown chat again', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
     await hub.selectSession(S);
     await hub.reloadEditor();
@@ -431,7 +431,7 @@ describe('newSession and refresh', () => {
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
     await hub.refresh();
-    expect(state.state.sessions).toContainEqual(expect.objectContaining({ sessionId: S2, origin: 'created' }));
+    expect(state.state.sessions).toContainEqual(expect.objectContaining({ sessionId: S2, origin: 'created', agent: 'claude' }));
     expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
     expect(changed).toHaveBeenCalled();
   });
@@ -451,7 +451,7 @@ describe('newSession and refresh', () => {
   it('falls back to the newest claude-vscode jsonl when the registry misses', async () => {
     await hub.newSession(CWD);
     nowMs += 31_000;
-    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 2000, apiError: false }];
+    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 2000, apiError: false, agent: 'claude' }];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, S2]);
     expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
@@ -466,9 +466,10 @@ describe('newSession and refresh', () => {
 
 describe('attach, archive, detach, list, busy', () => {
   it('attaches validated sessions', async () => {
-    await hub.attach([{ sessionId: S2, cwd: CWD }]);
-    expect(state.state.sessions[1]).toMatchObject({ sessionId: S2, origin: 'attached' });
-    await expect(hub.attach([{ sessionId: 'nope', cwd: CWD }])).rejects.toThrow();
+    await hub.attach([{ sessionId: S2, cwd: CWD, agent: 'claude' }]);
+    expect(state.state.sessions[1]).toMatchObject({ sessionId: S2, origin: 'attached', agent: 'claude' });
+    await expect(hub.attach([{ sessionId: 'nope', cwd: CWD, agent: 'claude' }])).rejects.toThrow();
+    await expect(hub.attach([{ sessionId: S2, cwd: CWD, agent: 'codex' }])).rejects.toThrow('not available yet');
   });
 
   it('archives (keeping the item) and detaches', async () => {
@@ -502,7 +503,7 @@ describe('chat state', () => {
   const st = async () => Object.fromEntries((await hub.list()).map((i) => [i.sessionId, i.state]));
 
   it('derives the state from hub registry entries and the transcript', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     await hub.selectSession(S); // shown and focused: its end of work raises no attention flag here
     registry = [run(10, S, CWD, 'busy'), run(99, S2, CWD, 'busy')]; // S2 runs outside the hub
     await hub.refresh();
@@ -610,7 +611,7 @@ describe('quit and restore', () => {
   const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('restores open chats, lastShown last, flags the ones that were working, and leaves archived ones archived and stopped', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     state.update(S2, { open: true });
     state.update(S, { open: true, working: true, archived: true });
     state.state.lastShown = S2;
@@ -659,7 +660,7 @@ describe('quit and restore', () => {
   });
 
   it('a user click during restore wins: the editor ends on the clicked chat', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     state.update(S, { open: true });
     state.update(S2, { open: true });
     state.state.lastShown = S2;
@@ -671,7 +672,7 @@ describe('quit and restore', () => {
   });
 
   it('a new chat started during restore is not covered: the remaining chats stay stopped', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     state.update(S, { open: true });
     state.update(S2, { open: true });
     const p = hub.restore(); // reopens S, then S2
@@ -700,7 +701,7 @@ describe('close', () => {
 
   it('hides the editor when nothing is on screen after the stop, not when another chat still is', async () => {
     registry = [run(10, S, CWD), run(10, S2, CWD)];
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     await hub.selectSession(S);
     await hub.close(S2); // a chat in the background: S stays on screen
     expect(d.hidden).toBe(0);
@@ -739,7 +740,7 @@ describe('close', () => {
 
   it('forgets the showing chat so a reload does not reopen it, but keeps another one', async () => {
     registry = [run(10, S, CWD), run(10, S2, CWD)];
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     await hub.selectSession(S);
     await hub.close(S);
     embedded!.calls.length = 0;
@@ -789,7 +790,7 @@ describe('close', () => {
 });
 
 it('opening and starting chats run in click order across folders', async () => {
-  state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached' });
+  state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached', agent: 'claude' });
   let n = 0;
   embedded!.call.mockImplementation(async (c: string, a?: unknown) => {
     await new Promise((r) => setTimeout(r, n++ === 0 ? 30 : 1)); embedded!.calls.push([c, a]);
@@ -802,7 +803,7 @@ it('opening and starting chats run in click order across folders', async () => {
 
 describe('a click that a later click replaced', () => {
   it('is refused without opening anything (the last click wins, the earlier chat does not flash)', async () => {
-    state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: 'D:/Other', origin: 'attached', agent: 'claude' });
     const [a, b] = await Promise.all([hub.selectSession(S), hub.selectSession(S2)]);
     expect([a, b]).toEqual(['refused', 'opened']);
     expect(editorCalls()).toEqual([['open', { sessionId: S2, folder: 'D:/Other' }]]);
@@ -839,7 +840,20 @@ describe('New Session feedback', () => {
 
   it('lists the folders of pending chats', async () => {
     void hub.newSession('E:/Third');
-    expect(hub.pendingFolders()).toEqual(['E:/Third']);
+    expect(hub.pendingChats()).toEqual([{ folder: 'E:/Third', requestedAt: expect.any(Number) }]);
+  });
+
+  it('a new chat is a Claude chat: its pending row says so', async () => {
+    void hub.newSession('E:/Third', 'claude');
+    expect((await hub.list()).find((i) => i.pendingId)).toMatchObject({ agent: 'claude' });
+  });
+
+  it('refuses an agent that cannot start sessions yet, without a row or an editor call', async () => {
+    await expect(hub.newSession('E:/Third', 'codex')).rejects.toThrow('Codex sessions are not available yet');
+    await expect(hub.newSession('E:/Third', 'gpt' as never)).rejects.toThrow('Unknown agent');
+    expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
+    expect(hub.view().opening).toBeNull();
+    expect(editorCalls()).toEqual([]);
   });
 });
 
@@ -999,7 +1013,7 @@ describe('refresh capture limits', () => {
     await hub.newSession(CWD);
     registry = [run(99, S2, CWD)];
     nowMs += 31_000;
-    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 5000, apiError: false }];
+    d.index.scanAll = async () => [{ sessionId: S2, file: '', cwd: CWD, title: null, entrypoint: 'claude-vscode', lastActivity: 5000, apiError: false, agent: 'claude' }];
     await hub.refresh();
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
   });
@@ -1016,7 +1030,7 @@ describe('refresh capture limits', () => {
     await hub.detach(S);
     await hub.refresh();
     expect(state.state.sessions).toEqual([]);
-    await hub.attach([{ sessionId: S, cwd: CWD }]);
+    await hub.attach([{ sessionId: S, cwd: CWD, agent: 'claude' }]);
     expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
   });
 });
@@ -1035,7 +1049,7 @@ it('never writes under the Claude dir', async () => {
   const before = await hashDir(fix);
   const real = new Hub({ ...d, index: new SessionIndex(fix) });
   registry = [];
-  await real.attach([{ sessionId: S2, cwd: 'c:\\Repos\\demo' }]);
+  await real.attach([{ sessionId: S2, cwd: 'c:\\Repos\\demo', agent: 'claude' }]);
   await real.newSession(CWD);
   await real.refresh();
   await real.list();
@@ -1066,7 +1080,7 @@ describe('waiting for the editor', () => {
 
 describe('what is on screen and what is opening', () => {
   it('opening follows the last click and ends when it settles', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
     embedded!.call.mockImplementationOnce(async () => { await gate; });
     const a = hub.selectSession(S); const b = hub.selectSession(S2);
@@ -1076,7 +1090,7 @@ describe('what is on screen and what is opening', () => {
   });
 
   it('opening stays set until the last of several clicks settles, even the same chat twice', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
     embedded!.call.mockImplementationOnce(async () => { await gate; });
     const a = hub.selectSession(S); const b = hub.selectSession(S2); const c = hub.selectSession(S);
@@ -1184,7 +1198,7 @@ describe('archive', () => {
   });
 
   it('archiving a chat restore has queued but not reopened yet keeps it from being reopened', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     state.update(S, { open: true }); state.update(S2, { open: true });
     const p = hub.restore(); // reopens S, then S2
     expect(await hub.archive(S2)).toBe('archived');
@@ -1202,14 +1216,14 @@ describe('archive', () => {
   });
 
   it('archiveStopped archives only the stopped ones of that folder', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     registry = [run(10, S2, CWD)]; await hub.refresh();
     expect(await hub.archiveStopped(CWD)).toBe(1);
     expect(state.state.sessions.map((s) => s.archived)).toEqual([true, false]);
   });
 
   it('archiveStopped leaves other folders and archived chats alone and matches the folder case-insensitively', async () => {
-    state.addSession({ sessionId: S2, cwd: 'D:\\Other', origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: 'D:\\Other', origin: 'attached', agent: 'claude' });
     expect(await hub.archiveStopped(CWD.toLowerCase())).toBe(1);
     expect(state.state.sessions.map((s) => s.archived)).toEqual([true, false]);
     expect(await hub.archiveStopped(CWD)).toBe(0);
@@ -1270,7 +1284,7 @@ describe('chat terminal', () => {
   });
 
   it('the menu item selects the chat first; a refused select opens no terminal', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
     await hub.selectSession(S); embedded!.calls.length = 0;
     await hub.openTerminal(S2);
@@ -1280,7 +1294,7 @@ describe('chat terminal', () => {
     await hub.openTerminal(S2); // already on screen: no select
     expect(sent('open')).toEqual([]);
     expect(sent('terminal')).toHaveLength(1);
-    state.addSession({ sessionId: '33333333-3333-4333-8333-333333333333', cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: '33333333-3333-4333-8333-333333333333', cwd: CWD, origin: 'attached', agent: 'claude' });
     registry = [run(10, S, CWD), run(10, S2, CWD), run(99, '33333333-3333-4333-8333-333333333333', CWD)]; await hub.refresh();
     embedded!.calls.length = 0;
     await hub.openTerminal('33333333-3333-4333-8333-333333333333'); // open in VS Code: refused
@@ -1288,7 +1302,7 @@ describe('chat terminal', () => {
   });
 
   it('switching remembers a hidden panel per chat', async () => {
-    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+    state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
     await onScreen();
     panelShown = false;
     await hub.selectSession(S2);
@@ -1382,7 +1396,7 @@ describe('chat terminal', () => {
     });
 
     it('reads the panel only when the editor queue gets to it, never during a switch in progress', async () => {
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       d.hubPids = async () => new Set([10, 11]);
       registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S);
@@ -1407,7 +1421,7 @@ describe('chat terminal', () => {
     });
 
     it('a panel read that a /clear overtakes is recorded for the new id', async () => {
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       d.hubPids = async () => new Set([10, 11]);
       registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S);
@@ -1424,7 +1438,7 @@ describe('chat terminal', () => {
 
     it('for a chat that is not on screen shows nothing and leaves the screen alone', async () => {
       d.hubPids = async () => new Set([10, 11]);
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S2); embedded!.calls.length = 0;
       registry = [run(10, S3, CWD), run(11, S2, CWD)]; await hub.refresh();
@@ -1454,8 +1468,8 @@ describe('chat terminal', () => {
       const S3 = '33333333-3333-4333-8333-333333333333';
       const r = await makeRepo(realpathSync.native(dir));
       await fs.mkdir(path.join(r.repo, 'pkg'));
-      state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached' });
-      state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: r.repo, origin: 'attached', agent: 'claude' });
+      state.addSession({ sessionId: S3, cwd: path.join(r.repo, 'pkg'), origin: 'attached', agent: 'claude' });
       const file = path.join(dir, 'in-worktree.jsonl');
       await fs.writeFile(file, JSON.stringify({ type: 'worktree-state', worktreeSession: { worktreePath: r.wt } }) + '\n');
       d.index.meta = async (id) => (id === S2 || id === S3 ? { file } as SessionMeta : null);
@@ -1479,7 +1493,7 @@ describe('chat terminal', () => {
     beforeEach(() => { asked = []; answer = 0; d.ui.confirm = async (m) => { asked.push(m); return answer; }; });
 
     it('stopping a chat that is not on screen leaves the on-screen chat terminal showing', async () => {
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S); embedded!.calls.length = 0;
       termList = [{ sessionId: S2, busy: false }];
@@ -1489,7 +1503,7 @@ describe('chat terminal', () => {
     });
 
     it('stopping another chat after the user closed the on-screen panel with x keeps it closed', async () => {
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       registry = [run(10, S, CWD), run(10, S2, CWD)]; await hub.refresh();
       await hub.selectSession(S); embedded!.calls.length = 0;
       termList = [{ sessionId: S2, busy: false }];
@@ -1539,7 +1553,7 @@ describe('chat terminal', () => {
     });
 
     it('Archive Stopped Sessions closes idle terminals and skips a chat whose terminal is busy', async () => {
-      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       termList = [{ sessionId: S, busy: false }, { sessionId: S2, busy: true }];
       expect(await hub.archiveStopped(CWD)).toBe(1);
       expect(state.state.sessions.map((x) => x.archived)).toEqual([true, false]);
@@ -1556,10 +1570,10 @@ describe('chat terminal', () => {
 
     it('a terminal that cannot be closed does not hold back archive, detach or archive stopped', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      state.addSession({ sessionId: S2, cwd: 'D:\Other', origin: 'attached' });
+      state.addSession({ sessionId: S2, cwd: 'D:\Other', origin: 'attached', agent: 'claude' });
       const S3 = '33333333-3333-4333-8333-333333333333', S4 = '44444444-4444-4444-8444-444444444444';
-      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached' });
-      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached' });
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached', agent: 'claude' });
       failCmd = 'closeTerminal';
       registry = [run(10, S, CWD), run(10, S2, 'D:\Other')]; await hub.refresh();
       await hub.selectSession(S2); embedded!.calls.length = 0;
@@ -1594,7 +1608,7 @@ describe('listItem', () => {
   it('builds the row from the session, its meta and state', () => {
     const s = state.state.sessions[0]!;
     expect(listItem(s, { title: 'T', lastActivity: 5 } as SessionMeta, 'idle', true)).toEqual({
-      sessionId: S, pendingId: null, cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, addedAt: Date.parse(s.addedAt), archived: false, state: 'idle', live: true,
+      sessionId: S, pendingId: null, agent: 'claude', cwd: CWD, workspaceName: 'Demo', title: 'T', lastActivity: 5, addedAt: Date.parse(s.addedAt), archived: false, state: 'idle', live: true,
     });
     expect(listItem(s, null, 'stopped', false)).toMatchObject({ title: 'Untitled chat', lastActivity: Date.parse(s.addedAt) });
   });

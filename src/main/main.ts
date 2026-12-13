@@ -1,4 +1,4 @@
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, s
 import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
+import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
@@ -23,7 +24,7 @@ import { allowedFolder, attachCandidates, resolveAttach } from './ipcInput.js';
 import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './layout.js';
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
-import { claudeDir, hubDataDir, ponytailBoard } from './paths.js';
+import { claudeDir, hubDataDir } from './paths.js';
 import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { SessionIndex } from './sessionIndex.js';
@@ -70,9 +71,6 @@ let restartForUpdate = false; // Restart to Update: the hub's own shutdown runs 
 let quitting = false;
 let startup: Promise<unknown> = Promise.resolve();
 let vsCode: VsCodeCli | null = null; // null when VS Code is not installed: its menu item is left out
-// Ponytail runs inside the chats, so its board is found from their env (set at startup), not this process's (Git Bash's HOME differs).
-let boardPath: string | undefined;
-const boardFile = () => (boardPath !== undefined && fs.existsSync(boardPath) ? boardPath : undefined);
 let browsed: string | null = null; // last folder picked with Browse: the only free-form folder a new session accepts besides known ones
 // Actions that need the hub wait here; start() resolves it as soon as the hub exists.
 let hubReadyResolve!: (h: Hub) => void;
@@ -152,28 +150,74 @@ const sessionOf = (id: unknown): HubSession => {
   if (!s) throw new Error('Unknown session');
   return s;
 };
+/**
+ * The folders the hub itself knows, each dated by its newest chat: its chats' folders, then the folders of new chats still
+ * waiting for their session (a Browse-picked folder has no transcript yet). The first spelling of a folder wins.
+ */
+function hubFolders(): Map<string, { cwd: string; lastActivity: number }> {
+  const out = new Map<string, { cwd: string; lastActivity: number }>();
+  const add = (cwd: string, at: number) => {
+    const key = folderKey(cwd);
+    const t = Number.isFinite(at) ? at : 0;
+    const had = out.get(key);
+    if (!had) out.set(key, { cwd, lastActivity: t });
+    else if (t > had.lastActivity) had.lastActivity = t;
+  };
+  for (const s of state.state.sessions) add(s.cwd, Date.parse(s.addedAt));
+  for (const p of [...(hub?.pendingChats() ?? []), ...queuedNew]) add(p.folder, p.requestedAt);
+  return out;
+}
+
 /** The hub's own spelling of a folder it knows (a chat's, or a recent workspace); anything else is refused. */
 async function knownFolder(folder: unknown): Promise<string> {
   if (typeof folder !== 'string') throw new Error('Invalid folder');
   const key = folderKey(folder);
   // A new chat's folder counts too, so its top-bar "Open Folder in VS Code" works for a Browse-picked folder.
-  const pending = [...(hub?.pendingFolders() ?? []), ...queuedNew.map((p) => p.folder)];
-  const held = state.state.sessions.find((s) => folderKey(s.cwd) === key)?.cwd ?? pending.find((f) => folderKey(f) === key) ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
+  const held = hubFolders().get(key)?.cwd ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
   if (!held) throw new Error('Unknown folder');
   return held;
 }
 
-async function startNew(folder: unknown, extra: { cwd: string }[] = []): Promise<void> {
-  const f = allowedFolder(folder, [...await index.recentWorkspaces(), ...extra], browsed);
+/**
+ * The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in and the folders the
+ * hub knows (hubFolders). What the dialog last offered is what startNew accepts, besides the last Browse result.
+ */
+async function dialogFolders(): Promise<{ cwd: string; lastActivity: number }[]> {
+  const out = hubFolders();
+  for (const w of await index.recentWorkspaces()) {
+    const had = out.get(folderKey(w.cwd));
+    if (!had) out.set(folderKey(w.cwd), { ...w });
+    else if (w.lastActivity > had.lastActivity) had.lastActivity = w.lastActivity;
+  }
+  return [...out.values()].sort((a, b) => b.lastActivity - a.lastActivity);
+}
+/** The folders the open (or last) New Session dialog offered. */
+let offeredFolders: { cwd: string }[] = [];
+
+/** Opens the New Session dialog, with `folder` (a folder's "+") or else the chat on screen's folder selected. */
+async function openNewDialog(folder?: unknown): Promise<void> {
+  if (folder !== undefined && typeof folder !== 'string') throw new Error('Invalid folder');
+  const folders = await dialogFolders();
+  const chosen = folder === undefined ? undefined : folders.find((w) => folderKey(w.cwd) === folderKey(folder))?.cwd;
+  if (folder !== undefined && chosen === undefined) throw new Error('Unknown folder');
+  const shown = hub?.view().showing.sessionId;
+  const onScreen = shown ? state.state.sessions.find((s) => s.sessionId === shown)?.cwd : undefined;
+  offeredFolders = folders;
+  captureFocus();
+  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
+}
+
+async function startNew(folder: unknown, agent: AgentId): Promise<void> {
+  const f = allowedFolder(folder, offeredFolders, browsed);
   if (!isDir(f)) throw new Error(`Folder not found: ${f}`);
-  if (hub) { await hub.newSession(f); return; }
+  if (hub) { await hub.newSession(f, agent); return; }
   // Before the hub exists: the click shows as a pending row now and starts once the hub is there.
-  const mine: PendingChat = { pendingId: randomUUID(), folder: f, requestedAt: Date.now() };
+  const mine: PendingChat = { pendingId: randomUUID(), folder: f, agent, requestedAt: Date.now() };
   queuedNew.push(mine);
   changed();
   const h = await hubReady;
   queuedNew = queuedNew.filter((x) => x !== mine);
-  await h.newSession(f);
+  await h.newSession(f, agent);
 }
 
 const candidates = async () => attachCandidates(await index.scanAll(), new Set(state.state.sessions.map((s) => s.sessionId)));
@@ -250,14 +294,10 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       return;
     case 'copyId': clipboard.writeText(sid()); return;
     case 'copyPath': clipboard.writeText(await knownFolder(t.folder)); return;
-    case 'newHere': await startNew(t.folder, state.state.sessions); return;
+    case 'newHere': await openNewDialog(t.folder); return;
     case 'archiveStopped': await readyHub().archiveStopped(await knownFolder(t.folder)); return;
-    case 'new': {
-      captureFocus();
-      overlay?.showPicker('picker-new', await index.recentWorkspaces());
-      return;
-    }
-    case 'attach': captureFocus(); overlay?.showPicker('picker-attach'); return;
+    case 'new': await openNewDialog(); return;
+    case 'attach': captureFocus(); overlay?.showPicker({ kind: 'picker-attach' }); return;
     case 'exit': app.quit(); return;
     case 'theme:system': case 'theme:light': case 'theme:dark': await setTheme(id.slice(6) as ThemePref); return;
     case 'zoomIn': applyZoom(zoomLevel + 1); return;
@@ -270,13 +310,6 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       await hub!.openTerminal(t.sessionId === undefined ? undefined : sid());
       return;
     case 'devtools': toggleDevTools(); return;
-    case 'ponytailBoard': { // ignores the target: the path is worked out here, never taken from the page
-      const file = boardFile();
-      if (file === undefined) throw new Error('The ponytail board was not found');
-      const err = await shell.openPath(file);
-      if (err) throw new Error(err);
-      return;
-    }
     case 'update':
       if (updater?.state() === 'ready') { restartForUpdate = true; app.quit(); } else updater?.check(true);
       return;
@@ -311,7 +344,7 @@ async function openMenu(req: MenuRequest): Promise<void> {
       break;
     }
     case 'more': entries = moreMenu(); break;
-    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null, board: req.kind === 'file' && boardFile() !== undefined }); break;
+    case 'file': case 'view': case 'help': entries = menuBar(req.kind, toThemePref(state.state.prefs.theme), { version: app.getVersion(), update: updater?.state() ?? null }); break;
     default: throw new Error('Invalid menu request');
   }
   captureFocus();
@@ -367,12 +400,18 @@ function registerIpc(): void {
     const z = zoomFactor(zoomLevel); // the page measures in CSS px
     overlay?.drawn({ width: Math.ceil(w * z), height: Math.ceil(h * z) });
   });
-  listen('overlay:newSession', 'overlay', async (folder: unknown) => { overlay?.close(); await startNew(folder); });
+  listen('overlay:newSession', 'overlay', async (folder: unknown, agent: unknown) => {
+    const a = startableAgent(agent); // checked before the dialog closes: a refused agent leaves it open
+    overlay?.close();
+    await startNew(folder, a);
+  });
   handle('overlay:browse', 'overlay', null as string | null, async () => {
     const opts = { properties: ['openDirectory' as const] };
     const r = window && !window.isDestroyed() ? await dialog.showOpenDialog(window, opts) : await dialog.showOpenDialog(opts);
-    browsed = r.canceled ? null : r.filePaths[0] ?? null;
-    return browsed;
+    // A cancelled Browse keeps the last folder picked: the New Session dialog may still show it.
+    const f = r.canceled ? null : r.filePaths[0] ?? null;
+    if (f !== null) browsed = f;
+    return f;
   });
   handle('overlay:attachCandidates', 'overlay', [], candidates);
   listen('overlay:attach', 'overlay', async (ids: unknown) => {
@@ -498,7 +537,6 @@ async function start(): Promise<void> {
   const serverDir = path.join(vendorDir, 'server');
   if (!fs.existsSync(path.join(serverDir, 'node.exe'))) throw new Error(`The editor server is missing (${serverDir}). Run "npm run vendor".`);
   const env = buildCleanEnv();
-  boardPath = ponytailBoard(env);
   const install = findVsCode();
   const code = install && new VsCodeCli(install, env);
   vsCode = code;

@@ -1,3 +1,6 @@
+import { agentInfo, type AgentId } from '../shared/agents.js';
+import { folderKey } from '../shared/paths.js';
+import { agentIcon } from './agentIcon.js';
 import { relTime } from '../shared/listModel.js';
 import { BAR_NAMES, clampToWindow, matches, nextSelectable, type OverlayContent } from '../shared/overlay.js';
 import type { MessageView, SessionMeta } from '../shared/types.js';
@@ -151,35 +154,222 @@ function row(iconName: string | HTMLElement, name: string, detail: string, right
   return r;
 }
 
-function showPickerNew(c: Extract<OverlayContent, { kind: 'picker-new' }>): void {
-  const p = shell('Pick a folder for the new session', 'New session');
-  const acts: (() => void)[] = [];
-  const browse = () => { void overlay.browse().then((f) => { if (f) overlay.newSession(f); }); };
-  const draw = () => {
-    const hits = c.folders.filter((f) => matches(p.input.value, folderName(f.cwd), f.cwd));
-    const rows: HTMLElement[] = [];
-    acts.length = 0;
-    p.list.replaceChildren();
-    if (hits.length) p.list.append(el('div', 'sub', 'recent folders'));
-    for (const f of hits) {
-      const go = () => overlay.newSession(f.cwd);
-      rows.push(row('folder', folderName(f.cwd), f.cwd, relTime(f.lastActivity, Date.now()), go, f.cwd));
-      acts.push(go);
-    }
-    const browseRow = row('folder-opened', 'Browse…', '', 'any folder', browse);
-    const group = el('div', hits.length ? 'grpl' : undefined);
-    group.append(browseRow);
-    p.list.append(...rows, group);
-    acts.push(browse);
-    p.setRows([...rows, browseRow]);
+const sameFolder = (a: string, b: string) => folderKey(a) === folderKey(b);
+
+/**
+ * The New Session dialog: a workspace (filterable list of recent folders plus Browse…) and the agent to run it on. Settings
+ * of the agent itself (model, effort, permissions) are left to the chat: they differ per agent.
+ * Keys: typing filters and selects the first match, Up/Down move the selection, Enter starts, Escape closes; Tab reaches
+ * the agent choice (arrow keys inside it) and the buttons.
+ */
+function showNewSession(c: Extract<OverlayContent, { kind: 'new-session' }>): void {
+  const dlg = el('div', 'dlg');
+  dlg.setAttribute('role', 'dialog');
+  dlg.setAttribute('aria-modal', 'true');
+  dlg.setAttribute('aria-labelledby', 'ns-title');
+  const title = el('div', 'dlg-title', 'New Session');
+  title.id = 'ns-title';
+  const x = el('button', 'x') as HTMLButtonElement;
+  x.type = 'button';
+  x.title = x.ariaLabel = 'Close';
+  x.append(icon('close'));
+  x.addEventListener('click', () => overlay.dismiss());
+  const head = el('div', 'dlg-head');
+  head.append(title, x);
+
+  // ----- workspace -----
+  const wsLabel = el('label', 'dlg-label', 'Workspace') as HTMLLabelElement;
+  wsLabel.id = 'ns-ws-label';
+  const input = el('input') as HTMLInputElement;
+  input.type = 'text';
+  input.id = 'ns-filter';
+  input.placeholder = 'Filter folders';
+  input.spellcheck = false;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'true');
+  input.setAttribute('aria-controls', 'ns-folders');
+  input.setAttribute('aria-labelledby', 'ns-ws-label');
+  wsLabel.htmlFor = input.id;
+  const search = el('div', 'dlg-search');
+  search.append(icon('search'), input);
+  const list = el('div', 'dlg-list');
+  list.id = 'ns-folders';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-labelledby', 'ns-ws-label');
+  scrollbar(list);
+  const ws = el('div', 'dlg-ws');
+  ws.append(search, list);
+
+  // ----- agent -----
+  const agLabel = el('div', 'dlg-label', 'Agent');
+  agLabel.id = 'ns-agent-label';
+  const agents = el('div', 'dlg-agents');
+  agents.setAttribute('role', 'radiogroup');
+  agents.setAttribute('aria-labelledby', 'ns-agent-label');
+  const hint = el('div', 'dlg-hint', 'Model, effort and permissions are set in the chat itself.');
+
+  // ----- buttons -----
+  const cancel = el('button', undefined, 'Cancel') as HTMLButtonElement;
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => overlay.dismiss());
+  const start = el('button', 'primary', 'Start Session') as HTMLButtonElement;
+  start.type = 'button';
+  start.id = 'ns-start';
+  const foot = el('div', 'dlg-foot');
+  const where = el('div', 'dlg-where');
+  foot.append(where, cancel, start);
+
+  dlg.append(head, wsLabel, ws, agLabel, agents, hint, foot);
+  scrim.hidden = false;
+  scrim.classList.add('dim');
+  scrim.replaceChildren(dlg);
+
+  // ----- state -----
+  const offered = [...c.folders];
+  // Main lists the folder it preselects; should it not, show it on top rather than open with nothing selected.
+  if (c.folder !== null && !offered.some((f) => sameFolder(f.cwd, c.folder!))) offered.unshift({ cwd: c.folder, lastActivity: 0 });
+  let folder: string | null = c.folder === null ? null : offered.find((f) => sameFolder(f.cwd, c.folder!))!.cwd;
+  let onBrowse = false; // Up/Down reached the Browse… row: Enter opens the folder picker (the selected folder stays as it is)
+  let agent = c.agents.find((a) => a.available)?.id ?? null;
+  let browsing = false;
+  let browsed: string | null = null; // main accepts only the last Browse result besides the folders it offered: a new one replaces it
+  let rows: { e: HTMLElement; cwd: string | null }[] = []; // cwd null: the Browse… row
+
+  const sync = () => {
+    start.disabled = folder === null || agent === null || browsing;
+    where.textContent = folder ?? 'Pick a workspace';
+    where.title = folder ?? '';
+    where.classList.toggle('none', folder === null);
   };
-  p.input.addEventListener('input', draw);
+  const isOn = (r: { cwd: string | null }) => (r.cwd === null ? onBrowse : !onBrowse && folder !== null && sameFolder(r.cwd, folder));
+  const topFolder = () => rows.find((r) => r.cwd !== null)?.cwd ?? null;
+  const mark = () => {
+    let active: HTMLElement | undefined;
+    for (const r of rows) {
+      const on = isOn(r);
+      r.e.classList.toggle('f', on);
+      r.e.setAttribute('aria-selected', String(on));
+      if (on) active = r.e;
+    }
+    if (active) { input.setAttribute('aria-activedescendant', active.id); active.scrollIntoView({ block: 'nearest' }); }
+    else input.removeAttribute('aria-activedescendant');
+    sync();
+  };
+  const browse = () => {
+    if (browsing) return;
+    browsing = true;
+    sync();
+    void overlay.browse().then((f) => {
+      browsing = false;
+      if (f) {
+        onBrowse = false; // a cancelled Browse keeps Browse… as the row Enter acts on, as it is still highlighted
+        if (browsed !== null) offered.splice(offered.findIndex((o) => o.cwd === browsed), 1);
+        browsed = null;
+        if (!offered.some((o) => sameFolder(o.cwd, f))) { offered.unshift({ cwd: f, lastActivity: 0 }); browsed = f; }
+        folder = offered.find((o) => sameFolder(o.cwd, f))!.cwd;
+        input.value = '';
+        draw();
+      }
+      sync();
+      input.focus();
+    }, () => { browsing = false; sync(); input.focus(); });
+  };
+  const draw = () => {
+    const hits = offered.filter((f) => matches(input.value, folderName(f.cwd), f.cwd));
+    rows = [];
+    list.replaceChildren();
+    hits.forEach((f, i) => {
+      const pick = () => { folder = f.cwd; onBrowse = false; mark(); };
+      const r = row('folder', folderName(f.cwd), f.cwd, f.lastActivity ? relTime(f.lastActivity, Date.now()) : '', () => { pick(); input.focus(); }, f.cwd);
+      r.id = `ns-f${i}`;
+      r.addEventListener('dblclick', () => { pick(); go(); });
+      list.append(r);
+      rows.push({ e: r, cwd: f.cwd });
+    });
+    if (!hits.length) list.append(el('div', 'note', offered.length ? 'No matching folders.' : 'No recent folders.'));
+    const b = row('folder-opened', 'Browse…', '', 'any folder', browse);
+    b.id = 'ns-browse';
+    const g = el('div', 'grpl');
+    g.append(b);
+    list.append(g);
+    rows.push({ e: b, cwd: null });
+    mark();
+  };
+
+  // Agent cards: a radio group with one tab stop; arrow keys move between the available ones.
+  const cards: { e: HTMLElement; id: AgentId; ok: boolean }[] = [];
+  const paintCards = (focus = false) => {
+    for (const k of cards) {
+      const on = k.id === agent;
+      k.e.setAttribute('aria-checked', String(on));
+      k.e.tabIndex = on ? 0 : -1;
+      if (on && focus) k.e.focus();
+    }
+  };
+  const pickAgent = (id: AgentId) => { agent = id; paintCards(true); sync(); };
+  for (const a of c.agents) {
+    const card = el('div', 'card');
+    card.setAttribute('role', 'radio');
+    if (!a.available) card.setAttribute('aria-disabled', 'true');
+    const txt = el('span', 'txt');
+    txt.append(el('span', 'nm', a.label), el('span', 'nt', a.note));
+    card.append(agentIcon(a.id, false), txt, el('span', 'radio'));
+    if (a.available) card.addEventListener('click', () => pickAgent(a.id));
+    else card.addEventListener('mousedown', (e) => e.preventDefault()); // a card that cannot be picked does not take focus either
+    cards.push({ e: card, id: a.id, ok: a.available });
+    agents.append(card);
+  }
+  paintCards();
+  agents.addEventListener('keydown', (e) => {
+    const ok = cards.map((k) => k.ok);
+    const cur = cards.findIndex((k) => k.id === agent);
+    const move = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 'next' : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 'prev' : null;
+    if (move) { e.preventDefault(); e.stopPropagation(); pickAgent(cards[nextSelectable(ok, cur, move)]!.id); }
+    else if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); }
+  });
+
+  const go = () => {
+    if (folder === null || agent === null || browsing) return;
+    overlay.newSession(folder, agent);
+  };
+  start.addEventListener('click', go);
+  input.addEventListener('input', () => {
+    draw();
+    // Typing selects the first match, so Enter starts it; clearing the filter keeps the selection (or takes the top folder).
+    if (input.value.trim() || folder === null) folder = topFolder();
+    onBrowse = folder === null; // nothing matches (or nothing is listed): Enter browses
+    mark();
+  });
   draw();
+  if (folder === null) folder = topFolder();
+  onBrowse = folder === null; // no folder at all: Browse… is the only choice
+  mark();
+  // Opened from a folder's "+": the workspace is decided, so Enter (on Start) begins at once; otherwise type to find one.
+  if (c.fromFolder && folder !== null) start.focus(); else input.focus();
+
+  // Focus stays inside the dialog (aria-modal): Tab from the last control wraps to the first.
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const stops = [input, cards.find((k) => k.e.tabIndex === 0)?.e, cancel, start, x].filter((f): f is HTMLElement => !!f && !(f as HTMLButtonElement).disabled);
+    const i = stops.indexOf(document.activeElement as HTMLElement);
+    e.preventDefault();
+    stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
+  });
   onKey = (e) => {
-    if (e.key === 'ArrowDown') p.move(1);
-    else if (e.key === 'ArrowUp') p.move(-1);
-    else if (e.key === 'Enter') acts[p.current()]?.();
-    else return;
+    const inList = e.target === input;
+    if (inList && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      // Every row, Browse… (last) included; up/down wrap around.
+      const i = rows.findIndex(isOn);
+      const n = i < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      const r = rows[n]!;
+      onBrowse = r.cwd === null;
+      if (r.cwd !== null) folder = r.cwd;
+      mark();
+    } else if (e.key === 'Enter') {
+      if ((e.target as Element).closest('[aria-disabled="true"]')) return; // never start from a card that cannot be picked
+      if (inList && onBrowse) browse();
+      else go();
+    } else return;
     e.preventDefault();
   };
 }
@@ -189,7 +379,7 @@ function showPickerAttach(): void {
   const go = el('button', 'primary', 'Attach') as HTMLButtonElement;
   go.type = 'button';
   go.disabled = true;
-  const p = shell('Filter chats by title or folder', 'Attach existing chats', [count, go]);
+  const p = shell('Filter chats by title, folder or agent', 'Attach existing chats', [count, go]);
   p.bar.classList.add('on');
   p.list.append(el('div', 'note', 'Reading chats…'));
   const chosen = new Set<string>();
@@ -206,7 +396,7 @@ function showPickerAttach(): void {
   const attach = () => { if (chosen.size) overlay.attach([...chosen]); };
   const ids: string[] = [];
   const draw = () => {
-    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd));
+    const hits = metas.filter((m) => matches(p.input.value, m.title, m.cwd, m.agent));
     const rows: HTMLElement[] = [];
     ids.length = 0;
     boxes.clear();
@@ -217,7 +407,9 @@ function showPickerAttach(): void {
       cb.checked = chosen.has(m.sessionId);
       boxes.set(m.sessionId, cb);
       ids.push(m.sessionId);
-      const r = row(cb, m.title ?? 'Untitled chat', folderName(m.cwd ?? ''), relTime(m.lastActivity, Date.now()), () => toggle(m.sessionId), m.cwd ?? undefined);
+      const a = agentInfo(m.agent);
+      const r = row(cb, m.title ?? 'Untitled chat', folderName(m.cwd ?? ''), relTime(m.lastActivity, Date.now()), () => toggle(m.sessionId), `${m.cwd ?? ''}\n${a.label}`);
+      cb.after(agentIcon(a.id));
       r.setAttribute('aria-selected', String(cb.checked));
       rows.push(r);
     }
@@ -292,9 +484,10 @@ function showContent(c: OverlayContent): void {
   gen++;
   onKey = null; place = null;
   document.body.classList.toggle('full', c.kind !== 'none');
+  scrim.classList.remove('dim');
   if (c.kind === 'none') { scrim.hidden = true; scrim.replaceChildren(); return; }
   if (c.kind === 'menu') showMenu(c);
-  else if (c.kind === 'picker-new') showPickerNew(c);
+  else if (c.kind === 'new-session') showNewSession(c);
   else showPickerAttach();
 }
 
@@ -310,7 +503,11 @@ overlay.onShow((c, m) => {
 // The view got another size (the window or the zoom changed, or main sized it for this content): re-place the menu and re-measure the message.
 addEventListener('resize', () => { place?.(); reportDrawn(); });
 
-scrim.addEventListener('click', (e) => { if (e.target === scrim) overlay.dismiss(); });
+// A click outside closes: one that started outside too, so a drag from inside (selecting the filter text) that ends on the
+// backdrop keeps the dialog.
+let downOnScrim = false;
+scrim.addEventListener('mousedown', (e) => { downOnScrim = e.target === scrim; });
+scrim.addEventListener('click', (e) => { if (e.target === scrim && downOnScrim) overlay.dismiss(); });
 scrim.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target === scrim) overlay.dismiss(); });
 document.addEventListener('keydown', (e) => {
   if (content.kind === 'none') return;

@@ -13,7 +13,8 @@ const api = {
   dismiss: (): void => ipcRenderer.send('overlay:dismiss'),
   /** The pointer moved over another menu-bar name while a menu-bar menu is open. */
   switchMenu: (name: string): void => ipcRenderer.send('overlay:switchMenu', name),
-  newSession: (folder: string): void => ipcRenderer.send('overlay:newSession', folder),
+  /** The New Session dialog's Start: the folder picked and the agent (an AgentId). */
+  newSession: (folder: string, agent: string): void => ipcRenderer.send('overlay:newSession', folder, agent),
   browse: (): Promise<string | null> => ipcRenderer.invoke('overlay:browse'),
   attachCandidates: (): Promise<SessionMeta[]> => ipcRenderer.invoke('overlay:attachCandidates'),
   attach: (ids: string[]): void => ipcRenderer.send('overlay:attach', ids),

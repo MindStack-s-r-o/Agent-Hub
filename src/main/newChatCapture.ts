@@ -1,7 +1,8 @@
 import { folderKey } from '../shared/paths.js';
+import type { AgentId } from '../shared/agents.js';
 import type { RunningSession, SessionMeta } from '../shared/types.js';
 
-export interface PendingChat { pendingId: string; folder: string; requestedAt: number }
+export interface PendingChat { pendingId: string; folder: string; agent: AgentId; requestedAt: number }
 
 /** Hub-owned running sessions not yet known: bound to the oldest pending chat of the same folder, else pendingId null. */
 export function matchNewChats(

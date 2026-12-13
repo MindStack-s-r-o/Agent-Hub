@@ -107,4 +107,7 @@ download only the changed parts against the previous `.blockmap`.
 ## Licence
 
 Agent Hub's own code is under the [MIT licence](LICENSE). The installer also contains VSCodium (MIT) and the
-Claude Code extension, which keep their own licences; the extension is Anthropic's, under Anthropic's terms.
+Claude Code extension, which keep their own licences; the extension is Anthropic's, under Anthropic's terms. The agent
+icons are the Claude and OpenAI marks, their owners' trademarks, used to name their products; their path data comes from
+[lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), whose notice ships in the app's
+renderer bundles.
