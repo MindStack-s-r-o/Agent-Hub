@@ -14,8 +14,8 @@ const SETUP_PANEL = /setupPanel\((\w+),(\w+),[^)]*\)\{/g; // the definition; cal
 const WORKSPACE_FOLDERS = /(\w+)=(\w+)\(\)\.map\(\((\w+)\)=>\3\.uri\.fsPath\)/;
 const FOLDER_DONE = 'globalThis.__agentHubCwd?.(';
 const BODY_WINDOW = 600; // shortcut: the folder read sits ~170 chars into setupPanel (2.1.337); the version pin makes a window enough
-// The chat's "new tab" and "open in editor" requests do nothing: the hub opens chats.
-const HANDLERS = ['new_conversation_tab', 'open_in_editor'];
+// The chat's "new tab" request does nothing: the hub opens chats. ("open in editor" with a chat goes to the hub, OPEN_CHAT below.)
+const HANDLERS = ['new_conversation_tab'];
 // File links: the open_file request marks its openFile call, and openFile hands a marked call to the hub (helper global)
 // instead of opening a split the hub cannot close. openFile's other callers (settings, memory files, plans) are untouched.
 const OPEN_FILE_CALL = /else this\.openFile\((\w+),(\w+),\{([^{}]+)\}\);return\{type:"open_file_response"\}/g;
@@ -46,6 +46,24 @@ const PANEL_SESSION = /this\.panelLastReportedSession\.set\((\w+),(\w+)\);/g;
 const PANEL_SESSION_DONE = 'globalThis.__agentHubPanelSession?.(';
 const panelSessionHook = (panel, sid) =>
   `{let __ahM=globalThis.__agentHubPanelLast??=new WeakMap,__ahL=__ahM.get(${panel});if(__ahL!==${sid}&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(${sid})){__ahM.set(${panel},${sid});try{${PANEL_SESSION_DONE}${sid},__ahL,__ahL!==void 0&&this.panelComms.get(${panel})?.hasChannelOnSession(__ahL)===!0)}catch(x){console.error("Agent Hub: panel report failed",x)}}}`;
+
+// End one chat in a panel without closing the panel (the hub's Close on a chat the panel left): the panel's comms close the chat's
+// channels and tell the page. Refuses the chat the panel shows now. __agentHubHeldElsewhere is true when the extension refused to switch
+// back to a chat and opened a "held elsewhere" panel: the panel registered for the id holds no channel on it while another panel does.
+const END_CHAT = 'panelComms=new Map;';
+const END_CHAT_DONE = 'globalThis.__agentHubEndChat=';
+const END_CHAT_PATCHED = `panelComms=(${END_CHAT_DONE}async(s)=>{for(let[p,c]of this.panelComms){if(!c.hasChannelOnSession(s))continue;if(this.sessionPanels.get(s)===p||this.panelLastReportedSession.get(p)===s)return"current";for(let[h,x]of[...c.channels,...c.pendingChannels])if(x.sessionId===s)await c.closeChannel(h,!0);return c.hasChannelOnSession(s)?"current":"ended"}return"none"},globalThis.__agentHubHeldElsewhere=(s)=>{let p=this.sessionPanels.get(s);return p!==void 0&&this.panelComms.get(p)?.hasChannelOnSession(s)!==!0&&[...this.panelComms.values()].some((c)=>c.hasChannelOnSession(s))},globalThis.__agentHubCopy=(s)=>this.resolveTeleportedCopy(s),new Map);`;
+
+// "Open in editor" with a chat id (the chat's "open in editor" button, a chat held in another panel) goes to the hub, which opens the
+// chat itself; the no-id branch (a new chat) is left alone. The id is the teleported copy's, as the hub knows it.
+const OPEN_CHAT = /(\w+)\.request\.type==="open_in_editor"\)\{/g;
+const OPEN_CHAT_DONE = 'globalThis.__agentHubOpenChat?.(';
+
+// The folder dialogs would open a window or folder the hub does not manage: they answer "nothing opened" at once.
+const FOLDER_DIALOGS = [
+  ['open_folder', 'case"open_folder":return{type:"open_folder_response",opened:await this.openFolderPicker(e.request.reopenWith)};', 'case"open_folder":return{type:"open_folder_response",opened:!1};'],
+  ['open_folder_in_new_window', 'case"open_folder_in_new_window":return await this.openFolderInNewWindow(e.request.folderPath),{type:"open_folder_in_new_window_response"};', 'case"open_folder_in_new_window":return{type:"open_folder_in_new_window_response"};'],
+];
 
 // Not a patch, a check: the helper's Close Open Files keeps a pending permission diff by these schemes (closing it rejects the edit).
 const DIFF_SCHEMES = ['"_claude_vscode_fs_right"', '"_claude_fs_right"'];
@@ -102,6 +120,16 @@ function patchPanelSession(src) {
   return src.slice(0, at) + panelSessionHook(panel, sid) + src.slice(at);
 }
 
+function patchOpenChat(src) {
+  if (src.includes(OPEN_CHAT_DONE)) return src;
+  const found = [...src.matchAll(OPEN_CHAT)];
+  if (found.length !== 1) return null;
+  const [m, r] = found[0];
+  const at = found[0].index + m.length;
+  const id = `${r}.request.sessionId`;
+  return src.slice(0, at) + `if(${id}!==void 0)try{${OPEN_CHAT_DONE}globalThis.__agentHubCopy?.(${id})??${id})}catch(x){console.error(x)}return{type:"open_in_editor_response"};` + src.slice(at);
+}
+
 function patchHandler(src, type) {
   const anchor = `type==="${type}"){`;
   const done = `${anchor}return{type:"${type}_response"};`;
@@ -139,6 +167,15 @@ export function patchExtensionJs(src) {
   const panelSession = patchPanelSession(out);
   if (panelSession === null) missing.push('panel-session');
   else out = panelSession;
+  if (count(out, END_CHAT) === 1) out = out.replace(END_CHAT, () => END_CHAT_PATCHED);
+  else if (count(out, END_CHAT_PATCHED) !== 1) missing.push('end-chat');
+  const openChat = patchOpenChat(out);
+  if (openChat === null) missing.push('open-chat');
+  else out = openChat;
+  for (const [name, from, to] of FOLDER_DIALOGS) {
+    if (count(out, from) === 1) out = out.replace(from, () => to);
+    else if (count(out, to) !== 1) missing.push(`folder-dialog:${name}`);
+  }
   return missing.length ? { ok: false, missing } : { ok: true, out };
 }
 

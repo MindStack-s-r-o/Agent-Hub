@@ -8,7 +8,7 @@ import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchClaudeExtens
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme', 'panel-session'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme', 'panel-session', 'end-chat', 'open-chat', 'folder-dialog:open_folder', 'folder-dialog:open_folder_in_new_window'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -73,12 +73,51 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(FIXTURE.replace('resolveTeleportedCopy(e){', 'resolve(e){'))).toEqual({ ok: false, missing: ['session-panel'] });
   });
 
-  it('handler patch makes both requests return at once', () => {
+  it('handler patch makes the new-tab request return at once', () => {
     const out = patched(FIXTURE);
     expect(out).toContain('type==="new_conversation_tab"){return{type:"new_conversation_tab_response"};if(');
-    expect(out).toContain('type==="open_in_editor"){return{type:"open_in_editor_response"};if(');
-    const twice = `${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`;
-    expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['handler:open_in_editor'] });
+    const twice = `${FIXTURE}\nelse if(e.request.type==="new_conversation_tab"){x}`;
+    expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['handler:new_conversation_tab'] });
+  });
+
+  it('open-chat patch fails when the id branch is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubOpenChat\?\./g)).toHaveLength(1);
+    const noId = 'else if(e.request.type==="open_in_editor"&&e.request.sessionId===void 0&&!e.request.newSessionGroupId)return await Zo("claude-vscode.sessionsView.newSession"),{type:"open_in_editor_response"};';
+    expect(patched(FIXTURE)).toContain(`${noId}else if(e.request.type==="open_in_editor"){if(e.request.sessionId!==void 0)try{`); // the no-id branch is untouched
+    expect(patchExtensionJs(FIXTURE.replace('else if(e.request.type==="open_in_editor"){', 'else if(e.request.type==="other"){'))).toEqual({ ok: false, missing: ['open-chat'] });
+    expect(patchExtensionJs(`${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`)).toEqual({ ok: false, missing: ['open-chat'] });
+  });
+
+  it('hands a chat open elsewhere to the hub', async () => {
+    const line = patched(FIXTURE).split('\n').find((l) => l.includes('type==="open_in_editor"'))!;
+    const run = async (request: unknown, g: Record<string, unknown> = {}) => {
+      const handed: unknown[] = [], newSession: unknown[] = [], errors: unknown[] = [];
+      const ctx = { __agentHubCopy: (s: string) => `copy-${s}`, __agentHubOpenChat: (s: string) => handed.push(s), Zo: (c: string) => newSession.push(c), console: { error: (e: unknown) => errors.push(e) }, ...g };
+      const handle = vm.runInNewContext(`(async(e)=>{if(0){}${line}})`, ctx);
+      return { response: await handle({ request }), handed, newSession, errors };
+    };
+    // The teleported copy's id is handed over, and the request is answered without opening a tab.
+    expect(await run({ type: 'open_in_editor', sessionId: 'old' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: ['copy-old'], newSession: [] });
+    // No copy lookup, no hook: the id itself is handed over, or nothing happens, and the request is still answered.
+    expect((await run({ type: 'open_in_editor', sessionId: 'S' }, { __agentHubCopy: undefined })).handed).toEqual(['S']);
+    const noHook = await run({ type: 'open_in_editor', sessionId: 'S' }, { __agentHubOpenChat: undefined });
+    expect(noHook.response).toEqual({ type: 'open_in_editor_response' });
+    // A throwing hook never reaches the extension.
+    const boom = vm.runInNewContext(`(async(e)=>{if(0){}${line}})`, { __agentHubOpenChat: () => { throw new Error('hub'); }, console: { error: () => undefined } });
+    await expect(boom({ request: { type: 'open_in_editor', sessionId: 'S' } })).resolves.toEqual({ type: 'open_in_editor_response' });
+    // A request with no chat still opens a new session, as before.
+    expect(await run({ type: 'open_in_editor' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: ['claude-vscode.sessionsView.newSession'] });
+  });
+
+  it('folder dialogs answer at once and the originals are gone', () => {
+    const out = patched(FIXTURE);
+    expect(out).toContain('case"open_folder":return{type:"open_folder_response",opened:!1};');
+    expect(out).toContain('case"open_folder_in_new_window":return{type:"open_folder_in_new_window_response"};');
+    expect(out).not.toContain('openFolderPicker');
+    expect(out).not.toContain('openFolderInNewWindow');
+    expect(patchExtensionJs(FIXTURE.replace('case"open_folder":', 'case"open_other":'))).toEqual({ ok: false, missing: ['folder-dialog:open_folder'] });
+    const twice = 'case"open_folder_in_new_window":return await this.openFolderInNewWindow(e.request.folderPath),{type:"open_folder_in_new_window_response"};';
+    expect(patchExtensionJs(`${FIXTURE}\n${twice}`)).toEqual({ ok: false, missing: ['folder-dialog:open_folder_in_new_window'] });
   });
 
   it('open-file patch hands only the open_file request to the hub', () => {
@@ -157,6 +196,85 @@ describe('patchExtensionJs', () => {
     q.report(p, `remote:${uuid('e')}`); // a cloud chat is keyed by a remote: id; the hub cannot take it
     q.report(p, B);
     expect(calls).toEqual([[A, undefined, false], [B, A, true]]);
+  });
+
+  it('end-chat patch fails when its anchor is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubEndChat=/g)).toHaveLength(1);
+    expect(patchExtensionJs(FIXTURE.replace('panelComms=new Map;', 'comms=new Map;'))).toEqual({ ok: false, missing: ['end-chat'] });
+    expect(patchExtensionJs(`${FIXTURE}\nclass R{panelComms=new Map;}`)).toEqual({ ok: false, missing: ['end-chat'] });
+  });
+
+  // A panel's comms with the chats it holds; closing a chat drops its channel, as the extension does.
+  const comms = (...ids: string[]) => {
+    const channels = new Map(ids.map((sessionId, i) => [`ch${i}`, { sessionId }]));
+    const closed: unknown[][] = [];
+    const held = (id: string) => [...channels.values()].some((c) => c.sessionId === id);
+    return { channels, pendingChannels: new Map(), closed, hasChannelOnSession: held, closeChannel: async (h: string, tell: boolean) => { closed.push([h, tell]); channels.delete(h); } };
+  };
+  const endChatWorld = () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const g: Record<string, any> = {};
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    q.sessionPanels = new Map();
+    q.resolveTeleportedCopy = (s: string) => (s === 'old' ? 'new' : s);
+    return { g, q };
+  };
+
+  it('ends a left chat and tells the page', async () => {
+    const { g, q } = endChatWorld();
+    const p = {}, c = comms(A);
+    q.panelComms.set(p, c);
+    expect(await g.__agentHubEndChat(A)).toBe('ended');
+    expect(c.closed).toEqual([['ch0', true]]);
+    expect(c.hasChannelOnSession(A)).toBe(false);
+  });
+
+  it("refuses the panel's current chat", async () => {
+    const { g, q } = endChatWorld();
+    const [p1, p2] = [{}, {}], [c1, c2] = [comms(A), comms(B)];
+    q.panelComms.set(p1, c1);
+    q.panelComms.set(p2, c2);
+    q.sessionPanels.set(A, p1); // the panel shows it now
+    q.report(p2, B); // the panel last reported it
+    expect(await g.__agentHubEndChat(A)).toBe('current');
+    expect(await g.__agentHubEndChat(B)).toBe('current');
+    expect([c1.closed, c2.closed]).toEqual([[], []]);
+  });
+
+  it('answers none for a chat no panel holds', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms(A);
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(B)).toBe('none');
+    expect(c.closed).toEqual([]);
+  });
+
+  it('answers current when the chat is still held after closing', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms(A);
+    c.closeChannel = async () => undefined;
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(A)).toBe('current');
+  });
+
+  it('says when a chat is held in another panel', () => {
+    const { g, q } = endChatWorld();
+    const [p1, p2] = [{}, {}];
+    q.panelComms.set(p1, comms());
+    q.panelComms.set(p2, comms(A));
+    expect(g.__agentHubHeldElsewhere(A)).toBe(false); // no panel is registered for it
+    q.sessionPanels.set(A, p1); // registered to a panel that lacks it while another holds it
+    expect(g.__agentHubHeldElsewhere(A)).toBe(true);
+    q.sessionPanels.set(A, p2); // registered to the panel that holds it
+    expect(g.__agentHubHeldElsewhere(A)).toBe(false);
+    q.sessionPanels.set(B, p1); // registered, but no panel holds it
+    expect(g.__agentHubHeldElsewhere(B)).toBe(false);
+  });
+
+  it('resolves a teleported copy of a chat id', () => {
+    const { g } = endChatWorld();
+    expect(g.__agentHubCopy('old')).toBe('new');
+    expect(g.__agentHubCopy('other')).toBe('other');
   });
 });
 
