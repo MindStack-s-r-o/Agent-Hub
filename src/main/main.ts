@@ -611,6 +611,8 @@ async function start(): Promise<void> {
   helperServer.on('hello', (_c, replaced: boolean) => { changed(); if (replaced) h.reopenShowing().catch(fail); });
   helperServer.on('strayPanel', () => h.strayPanel());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
+  helperServer.on('panelSession', (id: string, left: string | undefined, alive: boolean) => void h.panelSession(id, left, alive).catch(fail));
+  helperServer.on('openChat', (id: string) => void h.openChat(id).catch(fail));
   hub = h;
   hubReadyResolve(h);
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh

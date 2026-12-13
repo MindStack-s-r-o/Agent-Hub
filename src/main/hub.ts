@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
-import { isUuid, type CmdArgs, type Command } from '../shared/protocol.js';
+import { isUuid, type CmdArgs, type Command, type OpenResult } from '../shared/protocol.js';
 import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
@@ -113,6 +113,12 @@ export class Hub extends EventEmitter {
   private afterReload: string[] | undefined; // chats running when Reload editor ran: reopened once the helper is back
   private chatOfPid = new Map<number, string>(); // hub-owned pid -> its chat as of the last capture: a pid with a new id ran /clear
   private panelHidden = new Set<string>(); // chats whose terminal panel the user hid: it stays hidden when the chat comes back
+  // A chat its panel switched away from while it still runs -> the chat now in that panel. Like `stopping`, its end is no news.
+  private left = new Map<string, string>();
+  // A panel on screen switched to a chat capture has not adopted yet: shown when it arrives, if the screen is still `from`.
+  private showWhenArrives: { sessionId: string; from: Showing; at: number } | null = null;
+  private ownOpens = new Set<string>(); // chats the hub's own `open` call is opening now: a panel report about them is that open's
+  private promoted: string | null = null; // the chat New session last put on screen, until the screen moves elsewhere
 
   constructor(private d: HubDeps) { super(); }
 
@@ -174,7 +180,7 @@ export class Hub extends EventEmitter {
       // The user picked a chat meanwhile: the reopens after it covered it, so put it back on screen.
       const picked = this.userPicked && this.d.state.state.sessions.find((s) => s.sessionId === this.showing.sessionId);
       const agent = picked && this.agentOf(picked); // the user opened it, so its agent can be opened
-      if (picked && agent) await this.serial(EMBEDDED, () => this.inEmbedded((c) => c.call('open', { agent, sessionId: picked.sessionId, folder: picked.cwd })));
+      if (picked && agent) await this.serial(EMBEDDED, () => this.inEmbedded((c) => this.openInPanel(c, { agent, sessionId: picked.sessionId, folder: picked.cwd })));
       await this.serial(EMBEDDED, () => this.showTerminalFor(this.showing.sessionId));
     })();
   }
@@ -195,7 +201,7 @@ export class Hub extends EventEmitter {
         // Open in VS Code by now: opening it here too would make two editors write one chat.
         if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
         this.stopping.delete(sessionId);
-        await this.inEmbedded((c) => c.call('open', { agent, sessionId, folder: s.cwd }));
+        await this.inEmbedded((c) => this.openInPanel(c, { agent, sessionId, folder: s.cwd }));
         if (!this.userPicked) this.setShowing(sessionId); // a chat the user picked stays the one that counts as shown
       } catch (e) {
         if (s) s.open = false;
@@ -216,6 +222,7 @@ export class Hub extends EventEmitter {
 
   private setShowing(sessionId: string): void {
     this.showing = { sessionId };
+    this.promoted = null;
     this.d.state.state.lastShown = sessionId;
   }
 
@@ -228,6 +235,7 @@ export class Hub extends EventEmitter {
       return 'refused';
     }
     this.userPicked = true;
+    this.showWhenArrives = null; this.promoted = null; // the user moved on: a panel report must not take the screen back
     const token = ++this.openSeq;
     this.opening = sessionId;
     this.emit('changed');
@@ -243,7 +251,15 @@ export class Hub extends EventEmitter {
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
       await this.rememberPanel();
-      await this.inEmbedded((c) => c.call('open', { agent, sessionId, folder: s.cwd }));
+      const opened = await this.inEmbedded((c) => this.openInPanel(c, { agent, sessionId, folder: s.cwd }));
+      if (opened?.held === true) {
+        // A chat its panel left: the extension would not switch that panel back yet and opened a "held elsewhere" panel.
+        await this.inEmbedded((c) => c.call('close', { agent, sessionId, folder: s.cwd }));
+        const now = this.left.get(sessionId);
+        if (now) this.showHeld(now, this.showing).catch((e) => console.warn('show failed:', e instanceof Error ? e.message : e)); // queued behind this call
+        this.d.ui.notify('info', 'That chat is still finishing its turn in its panel. Select it again when it is done.');
+        return 'refused';
+      }
       this.setShowing(sessionId);
       await this.showTerminalFor(sessionId);
       this.d.state.update(sessionId, { attention: false });
@@ -259,6 +275,7 @@ export class Hub extends EventEmitter {
     if (typeof folder !== 'string' || !folder) return Promise.reject(new Error('Invalid folder'));
     try { startableAgent(agent); } catch (e) { return Promise.reject(e); }
     this.userPicked = true;
+    this.showWhenArrives = null; this.promoted = null;
     // The row and the mark come with the click, not when the editor queue gets to it: the click may wait seconds.
     const p: PendingChat = { pendingId: randomUUID(), folder, agent, requestedAt: this.d.now() };
     this.pending.push(p);
@@ -280,6 +297,51 @@ export class Hub extends EventEmitter {
       }
       return p.pendingId;
     });
+  }
+
+  /** The hub's own `open` of a chat panel: a panel report about that chat while it runs belongs to this open. */
+  private async openInPanel(c: HelperConn, args: CmdArgs): Promise<OpenResult | undefined> {
+    const id = args.sessionId!;
+    this.ownOpens.add(id);
+    try { return (await c.call('open', args)) as OpenResult | undefined; } finally { this.ownOpens.delete(id); }
+  }
+
+  /** Puts a chat a panel already shows on screen, unless the screen moved away from `from` meanwhile. */
+  private showHeld(id: string, from: Showing): Promise<void> {
+    return this.serial(EMBEDDED, async () => {
+      if (this.showing.sessionId !== from.sessionId || this.showing.pendingId !== from.pendingId) return;
+      await this.rememberPanel();
+      if (this.d.state.state.sessions.some((s) => s.sessionId === id && s.archived)) await this.setArchived(id, false);
+      this.setShowing(id);
+      this.d.state.update(id, { attention: false });
+      await this.showTerminalFor(id);
+      await this.commit();
+      this.emit('changed');
+    });
+  }
+
+  /**
+   * A chat panel now shows `sessionId`; it showed `left` before (none: a new panel), which still runs when `leftAlive`.
+   * A chat left running is marked left. When the panel on screen switched, the screen follows it. Reports can be lost.
+   */
+  async panelSession(sessionId: string, left: string | undefined, leftAlive: boolean): Promise<void> {
+    this.left.delete(sessionId); // in a panel again
+    const held = left !== undefined && this.d.state.state.sessions.some((s) => s.sessionId === left);
+    if (held && leftAlive) this.left.set(left, sessionId);
+    if (this.ownOpens.has(sessionId)) return; // the hub's own open moves the screen itself
+    const from = this.showing;
+    const switched = held ? from.sessionId === left
+      : left === undefined && (from.pendingId !== undefined || (from.sessionId === this.promoted && sessionId !== this.promoted));
+    if (held || switched) this.detached.delete(sessionId); // the user opened it on purpose: capture may adopt it
+    if (!switched) return;
+    if (from.pendingId) { this.pending = this.pending.filter((p) => p.pendingId !== from.pendingId); this.emit('changed'); }
+    if (this.d.state.state.sessions.some((s) => s.sessionId === sessionId)) await this.showHeld(sessionId, from);
+    else this.showWhenArrives = { sessionId, from, at: this.d.now() };
+  }
+
+  /** The chat picked in a chat's history is open in another panel: select it when the hub holds it. */
+  async openChat(sessionId: string): Promise<void> {
+    if (this.d.state.state.sessions.some((s) => s.sessionId === sessionId)) await this.selectSession(sessionId);
   }
 
   /**
@@ -566,6 +628,7 @@ export class Hub extends EventEmitter {
     if (this.frozen) return;
     const now = this.d.now();
     this.pending = this.pending.filter((p) => now - p.requestedAt < PENDING_TTL_MS);
+    if (this.showWhenArrives && now - this.showWhenArrives.at >= PENDING_TTL_MS) this.showWhenArrives = null; // a cancelled teleport
     const running = await this.d.index.running();
     const hubPids = await this.d.hubPids(running);
     const known = new Set(this.d.state.state.sessions.map((s) => s.sessionId));
@@ -577,7 +640,11 @@ export class Hub extends EventEmitter {
       this.d.state.addSession({ sessionId: m.sessionId, cwd: m.cwd, origin: 'created', agent: 'claude' });
       known.add(m.sessionId);
       if (m.pendingId) { bound.add(m.pendingId); this.promote(m.pendingId, m.sessionId); }
-      else this.cleared(m.sessionId, running, hubPids);
+      else if (!this.cleared(m.sessionId, running, hubPids) && this.showWhenArrives?.sessionId === m.sessionId) {
+        const w = this.showWhenArrives;
+        this.showWhenArrives = null;
+        this.showHeld(m.sessionId, w.from).catch((e) => console.warn('show failed:', e instanceof Error ? e.message : e));
+      }
     }
     // Claude transcripts bind only Claude's pending chats: another agent's waits for its own source, without a scan.
     const unbound = this.pending.filter((p) => boundByClaude(p) && !bound.has(p.pendingId) && now - p.requestedAt >= SCAN_GRACE_MS);
@@ -605,12 +672,14 @@ export class Hub extends EventEmitter {
 
   /**
    * A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it.
-   * Best effort; the helper part runs in the editor queue and the capture does not wait for it.
+   * Best effort; the helper part runs in the editor queue and the capture does not wait for it. Whether it was a /clear.
    */
-  private cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): void {
+  private cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): boolean {
     const pid = running.find((r) => r.sessionId === sessionId && hubPids.has(r.pid))?.pid;
     const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
-    if (!old || old === sessionId) return;
+    if (!old || old === sessionId) return false;
+    this.left.delete(old); // the same process: still in its panel
+    for (const [k, v] of this.left) if (v === old) this.left.set(k, sessionId); // a chat left by the old id is left by the new one
     if (this.showing.sessionId === old) this.setShowing(sessionId);
     if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
     void this.serial(EMBEDDED, async () => {
@@ -619,6 +688,7 @@ export class Hub extends EventEmitter {
       if (onScreen) await this.rememberPanel();
       await this.restartTerminalFor(old, sessionId, onScreen && !this.panelHidden.has(sessionId));
     }).catch(() => {});
+    return true;
   }
 
   /** Best effort, like showTerminalFor. */
@@ -632,19 +702,23 @@ export class Hub extends EventEmitter {
     for (const s of this.d.state.state.sessions) {
       const id = s.sessionId, was = this.live.get(id), now = next.get(id);
       const viewed = this.showing.sessionId === id && this.d.focused();
-      if (was === 'busy' && now !== 'busy' && !viewed && !this.stopping.has(id)) s.attention = true;
+      if (was === 'busy' && now !== 'busy' && !viewed && !this.stopping.has(id) && !this.left.has(id)) s.attention = true;
       if (this.restoring.has(id)) continue;
-      s.open = now !== undefined;
+      s.open = now !== undefined && !this.left.has(id); // a left chat ends in its panel: restore must not reopen it
       s.working = now === 'busy';
     }
     for (const id of this.stopping) if (!next.has(id)) this.stopping.delete(id);
+    for (const id of this.left.keys()) if (!next.has(id)) this.left.delete(id);
     this.live = next;
   }
 
   private refreshSoon(): void { this.refresh().catch((e) => console.error('refresh failed:', e)); }
 
   private promote(pendingId: string, sessionId: string): void {
-    if (this.showing.pendingId === pendingId) this.setShowing(sessionId);
+    if (this.showWhenArrives?.sessionId === sessionId) this.showWhenArrives = null; // bound to a New session row instead
+    if (this.showing.pendingId !== pendingId) return;
+    this.setShowing(sessionId);
+    this.promoted = sessionId;
   }
 
   private warnDualOpen(running: RunningSession[], hubPids: Set<number>): void {
@@ -683,7 +757,7 @@ export class Hub extends EventEmitter {
       await this.term('closeAllTerminals').catch((e) => console.warn('closeAllTerminals failed:', e instanceof Error ? e.message : e));
       this.panelHidden.clear();
       for (const id of this.live.keys()) this.stopping.add(id);
-      this.afterReload = [...this.live.keys()].filter((id) => this.d.state.state.sessions.some((s) => s.sessionId === id));
+      this.afterReload = [...this.live.keys()].filter((id) => !this.left.has(id) && this.d.state.state.sessions.some((s) => s.sessionId === id));
       this.d.views.reload();
       this.refreshSoon();
       return 'reloaded';
