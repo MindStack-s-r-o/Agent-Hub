@@ -19,8 +19,9 @@ Repo facts were read from the code at `1dd4ffd` and are cited by file and line. 
 Nothing about the extension's own files (`package.json`, `LICENSE`, `extension.js`) is verified: the VSIX was never
 downloaded. Spike S1 is the first step for that reason.
 
-Marked **(call)**: a call made while writing this, open to correction. Nothing here is **(owner)**: the owner has not
-decided anything in this design. Proposed amendments to owner decisions need the owner's approval before they apply.
+Marked **(call)**: a call made while writing this, open to correction. Marked **(owner)**: decided by the owner; so far
+Q1 and Q2 (2026-12-13): Codex ships in every build from the start, and it is patched where needed, as Claude's
+extension is (D7). Proposed amendments to owner decisions need the owner's approval before they apply.
 
 ## Why
 
@@ -86,7 +87,7 @@ everything behind them: starting a Codex chat, binding its id, its row states, A
   the hub by construction, and no process-tree test is needed for Codex chats. It fits D1, D7, D21 to D24, D30, D35 and
   D41 best and changes the hub least: Codex statuses are mapped onto the strings the hub already uses. Costs: the tap
   is deeper than any Claude patch and will need re-fitting on most bumps (Q2); OpenAI's extension is closed, minified
-  and regression-prone (reported); its redistribution is unsettled (Q1).
+  and regression-prone (reported). It ships in every build, public installers included **(owner, Q1)**.
 - B. The same extension, with ids and states from watching rollout files (new `source=vscode` rollout in the folder
   after the request). Needs no tap, but a rollout cannot say which process owns it, so it can adopt a chat the user
   started in their own VS Code in the same folder, and it gives no Working / Needs you and no clean Stop. Ruled out as
@@ -101,7 +102,7 @@ everything behind them: starting a Codex chat, binding its id, its row states, A
   user's Codex history, and a second app-server loading threads is a second writer. Ruled out; S5 only records
   whether a thread exists before the first message.
 - E. Install the extension on first use from Open VSX (to sidestep the licence question). Ruled out: it amends two
-  owner decisions (D21, D22) for a gap that a licence-gated build (D42) closes without them.
+  owner decisions (D21, D22), and the owner decided to bundle Codex in every build (Q1).
 - F. A full agent-adapter layer first (every Claude path moved behind `AgentAdapter`, no agent branch in `hub.ts`).
   Ruled out for now **(call)**: a large refactor of working code before Codex delivers anything. Only the seams that
   pay for themselves are cut (see "Seams").
@@ -353,8 +354,8 @@ behaviour is unknown until S8. Signals, strongest first:
 
 `AGENTS` keeps the static identity (`id`, `label`, vendor `note`). Whether an agent can be started becomes a status:
 
-- The bundle says whether Codex is there: `vendor/stamp.json` lists the agents vendored (D42). Without Codex the card
-  reads "Coming soon" as today, and the current tests stay.
+- Every build bundles Codex **(owner, Q1; D42)**, so "Coming soon" and `AgentInfo.available` go once M3 lands; until
+  then the card reads "Coming soon" as today. Whether Codex can start is the helper's status below, not the build.
 - The helper's `hello` reports each agent: `{id, version|null, state: 'missing'|'starting'|'ready'|'failed', error?}`
   (`vscode.extensions.getExtension`, activation result, the tap-silent check). It pushes `agentStatus` when it changes.
 - Main builds `AgentView {id, label, note, status}` for the dialog (main.ts:207 sends `[...AGENTS]` today).
@@ -385,12 +386,12 @@ behaviour is unknown until S8. Signals, strongest first:
 
 ### Vendoring, patching, lockdown
 
-**Pins.** `vendor.json` gets a list of extensions, each `{key, version, dir, url, sha256, patcher, optional}`:
+**Pins.** `vendor.json` gets a list of extensions, each `{key, version, dir, url, sha256, patcher}`:
 
 ```json
 "extensions": [
   { "key": "claude", "version": "2.1.345", "dir": "anthropic.claude-code-2.1.345-win32-x64", "url": "…", "sha256": "…", "patcher": "claude" },
-  { "key": "codex", "version": "<S1>", "dir": "openai.chatgpt-<ver>-win32-x64", "url": "<F3, S1>", "sha256": "<S1>", "patcher": "codex", "optional": true }
+  { "key": "codex", "version": "<S1>", "dir": "openai.chatgpt-<ver>-win32-x64", "url": "<F3, S1>", "sha256": "<S1>", "patcher": "codex" }
 ]
 ```
 
@@ -398,10 +399,9 @@ The legacy `pins.claude` shape is read once and migrated in code. `openai.codex-
 
 **`scripts/vendor.mjs` / `vendorLib.mjs`:** loop over the list (download, hash, `tar.exe` extract, rename are shared).
 `computeStamp` hashes every patched file of every extension plus every patcher's files; the "up to date" check looks
-for each extension's `dir`. An `optional` extension is left out when `AGENT_HUB_VENDOR_CODEX=0`; `npm run dist` sets it
-to 0 until Q1 is settled, dev builds include Codex (D42). `vendor/stamp.json` lists the agents present.
-`extensionsDir.ts`, `afterPack.cjs` and `checkPackage.mjs` are already generic over `vendor/extensions`, so
-`checkPackage` passes with or without Codex.
+for each extension's `dir`. Every build, `npm run dist` included, vendors both extensions; there is no switch to leave
+Codex out **(owner, Q1)**. `extensionsDir.ts` and `afterPack.cjs` are already generic over `vendor/extensions`;
+`checkPackage.mjs` gains a check that both extensions (and the Codex `codex.exe`) are in the package.
 
 **`scripts/patches.mjs` → `scripts/patches/claude.mjs` (moved) and `scripts/patches/codex.mjs` (new)**, with the same
 contract: each anchor must match exactly once or the build fails, `vm.Script` checks spliced JS, the original is kept
@@ -444,7 +444,7 @@ tool is not a hub Claude chat, and H3 / owner-kind walks stop at the nearest age
 
 **Packaging and licence:** the installer grows by the unpacked Codex VSIX, `codex.exe` included (size from S1). D22's
 stamped copy (`extensions-<stamp>`) protects against a locked `codex.exe` exactly as for `claude.exe`. The README
-lists the Windows prerequisites S16 confirms and, once Q1 allows shipping, the extension's licence line (D39).
+lists the Windows prerequisites S16 confirms and the extension's licence line, read from its `LICENSE` in S1 (D39).
 
 ### Protocol, state and helper
 
@@ -479,11 +479,11 @@ Proposed, numbered after D41. Amendments to owner decisions apply only once the 
 
 **New**
 
-- **D42. Codex chats are the real OpenAI Codex extension, vendored beside Claude's, per build.** Source: Open VSX
+- **D42. Codex chats are the real OpenAI Codex extension, vendored beside Claude's in every build.** Source: Open VSX
   only, the win32-x64 VSIX, pinned with sha256, patched at build time (C1–C8). `openai.codex-audio` stripped (no Codex
-  dictation); proposed APIs not enabled; chats in `chatgpt.conversationEditor` tabs. Codex is an optional extension:
-  public builds leave it out until its licence allows shipping it (Q1), dev builds include it, and the card follows
-  the bundle. **Rejected:** a hub-owned app-server (a second writer); the URI handler (consent prompt); the
+  dictation); proposed APIs not enabled; chats in `chatgpt.conversationEditor` tabs. Codex is in every build, public
+  installers included, from the first release that has it, and is patched wherever the hub needs it, as Claude's
+  extension is under D7 **(owner)**. **Rejected:** a hub-owned app-server (a second writer); the URI handler (consent prompt); the
   Marketplace; a download or install at run time (D21, D22); the CLI TUI as the default surface (D1, D24; Q3).
   **Cost:** closed, minified anchors re-fitted on most bumps; a larger installer; a pin that may trail the newest
   release.
@@ -517,7 +517,7 @@ Proposed, numbered after D41. Amendments to owner decisions apply only once the 
 - **D17:** the Codex rules are D44.
 - **D21:** the window also hosts the Codex extension. Codex Stop interrupts and unsubscribes the thread, then closes its
   tab; no process ends; Quit counts every busy Codex thread in the hub editor, listed or not.
-- **D22:** `vendor.json` lists extensions, some optional; the stamp hashes every patched file; bumping the Codex pin
+- **D22:** `vendor.json` lists extensions; the stamp hashes every patched file; bumping the Codex pin
   re-runs the Codex "on bump" checks.
 - **D23:** Codex chats get their folder through C1 (thread cwd).
 - **D24:** Codex's in-editor new, history, fork, sidebar and native chat-session view are off (C4, C7).
@@ -529,7 +529,7 @@ Proposed, numbered after D41. Amendments to owner decisions apply only once the 
 - **D35:** the title becomes "derived from each agent's live source and transcripts"; the table gains the Codex rows
   from "Row states".
 - **D36:** installer size.
-- **D39:** the Codex extension's licence line, once it ships.
+- **D39:** the Codex extension's licence line (read in S1).
 - **D41:** Codex is selectable when its status allows; the cards show a status line; `startableAgent` takes the
   runtime status; unknown agents are never read as Claude.
 
@@ -541,16 +541,16 @@ later spike fails.
 | | Ships | Gate |
 |---|---|---|
 | M0 | Spikes S1–S6, S8, S9; the capture fix (agent filter in both matchers); unknown agents kept and not openable; `CmdArgs.agent` with Claude dispatch moved to `helper/src/agents/claude.ts`; debug logging removed. No user-visible change | none |
-| M1 | The Codex read path behind `AGENT_HUB_CODEX=1` (dev builds): `CodexIndex`, `codexRollout.ts`, the merged Attach with per-source failure notes. Codex chats show in Attach but cannot be attached yet ("Codex is not available in this build") | S9, S15 |
-| M2 | Generic vendoring: the extension list, optional extensions, stamp over every patched file, patcher split, `AGENT_HUB_VENDOR_CODEX`. Codex vendored in dev builds with C7 and C8 only | S1, S2 |
+| M1 | The Codex read path: `CodexIndex`, `codexRollout.ts`, the merged Attach with per-source failure notes, unit-tested. No flag and no dev-only build: Attach starts listing Codex chats in M3, so no release lists a Codex chat it cannot open | S9, S15 |
+| M2 | Generic vendoring: the extension list, stamp over every patched file, patcher split. Codex vendored in every build with C7 and C8 only; the card stays "Coming soon" until M3 | S1, S2 |
 | M3 | Codex sessions: C1–C4, C6, the helper's Codex agent, exact binding, row states, Stop, Quit/Reload counts, handover, lockdown, AgentStatus on the cards | S3–S8, S10, S11, S13, S14, S16, S17 |
 | M4 | File links (C5), lazy activation (D45) if S18 asks for it, `prefs.lastAgent` if Q9 says yes | S12, S18 |
-| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview); Codex in `npm run dist` once Q1 allows | Q1 |
+| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview) | none |
 
 **Hard stop after M0.** If S2 shows the extension cannot activate in reh-web, or S3 shows the conversation editor
 cannot host several independent chats, or S6 finds no anchor for the tap, stop and bring the owner the degraded
 options before M2: Codex with Idle / Stopped rows only and Stop by closing the tab (no tap), the TUI contingency (Q3),
-or waiting for a later pin. M1 is useful in all three cases.
+or waiting for a later pin. M1 (the read path) serves every one of those options.
 
 ## Spikes
 
@@ -560,7 +560,7 @@ result is written into the facts table above.
 
 | Spike | Verifies | How | If it fails |
 |---|---|---|---|
-| S1 | F1–F5, F7: newest win32-x64 build on Open VSX, URL, sha256, size, `LICENSE`, `package.json` (engines, `extensionKind`, `main`/`browser`, views and containers, `customEditors`, commands, keybindings, settings, `extensionDependencies`, `enabledApiProposals`, `activationEvents`), the bundled `codex.exe` path | Download and read the VSIX | No win32-x64 build: pin an older one (Q10). Licence forbids: D42 keeps public builds without Codex |
+| S1 | F1–F5, F7: newest win32-x64 build on Open VSX, URL, sha256, size, `LICENSE`, `package.json` (engines, `extensionKind`, `main`/`browser`, views and containers, `customEditors`, commands, keybindings, settings, `extensionDependencies`, `enabledApiProposals`, `activationEvents`), the bundled `codex.exe` path | Download and read the VSIX | No win32-x64 build: pin an older one (Q10). The licence text goes into the README and the installer's notices (D39); shipping is decided (Q1, owner) |
 | S2 | F8–F10: activation in reh-web with `codex-audio` stripped, no proposals, `chat.disableAIFeatures: true`; a chat renders and streams; extension host log clean | Dev hub, a scratch helper command running `chatgpt.newCodexPanel` | Hard stop; try another pin; Q3 |
 | S3 | F6, F7: `chatgpt.newCodexPanel` and `vscode.openWith(openai-codex://route/local/<id>)` give independent tabs, three at once; a second `openWith` focuses, not duplicates; a CLI-made thread opens and continues; removing the view containers breaks neither; any open-on-startup reveal; the tab's `Tab.input` shape | Scratch helper commands | Hard stop (one chat at a time does not fit D21) |
 | S4 | The cwd site(s) for `thread/start` and `thread/resume`; whether cwd sets where commands run and what the webview shows; other uses of `workspaceFolders` | Beautified `extension.js`; `pwd` in two chats | No single site: patch each; none: Codex chats run in the no-folder folder, which fails D23 → hard stop |
@@ -634,22 +634,22 @@ Run `npm run test:changed -- main` from PowerShell while working; before the PR,
   fails when its anchor is missing; manifest removals throw on a missing entry; a pinned-VSIX run whose path is read
   from `vendor.json`, not hard-coded (the Claude test hard-codes it at test/scripts/patches.test.ts:243; move it to the
   same lookup).
-- `test/scripts/vendorLib.test.ts`: the stamp changes when any patched file changes; an optional extension left out;
-  `checkPackage.test.ts` with and without Codex.
+- `test/scripts/vendorLib.test.ts`: the stamp changes when any patched file changes; `checkPackage.test.ts` fails a
+  package without the Codex extension or its `codex.exe`.
 - `test/main/commandFilters.test.ts`, `test/docs/lockdown.test.ts`: per extension.
 - Renderer: the card's status line and tooltip; Start disabled with "No agent is ready: …"; the unknown-agent row; the
   per-source failure note in Attach.
 
 **e2e (`test/e2e/`, launches the app; no network, no account)**
 
-- A **fake Codex extension** (`test/fixtures/fake-codex/`, dev builds only, installed into the test's extensions dir in
+- A **fake Codex extension** (`test/fixtures/fake-codex/`, test-only, installed into the test's extensions dir in
   place of the real one): it registers `chatgpt.newCodexPanel` and a `chatgpt.conversationEditor` custom editor and
   calls the same `__agentHubCodex` globals the patches call, with scripted statuses, while writing a scripted rollout
   into a temporary `CODEX_HOME` **(call)**. It covers New Session → bound row → Working → Idle → Stop → restore, Attach
   of a scripted CLI rollout, and that the temporary Codex home is unchanged except for the fake's own writes. Driving
   a fake app-server through `chatgpt.cliExecutable` was considered and not picked: it needs the private protocol and
   the real extension.
-- With the real extension in a dev build: the app starts with both extensions, the helper's hello reports both, and
+- With the real extension in the built app: the app starts with both extensions, the helper's hello reports both, and
   the Codex card is selectable.
 
 ## Manual checks
@@ -679,21 +679,23 @@ a bump also re-runs S2, S3, S4 and S6.
 - X12: the chat terminal works for a Codex chat (D40); `/clear`-like thread switches do not happen from the chat UI.
 - X13: the Codex home is not modified by the hub: listing and mtimes before and after a hub session in which no Codex
   chat was used.
-- X14: card states. A build without Codex shows "Coming soon"; Starting… before the editor is up; renaming the bundled
+- X14: card states. Removing the Codex extension from the unpacked app's extensions folder shows it missing; Starting… before the editor is up; renaming the bundled
   `codex.exe` gives "Could not start" with the reason; a build where the tap anchor was removed by hand shows the
   tap-silent failure.
-- X15: an installer built with `AGENT_HUB_VENDOR_CODEX=0` has no Codex files and `checkPackage` passes.
+- X15: the installer from `npm run dist` contains the Codex extension with its `codex.exe`, and Codex starts from an
+  installed hub on a machine that never had Codex.
 - X16: a Claude-only session's memory with Codex vendored but unused, against the previous release (for D45).
 - Existing checks to update: 4 and 14 (rows and Attach carry either icon), 4a (Codex is pickable when ready, shows its
   status when not).
 
 ## Open questions for the owner
 
-- **Q1. May the public installer carry OpenAI's closed extension, patched?** Recommendation: decide after S1 reads its
-  `LICENSE`. If it is not clearly redistributable, public builds ship Codex as "Coming soon" (D42's licence gate) with
-  no download at run time; D21 and D22 get no exception.
+- **Q1. May the public installer carry OpenAI's closed extension, patched?** **Decided (owner, 2026-12-13): yes.**
+  Codex ships in every build from the start, public installers included; no dev-only or licence-gated build. S1 still
+  reads its `LICENSE`, for the README and the installer's notices (D39).
 - **Q2. Is the app-server tap acceptable,** given it is deeper than any Claude patch and needs re-fitting on most
-  bumps? Recommendation: yes; it is the only way to exact ids, live states and a clean Stop without a second writer.
+  bumps? **Decided (owner, 2026-12-13): yes.** The extension is patched wherever the hub needs it, the same way as
+  Claude's (D7); the tap is one of those patches.
 - **Q3. If the extension cannot run in reh-web, is the Codex CLI TUI in an editor terminal an acceptable fallback?**
   It amends D1 and leaves the TUI's `/new` and `/resume` against D24. Recommendation: no by default; ask again only if
   S2 fails on every candidate pin.
