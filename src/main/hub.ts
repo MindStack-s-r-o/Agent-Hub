@@ -197,7 +197,13 @@ export class Hub extends EventEmitter {
         // Open in VS Code by now: opening it here too would make two editors write one chat.
         if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
         this.stopping.delete(sessionId);
-        await this.inEmbedded((c) => c.call('open', { agent, sessionId, folder: s.cwd }));
+        // restore runs before the helper's first hello, when every agent still counts as starting: ask again once it is connected.
+        const opened = await this.inEmbedded(async (c) => {
+          if (this.agentOf(s) === null) return false;
+          await c.call('open', { agent, sessionId, folder: s.cwd });
+          return true;
+        });
+        if (!opened) { s.open = false; return; }
         if (!this.userPicked) this.setShowing(sessionId); // a chat the user picked stays the one that counts as shown
       } catch (e) {
         if (s) s.open = false;

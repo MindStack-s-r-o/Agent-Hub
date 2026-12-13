@@ -620,8 +620,9 @@ async function start(): Promise<void> {
     changed();
     if (replaced) h.reopenShowing().catch(fail);
   });
-  helperServer.on('agentStatus', (agents: AgentStatus[]) => { for (const s of agents) agentStatuses.set(s.id, s); });
-  helperServer.on('gone', () => { agentStatuses = startingAgents(); });
+  // The list's attention flags depend on the status, so it is redrawn on every change.
+  helperServer.on('agentStatus', (agents: AgentStatus[]) => { for (const s of agents) agentStatuses.set(s.id, s); changed(); });
+  helperServer.on('gone', () => { agentStatuses = startingAgents(); changed(); });
   helperServer.on('strayPanel', () => h.strayPanel());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
   hub = h;

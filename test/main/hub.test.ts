@@ -659,6 +659,20 @@ describe('quit and restore', () => {
     expect(sess(S2).attention).toBeFalsy();
   });
 
+  it('restore leaves a Codex chat stopped, silently, when the helper connects and reports Codex failed; Claude chats still reopen', async () => {
+    const S3 = '33333333-3333-4333-8333-333333333333';
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    state.update(S, { open: true });
+    state.update(S3, { open: true });
+    state.state.lastShown = S; // so the Codex chat reopens first, before any connection
+    statuses.codex = { id: 'codex', version: null, state: 'starting' }; // restore runs before the first hello
+    d.helpers.waitFor = async () => { statuses.codex = { id: 'codex', version: null, state: 'failed', error: 'x' }; return embedded as unknown as HelperConn; };
+    await hub.restore();
+    expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
+    expect(state.state.sessions.find((s) => s.sessionId === S3)).toMatchObject({ open: false });
+    expect(d.notes).toEqual([]);
+  });
+
   it('restores nothing when no chat was open', async () => {
     await hub.restore();
     expect(editorCalls()).toEqual([]);
@@ -1712,6 +1726,18 @@ describe('a chat of an agent this version does not know', () => {
     expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }]]);
     expect(state.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
     expect(d.notes).toEqual([]);
+  });
+
+  it('a Codex chat shows its attention flag only while Codex can start (main refreshes the list on every status change)', async () => {
+    const S3 = '33333333-3333-4333-8333-333333333333';
+    state.addSession({ sessionId: S3, cwd: CWD, origin: 'created', agent: 'codex' });
+    state.update(S3, { attention: true });
+    const stateOf = async () => (await hub.list()).find((i) => i.sessionId === S3)!.state;
+    expect(await stateOf()).toBe('interaction');
+    statuses.codex = { id: 'codex', version: null, state: 'failed', error: 'x' };
+    expect(await stateOf()).toBe('stopped');
+    statuses.codex = { id: 'codex', version: null, state: 'starting' };
+    expect(await stateOf()).toBe('interaction');
   });
 
   it('never shows the attention flag, which nothing could clear: not after a restore of it working, nor one saved by a newer hub', async () => {
