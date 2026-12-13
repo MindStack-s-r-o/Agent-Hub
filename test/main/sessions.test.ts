@@ -58,6 +58,29 @@ describe('createSessions', () => {
     expect(n).toBe(2);
   });
 
+  it('a Codex index that throws never breaks Claude: workspaces, meta and watch still answer', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const claudeDir = await tmp();
+    await fsp.mkdir(path.join(claudeDir, 'projects', 'p'), { recursive: true });
+    const claude = new SessionIndex(claudeDir);
+    vi.spyOn(claude, 'recentWorkspaces').mockResolvedValue([{ cwd: 'C:\\Repos\\demo', lastActivity: 100 }]);
+    vi.spyOn(claude, 'meta').mockResolvedValue(meta('c', 'claude'));
+    const boom = () => { throw new Error('EACCES'); };
+    const codex = { recentWorkspaces: vi.fn(async () => boom()), meta: vi.fn(async () => boom()), watch: vi.fn(boom) } as unknown as CodexIndex;
+    const s = createSessions(claude, codex);
+    expect(await s.recentWorkspaces()).toEqual([{ cwd: 'C:\\Repos\\demo', lastActivity: 100 }]);
+    expect(await s.meta('c', 'C:\\r', 'claude')).toMatchObject({ sessionId: 'c' });
+    expect(await s.meta('x', 'C:\\r', 'codex')).toBeNull();
+    let n = 0;
+    const stop = s.watch(() => n++);
+    await fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'a.jsonl'), '{}\n');
+    await wait(700);
+    stop();
+    expect(n).toBe(1);
+    expect(err.mock.calls.every((c) => String(c[0]).includes('codex'))).toBe(true);
+    expect(err.mock.calls.length).toBeGreaterThan(0);
+  });
+
   it('a missing Codex home watches only Claude', async () => {
     const claudeDir = await tmp();
     await fsp.mkdir(path.join(claudeDir, 'projects', 'p'), { recursive: true });
