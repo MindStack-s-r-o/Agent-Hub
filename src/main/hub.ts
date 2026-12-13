@@ -48,18 +48,21 @@ const EMBEDDED = 'embedded';
 /** ids with `last` moved to the end (when present), so the chat that should end up on screen opens last. */
 const lastOf = (ids: string[], last: string | undefined): string[] => [...ids.filter((id) => id !== last), ...ids.filter((id) => id === last)];
 
-// The question of a stop: one text for what would be cut off (the chat, its terminal, or both).
-interface StopAsk { chat: string; terminal: string; both: string; buttons: [string, string] }
+// The question of a stop: one text for what would be cut off (the chat, its terminal, or both), plus alsoLeft for a
+// working chat its panel left, which the panel's close ends too.
+interface StopAsk { chat: string; terminal: string; both: string; alsoLeft: string; buttons: [string, string] }
 const STOP_ASK: StopAsk = {
   chat: 'This chat is still working. Stopping it ends what it is doing.',
   terminal: "This chat's terminal is still running a command. Stopping the chat ends it.",
   both: 'This chat is still working and its terminal is running a command. Stopping it ends both.',
+  alsoLeft: 'A chat this panel showed before is still working. Stopping this chat ends it too.',
   buttons: ['Stop', 'Cancel'],
 };
 const ARCHIVE_ASK: StopAsk = {
   chat: 'This chat is still working. Archiving stops it.',
   terminal: "This chat's terminal is still running a command. Archiving the chat ends it.",
   both: 'This chat is still working and its terminal is running a command. Archiving stops both.',
+  alsoLeft: 'A chat this panel showed before is still working. Archiving this chat stops it too.',
   buttons: ['Archive', 'Cancel'],
 };
 // Helper calls about terminals must answer quickly: they never hold up what the user clicked.
@@ -520,14 +523,39 @@ export class Hub extends EventEmitter {
     // A terminal the helper cannot report on is treated as absent: stopping goes ahead without it.
     const term = (await this.terminals().catch((): TerminalInfo[] => [])).find((t) => t.sessionId === sessionId);
     if (!mine.length && !term) return 'none';
+    const isLeft = this.left.has(sessionId);
     const chatBusy = mine.some((r) => r.status === 'busy'), termBusy = term?.busy === true;
-    if (ask && (chatBusy || termBusy) && await this.d.ui.confirm(chatBusy && termBusy ? ask.both : chatBusy ? ask.chat : ask.terminal, ask.buttons) !== 0) return 'cancelled';
+    // Closing the panel of a chat that is not left ends the left chats still in that panel.
+    const leftBusy = mine.length > 0 && !isLeft && this.leftIn(sessionId).some((id) => running.some((r) => r.sessionId === id && hubPids.has(r.pid) && r.status === 'busy'));
+    if (ask && (chatBusy || termBusy || leftBusy)) {
+      const base = chatBusy && termBusy ? ask.both : chatBusy ? ask.chat : termBusy ? ask.terminal : '';
+      if (await this.d.ui.confirm(leftBusy ? (base ? `${base} ${ask.alsoLeft}` : ask.alsoLeft) : base, ask.buttons) !== 0) return 'cancelled';
+    }
     await this.rememberPanel(); // a panel the user closed with its x is hidden for the chat on screen, whichever chat stops
-    if (mine.length) await this.stopLive(sessionId, s.cwd, 'claude');
+    if (mine.length) {
+      // A left chat ends alone, its panel stays with the chat it shows now; 'current': the panel switched back to it meanwhile.
+      const r = isLeft ? await this.inEmbedded((c) => c.call('endChat', { sessionId })) : undefined;
+      if (r === 'ended' || r === 'none') { this.stopping.add(sessionId); this.refreshSoon(); }
+      else {
+        for (const id of this.leftIn(sessionId)) this.stopping.add(id); // they end with the panel: no news
+        await this.stopLive(sessionId, s.cwd, 'claude');
+      }
+    }
     if (term) await this.endTerminal(sessionId);
     // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
     await this.showTerminalFor(this.showing.sessionId);
     return mine.length ? 'closed' : 'none';
+  }
+
+  /** The left chats still in `sessionId`'s panel, nearest first: A→B→C gives C's as [B, A]. */
+  private leftIn(sessionId: string): string[] {
+    const found: string[] = [];
+    for (let at = [sessionId]; at.length;) {
+      const to = at;
+      at = [...this.left].filter(([id, next]) => to.includes(next) && id !== sessionId && !found.includes(id)).map(([id]) => id);
+      found.push(...at);
+    }
+    return found;
   }
 
   /** The part of stop() for a chat running in the hub editor. */
