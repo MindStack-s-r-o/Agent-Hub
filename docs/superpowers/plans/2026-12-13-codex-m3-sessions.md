@@ -438,17 +438,50 @@ Spec "Tests", e2e. The real extension needs an account; the fake drives the same
 
 ---
 
-### Task 11: Docs, the card, and the release checks
+### Task 11: Codex's Recent chats and Branch in new chat open through the hub (D47)
+
+Spec "Recent chats and branches (D47)". Added 2026-12-14 after the owner approved the design; the full-access confirm is the owner's answer.
 
 **Files:**
-- Modify: `docs/decisions.md` (D43, D44 as built, D45 as built; amendments D1, D3, D4, D5, D7, D10, D11, D15, D17, D21, D23, D24, D26, D30, D35, D41), `docs/verification.md` (new "Codex chats" section X1–X18; checks 4, 4a, 14), `docs/overview.md`, `README.md` (Known limitations: Codex's Windows sandbox setup, what it leaves — users `CodexSandboxOffline`/`CodexSandboxOnline`, group `CodexSandboxUsers`, firewall rules, read access on the profile — that it is Codex's own and stays after uninstalling the hub), the spec's M3 row and status lines.
+- Modify: `scripts/patchesCodex.mjs` (the hidden style's message ids), `helper/src/agents/codex.ts` (`refuse`), `helper/src/client.ts` and `helper/src/extension.ts` (`openChat` with agent and folder), `src/shared/protocol.ts`, `src/main/helperServer.ts`, `src/main/ipcInput.ts` (`codexOpenable`), `src/main/hub.ts` (`openChat`), `src/main/main.ts` (wiring)
+- Test: `test/scripts/patchesCodex.test.ts`, `test/helper/codex.test.ts`, `test/helper/handshake.test.ts`, `test/main/helperServer.test.ts`, `test/main/hub.test.ts`
+
+**Interfaces:**
+- Consumes: #36's `openChat { sessionId }` message, `Hub.openChat` and its main wiring; Task 6's thread table (`thread.cwd`) and `open`'s remembered folders; Task 8's `selectSession` checks; `ATTACHABLE` in `ipcInput.ts`.
+- Produces: `HelperToHub` `{ type: 'openChat'; sessionId: string; agent?: 'codex'; folder?: string }` (no `agent` = Claude, as #36 sends it; `folder` a drive path of at most `MAX_CWD`, else the message is dropped); `client.openChat(sessionId, agent?, folder?)`; `Hub.openChat(sessionId: string, agent?: 'codex', folder?: string): Promise<void>`; `codexOpenable(m: SessionMeta): boolean` (entrypoint `vscode` or `cli`, drive-path cwd), with `ATTACHABLE.codex = codexOpenable && !fullAccess`.
+
+**Decisions:**
+- **Style.** `HIDE_LABELS` (or however Task 5 named the list) keeps only `header.newChatTitle`; the pinned test still finds that id in at least 60 catalogs and asserts the Recent chats ids are absent from the built style.
+- **Helper.** `refuse(webview, m)` for `navigate-in-new-editor-tab`: `m.path` matching `^/local/(<uuid>)(?:[?#].*)?$` → `client.openChat(id, 'codex', folder)` and true, `folder` = the thread table's cwd for the id, else the folder `open` remembered, else undefined; `replaceCurrentEditor` ignored. Any other path → `refusedOpen()` and true, as today. Log the type and whether a folder was known, never the path.
+- **Hub `openChat` for Codex**, inside the editor queue like `selectSession`:
+  - held (`this.holds(id)` or in state, archived or not) → `selectSession(id)`;
+  - detached → `this.detached.delete(id)`, then as held;
+  - else `cwd = folder ?? meta?.cwd` with `meta = await index.meta(id, folder ?? '', 'codex')`; no drive-path cwd → notify info "That chat could not be opened: its folder is unknown."; `meta` present and not `codexOpenable` → notify info "This Codex chat cannot be opened in the hub."; `meta?.fullAccess` → `ui.confirm('This chat runs with full access and no approvals. Open it anyway?', ['Open', 'Cancel'])`, anything but 0 → nothing; then `attach([{ sessionId: id, cwd, agent: 'codex' }])` and `selectSession(id)`. A `meta` of null with a folder from the helper (a branch whose rollout is not written yet) is added.
+  - Without `agent`, `openChat` keeps #36's behaviour unchanged.
+
+- [ ] **Step 1: Write the failing tests**
+  - `patchesCodex.test.ts`: `it('the hidden style keeps New chat hidden and shows Recent chats')` (fixture catalogs and the pinned run).
+  - `codex.test.ts`: `it('a Recent chats pick asks the hub to open the thread, with its folder when known')`; `it('a branch's navigate carries the cwd its thread/started reported')`; `it('replaceCurrentEditor never closes the current tab')`; `it('a navigate to any other path is still refused and reported')`; `it('never logs the navigate path')`.
+  - `handshake.test.ts` / `helperServer.test.ts`: `it('openChat carries agent and folder, and a bad folder drops the message')`.
+  - `hub.test.ts`: `it('openChat for a held Codex chat selects it, so its open tab comes forward')`; `it('openChat brings a detached Codex chat back')`; `it('openChat adds an attachable Codex chat from another folder and opens it there')`; `it('openChat asks before a full-access Codex chat; Cancel adds nothing')`; `it('openChat refuses a sub-agent Codex chat with a notice')`; `it('openChat with no folder and no rollout gives the folder notice')`; `it('openChat adds a branch with no rollout yet in the folder the helper gave')`; `it('openChat for a Codex chat open in an editor is refused like a select')`; `it('openChat without agent keeps the Claude behaviour')` (#36's tests stay unchanged).
+- [ ] **Step 2: Run** `npm run test:changed -- main`. Expected: FAIL.
+- [ ] **Step 3: Implement**; then `npm run vendor` (the patcher changed) and check the vendored `webview/index.html` style has no Recent chats selector.
+- [ ] **Step 4: Run** `npm run test:changed -- main`, then the Codex e2e once (`npx vitest run test/e2e/codex.test.ts`, no leftover `electron.exe` first). Expected: PASS.
+- [ ] **Step 5: Commit** `feat: Codex's Recent chats and Branch in new chat open through the hub`
+
+---
+
+### Task 12: Docs, the card, and the release checks
+
+**Files:**
+- Modify: `docs/decisions.md` (D43, D44 as built, D45 as built, D47; amendments D1, D3, D4, D5, D7, D10, D11, D15, D17, D21, D23, D24, D26, D30, D35, D41), `docs/verification.md` (new "Codex chats" section X1–X22; checks 4, 4a, 14), `docs/overview.md`, `README.md` (Known limitations: Codex's Windows sandbox setup, what it leaves — users `CodexSandboxOffline`/`CodexSandboxOnline`, group `CodexSandboxUsers`, firewall rules, read access on the profile — that it is Codex's own and stays after uninstalling the hub), the spec's M3 row and status lines.
 
 - [ ] **Step 1: Write** the docs. `verification.md` takes the spec's "Manual checks" list with the Windows-run facts (approval card texts, 60 s unload, S16 banner). D45 records the accepted cost (owner, 2026-12-14): a Codex tab open at Quit is restored at the next start and starts Codex, which the helper then closes and unloads. `docs/planned/open-items.md` says the release is held until M3 ships. The release notes of the version that enables Codex say that an older hub reading the same `state.json` sends Codex chats to Claude (spec "Availability", older hubs).
 - [ ] **Step 2: Run** `npm test` (PowerShell) for `test/docs/lockdown.test.ts`. Expected: PASS.
 - [ ] **Step 3: Ask `core:time-reviewer`** to review `src/main/codexRollout.ts`, `src/main/codexIndex.ts` and Task 4's `fullAccess` read. Expected: no finding, or each fixed with a failing test first.
 - [ ] **Step 4: Run** `npm run build`, then `npm test` from PowerShell at `C:\`. Expected: both exit 0.
 - [ ] **Step 5: Commit** `docs: Codex chats in the decisions, lockdown, verification and README`
-- [ ] **Step 6: Manual checks** X1–X4, X8, X10, X11, X13, X14, X17 in the dev hub (this PC is signed in and its sandbox is set up). Record the results in the PR. Also check these three, which only a run can answer:
+- [ ] **Step 6: Manual checks** X1–X4, X8, X10, X11, X13, X14, X17, X19–X22 in the dev hub (this PC is signed in and its sandbox is set up). Record the results in the PR. Also check these three, which only a run can answer:
   - **Restart with a Codex tab open.** Codex works at once: `register` arrived, because the helper activated first. The editor's Developer Tools console shows no "Codex started without the hub's hooks".
   - **Edit the first message, and open a side chat, in a bound chat.** The row stays on its chat. If either calls `startConversation` again, the `replaces` move must follow the panel. A side chat that moves the row is a finding.
   - **Reload Editor with a Codex chat open.** The chat reopens and continues. If Codex refuses the resume ("already has an active writer"), the old `codex.exe` had not exited yet. That is a finding: the fix is to wait for that pid to exit, up to 10 s, before the reopen.

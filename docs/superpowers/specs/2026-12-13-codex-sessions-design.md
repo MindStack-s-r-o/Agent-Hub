@@ -260,7 +260,8 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
    first message leaves nothing behind.
 7. **Thread switch in place.** In an editor panel the webview's "go to thread" opens other threads in **new tabs**
    (`navigate-in-new-editor-tab`, F34) rather than switching in place, so an in-place switch is unlikely beyond
-   new-chat → its own thread (inferred). C4 refuses `navigate-in-new-editor-tab` for a thread the hub did not place.
+   new-chat → its own thread (inferred). D47 sends `navigate-in-new-editor-tab` to a thread through the hub's
+   `openChat` (it was refused before D47).
    As a safety net, a hub-placed panel that moves to a new thread reports `chatStarted {replaces: oldId}`, and the hub
    runs the existing `/clear` path (`cleared`): the row moves to the new id and the chat's terminal restarts in the
    same place (D40).
@@ -443,6 +444,44 @@ thread the hub holds fails in the user's terminal. Signals, strongest first:
 - Accepted risk, beside D17's "Open Folder in VS Code" one: a Codex chat open in another VS Code is not detected
   before the hub opens it; Codex refuses the second writer and the panel shows its error.
 
+### Recent chats and branches (D47)
+
+Added 2026-12-14 at the owner's request: Codex gets what D46 gave Claude, the chat's own history, with the hub
+following and no duplicate chats. Approach and design approved by the owner; the full-access answer is the owner's.
+
+**What Codex does (read from the pinned 26.51209.41427 bundle).** In an editor tab the webview never switches threads
+in place: its "go to thread" hook (used by the "Recent chats" menu rows, its "View all" list, "Branch in new chat" and
+the writer-conflict fork offer) sends `navigate-in-new-editor-tab {path: '/local/<id>', replaceCurrentEditor?}`, and
+the host runs `vscode.open(openai-codex://route/local/<id>)`, closing the current panel first when
+`replaceCurrentEditor` is set. A branch is made through the panel's own manager (`forkConversationFromLatest` /
+`FromTurn`, through C2's wrapper), so the hub's app-server reports its `thread/started` with its cwd before the
+navigate. Each tab therefore holds one thread, and D46's left chats, idle ending and panel following have no Codex
+counterpart. Without the hub, a pick of a thread already open in a hub tab whose URI is a new-chat URI
+(`/extension/panel/new?…`) opens a second tab on the same thread.
+
+**Design.**
+
+1. **Shown.** The hidden style (C4) drops `codex.recentTasksMenu.trigger` and `codex.recentTasksMenu.triggerWithUnread`;
+   `header.newChatTitle` stays hidden, as Claude's New session does (D24).
+2. **Helper.** `refuse` answers `navigate-in-new-editor-tab` whose `path` is `/local/<uuid>` (a query after it is
+   ignored) with `openChat {sessionId, agent: 'codex', folder?}` and true, so the host opens nothing; `folder` is the
+   thread's cwd from the helper's thread table, else the folder `open` remembered for the id, else absent.
+   `replaceCurrentEditor` is ignored: the current tab stays. Any other `navigate-in-new-editor-tab` keeps today's
+   `refusedOpen`.
+3. **Hub, `openChat` for Codex.**
+   - Held by the hub (in the list, archived or not): `selectSession`, which brings an open tab forward (no duplicate)
+     and runs the handover checks (D44: editor refuses, a terminal warns, an open turn elsewhere warns).
+   - Detached: un-detached, then as held (the user opened it on purpose, as D46 does for Claude).
+   - Not held: the folder is the message's `folder`, else the rollout's cwd (`meta`). It must be a drive path. The
+     chat must be one Attach would list (D23's entrypoints; sub-agent, exec, mcp and custom are refused with the info
+     notice "This Codex chat cannot be opened in the hub."). A full-access chat asks first: "This chat runs with full
+     access and no approvals. Open it anyway?" with Open and Cancel **(owner)**. Then it is added as `attached` and
+     selected, through the same checks.
+   - No rollout yet and no folder from the helper: the info notice "That chat could not be opened: its folder is
+     unknown." A branch always has the folder (its `thread/started` came first).
+4. **Unverified, for the manual checks:** whether a branch's rollout exists when the navigate arrives (the folder does
+   not depend on it), and what "View all" shows inside a panel.
+
 ### Stop, Archive, Detach, Reload, Quit
 
 - **Stop** (`Hub.stop`): for Codex, `mine` = the snapshot has the id. It asks (`STOP_ASK`) when the snapshot says
@@ -547,7 +586,7 @@ anchors below are from the static spikes on 26.51209.41427; each was counted onc
 | C1 Folder | **Verified (Windows run):** the panel's project, not the `thread/start` params. In `registerAppHostSessionForWebview`, `projectCatalog:this.projectCatalog`, `workspaceRoots:new G2(…)` and `applicationState:this.globalStateService` go through `__agentHubCodex.forPanel(t, name, original)`, which for a hub panel answers `workspaceRoots.read` → `{roots:[folder]}`, `projectCatalog.readLocalProjects` → `{[id]: {id, name, rootPaths:[folder], createdAt, updatedAt}}`, `readSelection` → `{type:'local', projectId:id}`, and `applicationState.read('local-projects' \| 'selected-project')` the same, passing every other call through. The panel's folder is found by its document URI: a splice at the head of `resolveCustomEditor(t,r,n){` reports `(t.uri, r)`, and the helper keyed the folder by the URI it opened. Plus a cwd guard on `prewarmConversation` / `startConversation` params | Folder (D23) | verified (Windows run, spike) |
 | C2 Tap | **Rewritten after the Windows run.** Three splices, each one occurrence: (1) after `let G=new sH(j,q);` stash `{connection:m, views:j}` on `globalThis` and call `__agentHubCodex?.register?.(…)` — Codex can activate before the helper (restored tabs), so the helper also picks up the stash when it starts (**M3 plan:** replaced by C7 adding `extensionDependencies: ["mindstack.agent-hub-helper"]`, so the helper always activates first, and no stash); (2) in `registerAppHostSessionForWebview`, `appServerManagers:this.hostedManager` goes through `forPanel(t, 'appServerManagers', …)`, whose wrapper runs `subscribe` with itself as `this`, so `open()` and its `manager` are wrapped for that panel; the helper reads the results of `manager.prewarmConversation` (`thread.id`) and `manager.startConversation` (`conversationId`, `firstTurn.turnId`) and binds at the latter; (3) the `resolveCustomEditor` splice of C1. Notifications: `connection.registerProvider('agent-hub', {onNotification, onFatalError, …})` (seen: `thread/started`, `turn/started`, `turn/completed`, `thread/status/changed`, `thread/closed`); threads with `ephemeral: true` (the extension's title threads) are ignored. Requests of the hub's own (Stop) go through `connection.request(method, params)`; `sendRequest` takes a provider and an id. The same splice site strips `AGENT_HUB_*` from the environment `GKe` spawns `codex.exe` with (F26) | none (replaces D11's registry and D35's status) | verified (Windows run, spike) |
 | C3 Panel API | Stop through `connection.request` (`turn/interrupt`, `thread/unsubscribe`) and the panel from `views.editorPanels`; no separate `__agentHubCodexApi` global is needed | Session panel | S6, S7 |
-| C4 No in-editor opening | In the wrapped `handleMessage`: refuse chat-opening ids in `open-vscode-command` (the webview can run any command, F34; **M3 plan:** refuse every one, its only sender in this build is new chat), refuse `navigate-in-new-editor-tab` to a thread the hub did not place (report stray), reroute `codex-app-server-restart` (it reloads the whole hub editor) to a hub message or `connection.startCodexProcess()`, decide `show-settings`. Then the webview's new chat, history, fork and task list (CSS through a stylesheet linked before `</head>` in `webview/index.html`, which the CSP allows; aria-labels from S17) | D24 patches, `CHAT_SELECTORS` | S17 static part done |
+| C4 No in-editor opening | In the wrapped `handleMessage`: refuse chat-opening ids in `open-vscode-command` (the webview can run any command, F34; **M3 plan:** refuse every one, its only sender in this build is new chat), refuse `navigate-in-new-editor-tab` to a thread the hub did not place (report stray), reroute `codex-app-server-restart` (it reloads the whole hub editor) to a hub message or `connection.startCodexProcess()`, decide `show-settings`. Then the webview's new chat, history, fork and task list (CSS through a stylesheet linked before `</head>` in `webview/index.html`, which the CSP allows; aria-labels from S17). **D47:** Recent chats is shown again, and `navigate-in-new-editor-tab` to `/local/<id>` goes to the hub's `openChat` | D24 patches, `CHAT_SELECTORS` | S17 static part done |
 | C5 File links | At the start of `A1.open` (anchor suffix `target:i}){let s=i==="fileManager"`): `if(globalThis.__agentHubOpenFile){try{if(await globalThis.__agentHubOpenFile(t,r,o,t,null))return{success:!0}}catch{}}`. The `cwd` argument is the thread's cwd; the thread id is not available and D31 does not need it | File links (D31) | S12 static done |
 | C6 Remote window | Under `remoteName` the extension skips the WSL branch, its own file watcher, fast-mode estimates and a local file-read fast path, and runs the `SHELL` probe that can rewrite `CODEX_HOME` (F13). Streaming, login and pickers are not gated on it in `extension.js`. So C6 is likely empty; the `SHELL` probe is handled by dropping `SHELL` in `SERVER_DROP` (or neutralising `xir()`) | Dictation, Streaming (D7) | S11 static done; webview not searched |
 | C7 `package.json` | **Built (M2).** Remove `extensionPack` (`openai.codex-audio`), `enabledApiProposals`, `chatSessions`, the Ctrl+N `chatgpt.newChat` keybinding, both view containers and their views, any `walkthroughs` (none in this build), and the `editor/title`, `editor/context`, `editor/title/context`, `webview/context` and `chatSessions/newSession` menu entries; add `commandPalette` `when:false` for all nine `chatgpt.*` commands (the manifest had no `commandPalette` entries); set `chatgpt.commentCodeLensEnabled` to default `false`; **empty `activationEvents`** (`onStartupFinished`, `onUri`; see D45); remove the `codex-rules` language and its grammar (VS Code derives `onLanguage:codex-rules` from a language with a configuration, so any `*.rules` file opened in the editor activated Codex; removed after M2). Keep `chatgpt.conversationEditor`, and only it. Throws if a listed entry is missing and on any command, keybinding, menu, view, container, `viewsWelcome`, `extensionDependencies` or contribution point outside `commands`, `configuration`, `customEditors` and `menus` it does not know | `patchPackageJson` | S1 done |
@@ -680,6 +719,9 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
   Codex home's databases for every user at every hub start. The condition is met: a Linux run measured about +75 MB in
   the extension host plus 73–88 MB for the app-server. So it stays lazy: M3 activates the extension at the helper's
   first Codex `new` or `open`, never at its hello.
+- **D47. Codex's Recent chats and Branch in new chat open through the hub (owner, 2026-12-14).** A pick or a branch
+  opens through the hub's `openChat` as a hub chat in its own tab: selected when held, added when attachable, asked
+  first when full-access. New chat stays hidden. Amends D24 and C4.
 
 **Amended**
 
@@ -705,7 +747,8 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
   re-runs the Codex "on bump" checks (applied in M2); the server runs `vendor/extensions` in place, with no run-time
   copy (applied after M2, owner).
 - **D23:** Codex chats get their folder through C1 (the panel's project, so the thread's cwd and roots follow).
-- **D24:** Codex's in-editor new, history, fork, sidebar and native chat-session view are off (C4, C7).
+- **D24:** Codex's in-editor new chat, sidebar and native chat-session view are off (C4, C7); its Recent chats menu
+  and Branch in new chat open through the hub (D47).
 - **D26:** Codex session markers are dropped from the server environment.
 - **D30 / lockdown.md:** Codex settings, filters and hidden commands (the manifest part is in `lockdown.md` §7 since
   M2); every `chatgpt.*` command filtered in M3, `newCodexPanel` included, since the helper uses `vscode.openWith`.
@@ -904,8 +947,9 @@ a bump also re-runs S2, S3, S4 and S6.
   hub first, then in VS Code, gives one dual-open message.
 - X7: sign-in from a fresh `CODEX_HOME` opens the system browser and completes; with an existing CLI login nothing is
   asked; with 1455 taken it falls back to 1457; with both taken, Codex's own error shows.
-- X8 (on bump): no way inside the editor opens or starts a Codex chat (new chat, history, fork, sidebar, Ctrl+N,
-  palette, native chat sessions); no Codex sidebar or secondary sidebar ever shows.
+- X8 (on bump): no way inside the editor starts a Codex chat outside the hub (new chat, sidebar, Ctrl+N, palette,
+  native chat sessions); Recent chats and Branch in new chat open only through the hub (X19–X22); no Codex sidebar or
+  secondary sidebar ever shows.
 - X9: a file link in a Codex chat opens in desktop VS Code at the line (if C5 ships).
 - X10: Close Open Files keeps Codex chats and a pending Codex approval.
 - X11: Reload Editor and Quit ask about a busy Codex chat, including one whose row was detached.
@@ -924,6 +968,15 @@ a bump also re-runs S2, S3, S4 and S6.
 - X18: the first start after a new stamp copies nothing; copies an earlier version left in
   `%APPDATA%\Agent Hub\server\extensions-*` are removed, `claude.exe` runs from the install folder's
   `vendor\extensions`, and an update with a chat running installs. In `docs/verification.md` as check 17c.
+- X19 (on bump): Recent chats → a chat open in another hub tab, including one started from New Session: the hub
+  selects it and brings its tab forward; no second tab opens.
+- X20: Recent chats → a chat the hub does not hold, from another folder: a row is added and the chat opens in that
+  folder (`pwd`); a sub-agent chat, if the menu lists one, gives the "cannot be opened" notice.
+- X21: Recent chats → a CLI chat started with `--yolo`: the hub asks first; Cancel opens nothing; Open adds and opens
+  it. A chat open in desktop VS Code is refused and one in a console warns (D44), as from the hub's list.
+- X22 (on bump): Branch in new chat on a reply: the branch opens as a hub chat in its own tab, in the same folder, and
+  the original tab stays; what "View all" in the Recent chats menu shows inside a panel, and that its rows behave as
+  in X19–X21.
 - Existing checks to update: 4 and 14 (rows and Attach carry either icon), 4a (Codex is pickable when ready, shows its
   status when not).
 
