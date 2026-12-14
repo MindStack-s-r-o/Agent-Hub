@@ -1,17 +1,19 @@
 # Codex sessions in the hub
 
 Builds on the New Session dialog and the agent field per chat (D41; commits 81284d1, 0be8315, a87174e, 8399b41,
-e93aae2). Codex is listed today as "Coming soon" (`src/shared/agents.ts`), and every chat records its agent in
+e93aae2). Codex was listed as "Coming soon" (`src/shared/agents.ts`) until M3, and every chat records its agent in
 `state.json`. This document designs real OpenAI Codex chats beside Claude's.
 
-**Status (2026-12-13):** M0, M1 and M2 are built (see "Milestones"): the capture filter, unknown agents kept, the
-helper commands naming their agent, the read-only Codex reader (not yet listed in Attach), and the Codex extension
-vendored and manifest-patched in every build, never activated (the `.rules` language that activated it is removed
-too). The editor runs the extensions in place from the install folder; the run-time copy is gone (D22). The card still
-reads "Coming soon"; no Codex chat can be started, listed or opened until M3. Spike S1 is done; S4, S6, S7, S10, S11,
-S12 and S17 have a static part done from the extension's code; S5, S8, S9 and S15 have a part done by running the Codex
-CLI on Linux, and S2 and S3 a part run in VSCodium reh-web on Linux (an audit after M2, see "Spike results").
-Everything that needs the hub's editor on Windows is still open.
+**Status (2026-12-14):** M0 to M3 are built (see "Milestones"): Codex chats start, bind, show their states, stop, restore, open
+from Attach and from Codex's own Recent chats and branches (D47), and are counted by Quit and Reload; the card shows Codex's
+status; handover, lockdown and the C1 to C4 patches are in; the Windows spikes S2 to S4, S6 to S8, S10, S13, S14 and S16 to S18
+ran (see "Spike results"). What was built is in `docs/decisions.md` (D43 to D45, D47 and the amendments) and `docs/lockdown.md`;
+where this document and the code differ, the code is right (the differences found when the docs were written: the helper's Stop
+closes the chat's tab through the tabs API and does not dispose a panel from `views.editorPanels`; a writer lock read as held
+refuses a chat, and a Codex chat in a terminal reopens at start with no warning; there is no "open both here and elsewhere" message
+for Codex; Attach hides a full-access chat and D47 asks before opening one). The manual checks (X1 to X25 in
+`docs/verification.md`) have not been run in the app. M4 (file links) and M5 (the installer's notices) are open, and the release is
+held until M3 ships.
 
 Repo facts were read from the code at `1dd4ffd` and are cited by file and line (the line numbers have moved since M0).
 Facts about Codex are marked:
@@ -151,8 +153,8 @@ everything behind them: starting a Codex chat, binding its id, its row states, A
 | F8 | **Refuted for this build:** there is no `extensionDependencies`; `openai.codex-audio` is an `extensionPack` entry. Activation survives without it (the call to `_codex.microphone.available` is caught) | verified (extension 26.51209.41427) | S2 |
 | F9 | It declares proposed APIs `chatSessionsProvider`, `languageModelProxy`; both uses are in try/catch, so activation survives without them | verified (extension 26.51209.41427) | S2 |
 | F10 | The 26.1021.x report ("Codex could not start" on 1.143) cannot be traced: Open VSX has no such build. The pin 26.51209.41427 activates and completes a turn on reh-web 1.143.17232 (Linux). It is a pre-release on Open VSX; its stable twin 26.1209.41427 has the same `extension.js` and `bin/`. `engines.vscode` of the pin is `^1.96.2` | verified (Open VSX API; Linux reh-web run); the engine verified (extension 26.51209.41427) | S2, Q10 |
-| F11 | One `codex app-server` per extension host, spawned **at activation** with no chat open: `codex.exe -c features.code_mode_host=true -c features.windows_sandbox_service=true app-server --analytics-default-enabled`, no shell, no `cwd`, env plus `RUST_LOG=warn` and `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=codex_vscode`; JSONL over stdio with no `jsonrpc` field | verified (extension 26.51209.41427); the wire verified (codex 0.177.4 run against a mock model) | S6 |
-| F12 | **The webview is the JSON-RPC client**, not the extension host: each panel builds its own requests, but in VSCodium reh-web 1.143 they reach the app-server under the host-wide `app-server-manager` provider (wire ids `app-server-manager:<uuid>`), not as `mcp-request`; the per-panel tie must come from `registerAppHostSessionForWebview`. Responses go back to the webview that asked. Notifications (`thread/started`, `thread/status/changed`, `turn/started`, `turn/completed`, `thread/name/updated`, `thread/archived`, `error`, …) go to every view. Also present: `thread/unsubscribe`, `thread/loaded/list`, `turn/interrupt`, `turn/steer` (`thread/stop` is an unknown method in 0.177.4). ThreadStatus `{type: idle\|active\|systemError\|notLoaded, activeFlags: [waitingOnApproval\|waitingOnUserInput]}`; `turn/completed` status `completed`, `interrupted` or `failed` (with `turn.error`) | verified (extension 26.51209.41427) for the routing and names; verified (codex 0.177.4 run against a mock model) for the statuses and both `activeFlags`; the `app-server-manager` routing seen on Linux reh-web | S6 |
+| F11 | One `codex app-server` per extension host, spawned **at activation** with no chat open: `codex.exe -c features.code_mode_host=true -c features.windows_sandbox_service=true app-server --analytics-default-enabled`, no shell, no `cwd`, env plus `RUST_LOG=warn` and `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=codex_vscode`; JSONL over stdio with no `jsonrpc` field. **Windows run:** the same command line, one app-server for all chats; it was not running 8 s after a start in which the extension had already activated, so "at activation" is not certain on Windows. `GKe` builds its environment as `{...process.env, …}` **at spawn time**, so whatever the extension host's environment holds then reaches every command Codex runs (F26) | verified (extension 26.51209.41427); the wire verified (codex 0.177.4 run against a mock model); command line verified (Windows run) | S6 |
+| F12 | **The webview is the JSON-RPC client**, not the extension host: each panel builds its own requests, but in VSCodium reh-web 1.143 they reach the app-server under the host-wide `app-server-manager` provider (wire ids `app-server-manager:<uuid>`), not as `mcp-request`; the per-panel tie must come from `registerAppHostSessionForWebview`. Responses go back to the webview that asked. Notifications (`thread/started`, `thread/status/changed`, `turn/started`, `turn/completed`, `thread/name/updated`, `thread/archived`, `error`, …) go to every view. Also present: `thread/unsubscribe`, `thread/loaded/list`, `turn/interrupt`, `turn/steer` (`thread/stop` is an unknown method in 0.177.4). ThreadStatus `{type: idle\|active\|systemError\|notLoaded, activeFlags: [waitingOnApproval\|waitingOnUserInput]}`; `turn/completed` status `completed`, `interrupted` or `failed` (with `turn.error`). **Windows run:** the panel's requests come from a manager the host shares between panels (`hostedManager`), which the webview receives through `appServerManagers.subscribe('local', cb)` → `open()` → `{status:'ready', manager}`. The per-panel methods are `manager.prewarmConversation({cwd, workspaceRoots, workspaceKind:'project', …})` → `thread/start`, result `{thread:{id}}`; `manager.startConversation({input, cwd, workspaceRoots, permissionsConfig, …})` → `turn/start` on the prewarmed thread, result `{status:'created', conversationId, firstTurn:{status:'accepted', turnId}}`; also `retainActiveConversation`, `markConversationAsRead`, `setThreadTitle`, `sendRequest(method, …)`. The extension also starts an **ephemeral** title thread per first message under its own `extension-request` provider (`ephemeral: true`, model `gpt-6-luna`) | verified (extension 26.51209.41427) for the routing and names; verified (codex 0.177.4 run against a mock model) for the statuses and both `activeFlags`; the per-panel methods verified (Windows run) | S6 |
 | F13 | Home is `CODEX_HOME`, else `~\.codex`, in both the extension and the CLI. In a remote window with `CODEX_HOME` unset (the hub's case) the extension runs a login-shell probe when `SHELL` is set to a POSIX shell and may set `CODEX_HOME` from the shell's `$HOME` | verified (extension 26.51209.41427); the default verified (codex 0.177.4 run against a mock model) | S9, S14 |
 | F14 | Rollouts `sessions/YYYY/MM/DD/rollout-<%Y-%m-%dT%H-%M-%S>-<uuid>.jsonl`. The file-name time is **local** and is the `thread/start` time, not the first message's; the date folders follow the same local date | verified (codex 0.177.4 run against a mock model); the folders inferred | S9 |
 | F15 | Old rollouts are compressed to `.jsonl.zst` only when `local_thread_store_compression` is on (off by default in 0.177.4, F27); the 7-day age is reported, not verified. `rollout/compress` was accepted but compressed nothing on fresh files, so no `.zst` was seen | verified (binary) for `.zst`; the age reported | S9 |
@@ -161,18 +163,18 @@ everything behind them: starting a Codex chat, binding its id, its row states, A
 | F18 | `source` is `exec` for `codex exec` and **always `vscode` for any app-server client**; `originator` is `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` when set (`codex_vscode` from the extension), else the client's `clientInfo.name` verbatim. So `originator: codex_vscode`, not `source`, marks the extension. `cli`, `mcp`, `custom`, `subAgent` and the originators `codex_cli_rs`, `codex-tui` were not run | verified (codex 0.177.4 run against a mock model) for `exec`, `vscode` and the originator rule; verified (binary) for the rest | S9 |
 | F19 | `event_msg` subtypes written: `task_started`, `task_complete` (with an `error` field when the turn failed), `turn_aborted` (reason `interrupted`), `token_count`, `thread_settings_applied`, `item_completed` (`UserMessage`, `AgentMessage`, `CommandExecution`). **Not written:** `user_message`, `agent_message`, `error`, `turn_started`, `turn_complete`, `thread_name_updated`. The first `response_item` with role user is `<environment_context>`, not the prompt; an interrupt injects a `<turn_aborted>` user message and drops the partial answer. A killed app-server leaves the last turn open (no `task_complete`) for good | verified (codex 0.177.4 run against a mock model) | S9 done |
 | F20 | `session_index.jsonl` holds `{id, thread_name, updated_at}`, written by `thread/name/set`. The extension persists its generated title (or the first prompt as a provisional title) that way; `state_5` `threads.title` only mirrors the first message. Threads never opened in the extension (TUI, exec) have no entry. The name is not in the rollout | verified (codex 0.177.4 run against a mock model); the extension's `thread/name/set` verified (extension 26.51209.41427, webview) | S15 done |
-| F21 | Writer locks `thread-writer-locks/<threadId>.lock` (0 bytes, **no pid**) plus `.coordination.lock`. On Linux an advisory write `flock` is held for the whole time the thread is loaded (from `thread/start`, idle or not, and after `thread/unsubscribe`), released and the file deleted on archive and on a clean exit; after a kill the file **stays**, so a lock file existing does not mean it is held. The Windows lock kind is unknown | verified (codex 0.177.4 run against a mock model), Linux only | S8 |
+| F21 | Writer locks `thread-writer-locks/<threadId>.lock` (0 bytes, **no pid**) plus `.coordination.lock`. On Linux an advisory write `flock` is held for the whole time the thread is loaded (from `thread/start`, idle or not, and after `thread/unsubscribe`), released and the file deleted on archive and on a clean exit; after a kill the file **stays**, so a lock file existing does not mean it is held. The Windows lock kind is unknown. **Windows run:** while the thread is loaded `fs.statSync` succeeds and `fs.readFileSync` fails with `EBUSY`; once `thread/closed` arrives the file is deleted; after a kill of the app-server the file stays and reads without error. So on Windows a read of the lock tells held from stale | verified (codex 0.177.4 run against a mock model) on Linux; Windows lock kind verified (Windows run) | S8 |
 | F22 | None is created by the extension. Codex 0.177.4 does have an app-server daemon (`app-server-daemon\daemon.pid`, a control socket, `daemon_auto_start` true) that the TUI may start; the extension does not use it, but a `cli` thread may stay loaded in a daemon after its terminal closes | verified (codex 0.177.4 run against a mock model) | S8 done |
 | F23 | Thread ids are UUIDv7 (`01a26f68-f584-77e0-…`), minted at `thread/start` | verified (codex 0.177.4 run against a mock model) | S5 done |
 | F24 | Sign-in through `account/login/start`: ChatGPT browser login (`{type:"chatgpt"}` → `authUrl`), device code (`chatgptDeviceCode`), or an API key; the webview opens `authUrl` through the host's only `env.openExternal` (`open-in-browser`); the host does not forward the login callback in a remote window, so the loopback listener is `codex.exe` on the hub's machine. Ports 1455 and the 1457 fallback verified | verified (extension 26.51209.41427) for the flows; the ports verified (codex 0.177.4 run) | S10 |
 | F25 | `codex.exe` and its helper exes link the C runtime statically; only the voice DLLs use vcruntime140, and they ship it app-local. No VC++ prerequisite for this pin; re-check the imports on each bump (verification.md, check 17). The sandbox setup exe (`codex-windows-sandbox-setup.exe`) is in the pinned VSIX | verified (extension 26.51209.41427, imports) | S16 |
-| F26 | Codex sets `CODEX_*` markers (sandbox, thread id) in the environment of commands it runs | inferred | S14 |
+| F26 | Codex sets `CODEX_*` markers (sandbox, thread id) in the environment of commands it runs. **Windows run:** a command sees `CODEX_HOME`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_TOOL_CALL_ID`, `CODEX_PERMISSION_PROFILE`, `CODEX_SANDBOX_NETWORK_DISABLED=1`, `CODEX_CI=1`, `CODEX_VERSION`, `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=codex_vscode`, `CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS=1`, `ELECTRON_RUN_AS_NODE=1`, `VSCODE_*`, `TERM=dumb` — and **`AGENT_HUB_HELPER_PORT`, `AGENT_HUB_HELPER_TOKEN`, `AGENT_HUB_NO_FOLDER`**, because Codex activated (restored tabs) and spawned before the helper deleted them (F11) | verified (Windows run) | S14 |
 | F27 | Electron 45.6.1 (Node 24.23) has `zlib.zstdDecompressSync`, and codex 0.177.4 does not compress rollouts by default (`local_thread_store_compression` is false). Only a `.zst` over 32 MB or a corrupt one is skipped, silently until the note is built | verified (Electron 45.6.1 round trip on Linux; `codex features list`); Electron on Windows still to check | S9 |
 | F28 | A thread's rollout is written only at its first `turn/start`; `thread/start` alone writes no rollout and no `state_5.sqlite` row, cannot be resumed later, and leaves only a lock file while loaded. `thread/start` announces the rollout `path` before the file exists | verified (codex 0.177.4 run against a mock model) | S5 done |
-| F29 | Prewarm: a new-chat panel may `thread/start` before the user types (`thread-prewarm-start`); the host hides that thread's `thread/started` until the panel's first `turn/start` (then publishes a synthetic one to providers' `onNotification`) and unsubscribes an unused prewarm after 10 minutes | verified (extension 26.51209.41427) | S5 |
-| F30 | A thread's cwd comes from the webview, which takes it from the **project** the host serves it (the window's `workspaceFolders`). With no workspace folder the VS Code webview (`canUseProjectlessThreads` hard-coded false) sends `thread/start` with cwd `/` and then refuses to send ("Please open a folder or workspace to continue"). Only a thread that was already projectless keeps its `Documents\Codex` cwd. `thread/resume` reuses the thread's stored cwd | verified (extension 26.51209.41427; the refusal seen on Linux reh-web); the resume cwd inferred | S4 |
-| F31 | Closing a chat tab abandons its pending requests only: no `turn/interrupt`, no `thread/unsubscribe`. `turn/interrupt` stops a turn at once (`idle`, `turn/completed interrupted`, `turn_aborted` written). `thread/unsubscribe` answers `unsubscribed` but the thread **stays loaded** and keeps its writer lock until the unload delay, about 60 s by default | verified (extension 26.51209.41427) for the tab; verified (codex 0.177.4 run against a mock model) for the requests | S7 |
-| F32 | Codex refuses a second writer: `codex exec resume <id>` while an app-server holds the thread exits 1 with "thread-store conflict: thread … already has an active writer" and writes nothing | verified (codex 0.177.4 run against a mock model), Linux | S8 |
+| F29 | Prewarm: a new-chat panel may `thread/start` before the user types (`thread-prewarm-start`); the host hides that thread's `thread/started` until the panel's first `turn/start` (then publishes a synthetic one to providers' `onNotification`) and unsubscribes an unused prewarm after 10 minutes. **Windows run:** in the hub the prewarm came with the user's first input, about a second before `startConversation`; a panel opened and never typed in prewarmed nothing and left no rollout | verified (extension 26.51209.41427); the trigger seen (Windows run) | S5 |
+| F30 | A thread's cwd comes from the webview, which takes it from the **project** the host serves it (the window's `workspaceFolders`). With no workspace folder the VS Code webview (`canUseProjectlessThreads` hard-coded false) sends `thread/start` with cwd `/` and then refuses to send ("Please open a folder or workspace to continue"). Only a thread that was already projectless keeps its `Documents\Codex` cwd. `thread/resume` reuses the thread's stored cwd. **Windows run:** the refusal shows (`submitBlockReason` `missing-workspace`, from `workspaceRoots.read` → `{roots: []}`); with C1 the chat sends, and the rollout's `session_meta.cwd` is the hub's folder spelled as the hub spells it (`c:\Repos\…` stays lower-case) | verified (extension 26.51209.41427; Linux reh-web; Windows run); the resume cwd inferred | S4 |
+| F31 | Closing a chat tab abandons its pending requests only: no `turn/interrupt`, no `thread/unsubscribe`. `turn/interrupt` stops a turn at once (`idle`, `turn/completed interrupted`, `turn_aborted` written). `thread/unsubscribe` answers `unsubscribed` but the thread **stays loaded** and keeps its writer lock until the unload delay, about 60 s by default. **Windows run:** `connection.request('turn/interrupt', {threadId, turnId})` → `turn/completed` `interrupted` within milliseconds and `turn_aborted` in the rollout; `thread/unsubscribe` → `unsubscribed`; `thread/closed` (status `notLoaded`) 60.0 s later. With the hub's own requests broken, closing the tab left the turn running to its end | verified (extension 26.51209.41427) for the tab; verified (codex 0.177.4, Linux and Windows run) for the requests | S7 |
+| F32 | Codex refuses a second writer: `codex exec resume <id>` while an app-server holds the thread exits 1 with "thread-store conflict: thread … already has an active writer" and writes nothing. **Windows run:** the same (exit 1, `-32600`); after `thread/closed` the same command succeeds | verified (codex 0.177.4 run against a mock model), Linux and Windows run | S8 |
 | F33 | Network once active: every log line at the enabled level goes to `chat.openai.com/ces/v1/telemetry/intake` unless the user's `config.toml` sets `[analytics] enabled = false`; Sentry is created at activation and sends only exceptions the code captures, and `[analytics] enabled=false` does not stop it; the app-server runs with `--analytics-default-enabled`; `clientInfo.name` is `vscode.env.appName`, which in the hub is "VSCodium", and the originator is `codex_vscode`. No VS Code telemetry setting is read; no update check in `extension.js` | verified (extension 26.51209.41427) | — |
 | F34 | The webview can run any editor command (`open-vscode-command`), reload the whole window (`codex-app-server-restart` → `workbench.action.reloadWindow`) and open other threads in new tabs (`navigate-in-new-editor-tab`) | verified (extension 26.51209.41427) | S17 |
 
@@ -199,12 +201,11 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
 
 - **`Sessions` facade** (main) over `SessionIndex` and `CodexIndex`: `meta(id, cwd, agent)` routes by agent (call
   sites hub.ts:121, the worktree lookup, and main.ts's pre-hub list all have `HubSession.agent`); `scanAll`,
-  `recentWorkspaces` and `watch` merge both. `HubDeps.index` becomes this facade. Not built (M3).
+  `recentWorkspaces` and `watch` merge both. `HubDeps.index` is this facade (`src/main/sessions.ts`, `createSessions`). Built (M3).
 - **Per-agent `attachable`** in `ipcInput.ts` (`ATTACHABLE`, with `attachList`). Built (M1).
-- **Per-agent helper dispatch**: built only as far as `CmdArgs.agent` and `claudeOnly` (M0). Still to do (M3):
-  `helper/src/agents/claude.ts` (today's `openClaude`, `isClaudeTab`, `DIFF_SCHEMES`,
-  the `__agentHubPanel` close path, moved, not rewritten) and `helper/src/agents/codex.ts`. `extension.ts` dispatches
-  `open`, `new` and `close` on `args.agent`; `keepTab` and `onHello` loop over both.
+- **Per-agent helper dispatch**: `CmdArgs.agent` and `claudeOnly` (M0); built in M3: `helper/src/agents/claude.ts` (`openClaude`,
+  `isClaudeTab`, `DIFF_SCHEMES`, the `__agentHubPanel` close path, moved, not rewritten) and `helper/src/agents/codex.ts`.
+  `extension.ts` dispatches `open`, `new` and `close` on `args.agent`; `keepTab` and `onHello` cover both.
 - **Capture filtered by agent** (below; built in M0). `chatState`, `track`, `restore`, `freeze`, the attention flag and
   the renderer stay as they are.
 
@@ -241,7 +242,7 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
    `turn/start` and `thread-prewarm-start` with the panel's folder and reports a mismatch. The extension's own fallbacks
    (projectless folder, home) are never used. `thread/resume` reuses the thread's stored cwd (inferred), which for an
    attached chat is its rollout's cwd. Prewarmed threads are keyed by cwd and roots, so two panels in different folders
-   must not share one (S4 run-time check).
+   must not share one (S4 run-time check). **Windows run:** with C1's four fakes a chat sends in the hub's empty window, `pwd` prints each panel's own folder (A, A, B), the three prewarmed threads differ, and nothing appears under `Documents\Codex`.
 5. **Exact binding (corrected after S5/S6).** The panel is known only in the host's webview message handler, not in
    the connection, and a new-chat panel may prewarm a thread before the user types (F29). So a thread belongs to the
    panel whose webview sent the **first `turn/start`** (or `thread/resume`) with its `threadId`, and the helper pushes
@@ -250,7 +251,9 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
    `showing` as hub.ts does today for a bound chat; the requests reach the host as `app-server-manager`, not
    `mcp-request`, so the tie goes through the C2 redesign, F12). Several new Codex chats in one folder are therefore
    told apart by the panel that started them, not by age. The FIFO-per-folder fallback is not needed: S6 found the
-   panel tie.
+   panel tie. **Windows run:** the first message runs `manager.startConversation` on the panel's wrapped manager and
+   returns `{status:'created', conversationId, firstTurn:{turnId}}`; that result is the bind point (C2). Which manager
+   method an opened `local/<id>` chat resumes through was not named (the wire shows `thread/resume`).
 6. **Late thread start (verified, F23, F28).** The id exists at `thread/start` (possibly a prewarm at panel open), but
    the rollout is written only at the first `turn/start`; a thread never messaged leaves no rollout and cannot be
    resumed. A Codex pending chat is therefore kept for as long as its tab is open (the helper lists open pending panels
@@ -258,7 +261,8 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
    first message leaves nothing behind.
 7. **Thread switch in place.** In an editor panel the webview's "go to thread" opens other threads in **new tabs**
    (`navigate-in-new-editor-tab`, F34) rather than switching in place, so an in-place switch is unlikely beyond
-   new-chat → its own thread (inferred). C4 refuses `navigate-in-new-editor-tab` for a thread the hub did not place.
+   new-chat → its own thread (inferred). D47 sends `navigate-in-new-editor-tab` to a thread through the hub's
+   `openChat` (it was refused before D47).
    As a safety net, a hub-placed panel that moves to a new thread reports `chatStarted {replaces: oldId}`, and the hub
    runs the existing `/clear` path (`cleared`): the row moves to the new id and the chat's terminal restarts in the
    same place (D40).
@@ -338,6 +342,8 @@ registry already uses, so `track()` and `chatState` (hub.ts:137-144) need one ad
   reh-web run):** every chat request travelled as `app-server-manager:<uuid>`, none as `mcp-request`, so a tap built on
   `mcp-request` would bind nothing while both checks still pass. C2 must be redesigned on
   `registerAppHostSessionForWebview` before M3, with a check that fails when no `turn/start` reaches the tap.
+  **Redesigned after the Windows run (C2):** the tie is the per-panel wrapper of `appServerManagers`; the check becomes
+  "a `startConversation` result reached the tap".
 
 ### Attach
 
@@ -439,13 +445,53 @@ thread the hub holds fails in the user's terminal. Signals, strongest first:
 - Accepted risk, beside D17's "Open Folder in VS Code" one: a Codex chat open in another VS Code is not detected
   before the hub opens it; Codex refuses the second writer and the panel shows its error.
 
+### Recent chats and branches (D47)
+
+Added 2026-12-14 at the owner's request: Codex gets what D46 gave Claude, the chat's own history, with the hub
+following and no duplicate chats. Approach and design approved by the owner; the full-access answer is the owner's.
+
+**What Codex does (read from the pinned 26.51209.41427 bundle).** In an editor tab the webview never switches threads
+in place: its "go to thread" hook (used by the "Recent chats" menu rows, its "View all" list and
+the writer-conflict fork offer) sends `navigate-in-new-editor-tab {path: '/local/<id>', replaceCurrentEditor?}`, and
+the host runs `vscode.open(openai-codex://route/local/<id>)`, closing the current panel first when
+`replaceCurrentEditor` is set. A branch is made through the panel's own manager (`forkConversationFromLatest` /
+`FromTurn`, through C2's wrapper) and shown in the same tab, with no navigate (the manual run of 2026-12-14 found this;
+see item 5). Apart from a branch, each tab holds one thread, and D46's left chats, idle ending and panel following have no Codex
+counterpart. Without the hub, a pick of a thread already open in a hub tab whose URI is a new-chat URI
+(`/extension/panel/new?…`) opens a second tab on the same thread.
+
+**Design.**
+
+1. **Shown.** The hidden style (C4) drops `codex.recentTasksMenu.trigger` and `codex.recentTasksMenu.triggerWithUnread`;
+   `header.newChatTitle` stays hidden, as Claude's New session does (D24).
+2. **Helper.** `refuse` answers `navigate-in-new-editor-tab` whose `path` is `/local/<uuid>` (a query after it is
+   ignored) with `openChat {sessionId, agent: 'codex', folder?}` and true, so the host opens nothing; `folder` is the
+   thread's cwd from the helper's thread table, else the folder `open` remembered for the id, else absent.
+   `replaceCurrentEditor` is ignored: the current tab stays. Any other `navigate-in-new-editor-tab` keeps today's
+   `refusedOpen`.
+3. **Hub, `openChat` for Codex.**
+   - Held by the hub (in the list, archived or not): `selectSession`, which brings an open tab forward (no duplicate)
+     and runs the handover checks (D44: editor refuses, a terminal warns, an open turn elsewhere warns).
+   - Detached: un-detached, then as held (the user opened it on purpose, as D46 does for Claude).
+   - Not held: the folder is the message's `folder`, else the rollout's cwd (`meta`). It must be a drive path. The
+     chat must be one Attach would list (D23's entrypoints; sub-agent, exec, mcp and custom are refused with the info
+     notice "This Codex chat cannot be opened in the hub."). A full-access chat asks first: "This chat runs with full
+     access and no approvals. Open it anyway?" with Open and Cancel **(owner)**. Then it is added as `attached` and
+     selected, through the same checks.
+   - No rollout yet and no folder from the helper: the info notice "That chat could not be opened: its folder is
+     unknown." A branch always has the folder (its `thread/started` came first).
+4. **Unverified, for the manual checks:** what "View all" shows inside a panel.
+5. **Branches (owner, 2026-12-14).** Branch in new chat does not navigate: Codex forks through the panel's own manager and shows the fork in the same tab. The helper sees the fork through its manager wrapper and reports a chat started with `branchOf` (the base's id); the hub lists the fork and follows it when it was showing the base, and the base is released and reads Stopped. Selecting the base opens it in a new tab: a tab URI already in use gets an `?agentHubTab=<n>` query, so the editor opens a second tab instead of bringing the fork's forward.
+
 ### Stop, Archive, Detach, Reload, Quit
 
 - **Stop** (`Hub.stop`): for Codex, `mine` = the snapshot has the id. It asks (`STOP_ASK`) when the snapshot says
   `busy` or the chat's terminal is busy, then helper `close {agent:'codex', sessionId, folder}`:
   1. C3, through the connection the activation splice registered: `connection.request("turn/interrupt", {threadId,
      turnId})` if a turn is active (`turnId` from `turn/started`), then `connection.request("thread/unsubscribe",
-     {threadId})`. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
+     {threadId})`. As built: Codex's own `discardConversationFromCache` (on the manager the activation splice hands over)
+     does both and also evicts its cached copy, so a reopened tab resumes; the helper still sends `turn/interrupt` for the turn it
+     saw start (Codex interrupts only a turn its cache sees), and a bare `thread/unsubscribe` is the fallback. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
      unsubscribe leaves the thread loaded with its lock (F31, see "Handover");
   2. dispose the chat's panel, found in `views.editorPanels` by its document URI;
   3. fallback: close the tab whose input is `TabInputCustom` with viewType `chatgpt.conversationEditor` and a `uri.path`
@@ -464,8 +510,8 @@ thread the hub holds fails in the user's terminal. Signals, strongest first:
 
 `AGENTS` keeps the static identity (`id`, `label`, vendor `note`). Whether an agent can be started becomes a status:
 
-- Every build bundles Codex **(owner, Q1; D42)**, so "Coming soon" and `AgentInfo.available` go once M3 lands; until
-  then the card reads "Coming soon" as today. Whether Codex can start is the helper's status below, not the build.
+- Every build bundles Codex **(owner, Q1; D42)**, so "Coming soon" and `AgentInfo.available` went with M3: the card
+  follows the helper's status below (`cardNote`), not the build.
 - The helper's `hello` reports each agent: `{id, version|null, state: 'missing'|'starting'|'ready'|'failed', error?}`
   (`vscode.extensions.getExtension`, activation result, the tap-silent check). It pushes `agentStatus` when it changes.
 - Main builds `AgentView {id, label, note, status}` for the dialog (main.ts:207 sends `[...AGENTS]` today).
@@ -540,10 +586,10 @@ anchors below are from the static spikes on 26.51209.41427; each was counted onc
 
 | Patch | Purpose | Claude counterpart | Spike |
 |---|---|---|---|
-| C1 Folder | **Corrected after S4:** not the `thread/start` params (the webview builds those) but the panel's project: in `registerAppHostSessionForWebview`, `projectCatalog:this.projectCatalog`, `workspaceRoots:new G2(…)` and `applicationState:this.globalStateService` go through `__agentHubCodex.forPanel(webview, original)`; plus a cwd guard in the wrapped `handleMessage` (see "Starting a Codex chat", step 4) | Folder (D23) | S4 static done |
-| C2 Tap | **Corrected after S6:** one activation splice after `let G=new sH(j,q);` appends `try{globalThis.__agentHubCodex?.register?.({connection:m,views:j})}catch{}` (`m` the app-server connection, `j` the webview provider; local names change every build). The rest is run-time wrapping of unmangled methods by the helper: `connection.registerProvider("agent-hub", {onNotification, onInitialized, onDisconnected, onFatalError})` for every non-ephemeral notification (it survives app-server restarts, unlike `registerInternalNotificationHandler`); `views.handleMessage` for `mcp-request` / `thread-prewarm-start` with their webview; `views.deliverMcpResponseToOrigin` for `thread/start` / `thread/resume` results; `views.resolveCustomEditor` for `panelOpened`. A pure-splice alternative on `case"mcp-request":{`, `case"thread-prewarm-start":{` and the other three sites exists if wrapping is rejected. **Needs a redesign before M3:** on Linux reh-web 1.143 the chat requests travel as `app-server-manager:<uuid>`, not `mcp-request` (F12), so the panel tie must come from `registerAppHostSessionForWebview` | none (replaces D11's registry and D35's status) | S6 static done; the run found the transport |
+| C1 Folder | **Verified (Windows run):** the panel's project, not the `thread/start` params. In `registerAppHostSessionForWebview`, `projectCatalog:this.projectCatalog`, `workspaceRoots:new G2(…)` and `applicationState:this.globalStateService` go through `__agentHubCodex.forPanel(t, name, original)`, which for a hub panel answers `workspaceRoots.read` → `{roots:[folder]}`, `projectCatalog.readLocalProjects` → `{[id]: {id, name, rootPaths:[folder], createdAt, updatedAt}}`, `readSelection` → `{type:'local', projectId:id}`, and `applicationState.read('local-projects' \| 'selected-project')` the same, passing every other call through. The panel's folder is found by its document URI: a splice at the head of `resolveCustomEditor(t,r,n){` reports `(t.uri, r)`, and the helper keyed the folder by the URI it opened. Plus a cwd guard on `prewarmConversation` / `startConversation` params | Folder (D23) | verified (Windows run, spike) |
+| C2 Tap | **Rewritten after the Windows run.** Three splices, each one occurrence: (1) after `let G=new sH(j,q);` stash `{connection:m, views:j}` on `globalThis` and call `__agentHubCodex?.register?.(…)` — Codex can activate before the helper (restored tabs), so the helper also picks up the stash when it starts (**M3 plan:** replaced by C7 adding `extensionDependencies: ["mindstack.agent-hub-helper"]`, so the helper always activates first, and no stash); (2) in `registerAppHostSessionForWebview`, `appServerManagers:this.hostedManager` goes through `forPanel(t, 'appServerManagers', …)`, whose wrapper runs `subscribe` with itself as `this`, so `open()` and its `manager` are wrapped for that panel; the helper reads the results of `manager.prewarmConversation` (`thread.id`) and `manager.startConversation` (`conversationId`, `firstTurn.turnId`) and binds at the latter; (3) the `resolveCustomEditor` splice of C1. Notifications: `connection.registerProvider('agent-hub', {onNotification, onFatalError, …})` (seen: `thread/started`, `turn/started`, `turn/completed`, `thread/status/changed`, `thread/closed`); threads with `ephemeral: true` (the extension's title threads) are ignored. Requests of the hub's own (Stop) go through `connection.request(method, params)`; `sendRequest` takes a provider and an id. The same splice site strips `AGENT_HUB_*` from the environment `GKe` spawns `codex.exe` with (F26) | none (replaces D11's registry and D35's status) | verified (Windows run, spike) |
 | C3 Panel API | Stop through `connection.request` (`turn/interrupt`, `thread/unsubscribe`) and the panel from `views.editorPanels`; no separate `__agentHubCodexApi` global is needed | Session panel | S6, S7 |
-| C4 No in-editor opening | In the wrapped `handleMessage`: refuse chat-opening ids in `open-vscode-command` (the webview can run any command, F34), refuse `navigate-in-new-editor-tab` to a thread the hub did not place (report stray), reroute `codex-app-server-restart` (it reloads the whole hub editor) to a hub message or `connection.startCodexProcess()`, decide `show-settings`. Then the webview's new chat, history, fork and task list (CSS through a stylesheet linked before `</head>` in `webview/index.html`, which the CSP allows; aria-labels from S17) | D24 patches, `CHAT_SELECTORS` | S17 static part done |
+| C4 No in-editor opening | In the wrapped `handleMessage`: refuse chat-opening ids in `open-vscode-command` (the webview can run any command, F34; **M3 plan:** refuse every one, its only sender in this build is new chat), refuse `navigate-in-new-editor-tab` to a thread the hub did not place (report stray), reroute `codex-app-server-restart` (it reloads the whole hub editor) to a hub message or `connection.startCodexProcess()`, decide `show-settings`. Then the webview's new chat, history, fork and task list (CSS through a stylesheet linked before `</head>` in `webview/index.html`, which the CSP allows; aria-labels from S17). **D47:** Recent chats is shown again, and `navigate-in-new-editor-tab` to `/local/<id>` goes to the hub's `openChat` | D24 patches, `CHAT_SELECTORS` | S17 static part done |
 | C5 File links | At the start of `A1.open` (anchor suffix `target:i}){let s=i==="fileManager"`): `if(globalThis.__agentHubOpenFile){try{if(await globalThis.__agentHubOpenFile(t,r,o,t,null))return{success:!0}}catch{}}`. The `cwd` argument is the thread's cwd; the thread id is not available and D31 does not need it | File links (D31) | S12 static done |
 | C6 Remote window | Under `remoteName` the extension skips the WSL branch, its own file watcher, fast-mode estimates and a local file-read fast path, and runs the `SHELL` probe that can rewrite `CODEX_HOME` (F13). Streaming, login and pickers are not gated on it in `extension.js`. So C6 is likely empty; the `SHELL` probe is handled by dropping `SHELL` in `SERVER_DROP` (or neutralising `xir()`) | Dictation, Streaming (D7) | S11 static done; webview not searched |
 | C7 `package.json` | **Built (M2).** Remove `extensionPack` (`openai.codex-audio`), `enabledApiProposals`, `chatSessions`, the Ctrl+N `chatgpt.newChat` keybinding, both view containers and their views, any `walkthroughs` (none in this build), and the `editor/title`, `editor/context`, `editor/title/context`, `webview/context` and `chatSessions/newSession` menu entries; add `commandPalette` `when:false` for all nine `chatgpt.*` commands (the manifest had no `commandPalette` entries); set `chatgpt.commentCodeLensEnabled` to default `false`; **empty `activationEvents`** (`onStartupFinished`, `onUri`; see D45); remove the `codex-rules` language and its grammar (VS Code derives `onLanguage:codex-rules` from a language with a configuration, so any `*.rules` file opened in the editor activated Codex; removed after M2). Keep `chatgpt.conversationEditor`, and only it. Throws if a listed entry is missing and on any command, keybinding, menu, view, container, `viewsWelcome`, `extensionDependencies` or contribution point outside `commands`, `configuration`, `customEditors` and `menus` it does not know | `patchPackageJson` | S1 done |
@@ -589,7 +635,7 @@ entrypoint `claude-vscode` (after the audit found a `claude -p` in a hub termina
 **Elevated sandbox helper:** `codex-windows-sandbox-setup.exe` is started elevated (`runas`) and, since D22 runs the
 extensions in place, from the install folder. Neither the hub's `taskkill` nor the installer's non-elevated process sweep
 can end it, so an update tried while it runs stops at "cannot be closed". It also leaves local users, firewall rules and
-ACLs that outlive uninstalling the hub and need admin to remove. M3 handles both with S16.
+ACLs that outlive uninstalling the hub and need admin to remove. **S16 (owner present):** the elevated part runs for about a second, and the long part (about 2.5 min, read ACLs on the profile) runs non-elevated under the hub's `codex.exe`, so the update collision is a narrow window. **Owner (2026-12-13):** acceptable as Codex does it; M3 documents what the setup leaves (README) and keeps Codex's banner; the hub adds no undo and no prompt of its own.
 
 **Packaging and licence (S1 done):** the VSIX is 465 MB (464 912 521 bytes) and unpacks to 1.3 GB in some 18,000 files
 (`bin` 474 MB with the 372 MB `codex.exe`, `webview` 785 MB). The installer grows by about 500 MB as electron-builder
@@ -640,9 +686,10 @@ review `codexRollout.ts` and `codexIndex.ts` before the pull request.
 
 ## Decisions
 
-Proposed, numbered after D41. Amendments to owner decisions apply only once the owner approves them. Applied to
-`docs/decisions.md` so far, as built: D42 (vendored in every build, manifest patched, never activated yet), and the
-amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
+Numbered after D41. All are applied to `docs/decisions.md` as built: D42 (M2), D43, D44, D45 and D47 (M3), and the amendments to
+D1, D3, D4, D5, D7, D10, D11, D15, D17, D21, D22, D23, D24, D26, D30, D35, D36, D39 and D41. D31 (file links) and D34 stay as
+they are: Codex file links are M4, and D34 is Claude's only. The texts below are the proposals as written; the decisions file
+says what was built.
 
 **New**
 
@@ -676,6 +723,9 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
   Codex home's databases for every user at every hub start. The condition is met: a Linux run measured about +75 MB in
   the extension host plus 73–88 MB for the app-server. So it stays lazy: M3 activates the extension at the helper's
   first Codex `new` or `open`, never at its hello.
+- **D47. Codex's Recent chats and Branch in new chat open through the hub (owner, 2026-12-14).** A pick or a branch
+  opens through the hub's `openChat` as a hub chat in its own tab: selected when held, added when attachable, asked
+  first when full-access. A branch shows in the same tab; the hub follows it and the base reads Stopped. New chat stays hidden. Amends D24 and C4.
 
 **Amended**
 
@@ -701,7 +751,8 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
   re-runs the Codex "on bump" checks (applied in M2); the server runs `vendor/extensions` in place, with no run-time
   copy (applied after M2, owner).
 - **D23:** Codex chats get their folder through C1 (the panel's project, so the thread's cwd and roots follow).
-- **D24:** Codex's in-editor new, history, fork, sidebar and native chat-session view are off (C4, C7).
+- **D24:** Codex's in-editor new chat, sidebar and native chat-session view are off (C4, C7); its Recent chats menu
+  and Branch in new chat open through the hub (D47).
 - **D26:** Codex session markers are dropped from the server environment.
 - **D30 / lockdown.md:** Codex settings, filters and hidden commands (the manifest part is in `lockdown.md` §7 since
   M2); every `chatgpt.*` command filtered in M3, `newCodexPanel` included, since the helper uses `vscode.openWith`.
@@ -720,14 +771,14 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
 Each milestone is one or more pull requests (`type: summary` titles). Each ships something that stands even if a
 later spike fails.
 
-| | Ships | Gate | Status (2026-12-13) |
+| | Ships | Gate | Status (2026-12-14) |
 |---|---|---|---|
 | M0 | Spikes S1–S6, S8, S9; the capture fix (agent filter in both matchers); unknown agents kept and not openable; `CmdArgs.agent` with Claude dispatch moved to `helper/src/agents/claude.ts`; debug logging removed. No user-visible change | none | **Done** in part: the capture fix (`fc3743a`), unknown agents (`8045fb6`), `CmdArgs.agent` with a `claudeOnly` dispatch point (`679fd2d`); S1 done, the static parts of S4/S6 and the Linux run parts of S5/S8/S9 done. Moved to M3: Claude's helper code into `helper/src/agents/claude.ts`, the `closeAllClaude` rename, removing `[DEBUG-st0p]`, and S2, S3 and the Windows parts of S4–S6, S8, S9 |
 | M1 | The Codex read path: `CodexIndex`, `codexRollout.ts`, the merged Attach with per-source failure notes, unit-tested. No flag and no dev-only build: Attach starts listing Codex chats in M3, so no release lists a Codex chat it cannot open | S9, S15 | **Done** (`f4bf84a`, `ff03cf2`): fixtures from the real 0.177.4 run in `test/fixtures/codex/`. Moved to M3: wiring `watch` and `recentWorkspaces` into main, the `Sessions` facade, the "Some older Codex chats could not be read." note, and `core:time-reviewer` |
 | M2 | Generic vendoring: the extension list, stamp over every patched file, patcher split. Codex vendored in every build with C7 and C8 only; the card stays "Coming soon" until M3 | S1, S2 | **Done** with C7 only (`1f314ba`, `861b43f`), activation emptied, the README licences (`92af623`) (the "Setting up the editor" message of `5a4a4fe` went with the run-time copy, which was removed after M2). C8 moved to M3 (it needs S13). Shipped before S2, which is safe only because the extension never activates (the `.rules` language was removed too, after the audit found it activated Codex) |
-| M3 | Codex sessions: C1–C4, C6, the helper's Codex agent, exact binding, row states, Stop, Quit/Reload counts, handover, lockdown, AgentStatus on the cards. From the audit: C2 redesigned on `registerAppHostSessionForWebview`, `onHello` unsubscribing restored tabs' threads, C1 required (no folder, no send), activation kept lazy (D45), `--yolo` `cli` threads hidden or warned in Attach, the elevated sandbox helper versus update locking | S2–S8, S10, S11, S13, S14, S16, S17 | Not started |
+| M3 | Codex sessions: C1–C4, C6, the helper's Codex agent, exact binding, row states, Stop, Quit/Reload counts, handover, lockdown, AgentStatus on the cards. From the audit: C2 redesigned on `registerAppHostSessionForWebview`, `onHello` unsubscribing restored tabs' threads, C1 required (no folder, no send), activation kept lazy (D45), `--yolo` `cli` threads hidden or warned in Attach, the elevated sandbox helper versus update locking. From the Windows run: `AGENT_HUB_*` stripped from Codex's spawn environment (F26), Codex tabs closed at `onHello` (they are restored at every start), recovery when the app-server dies (S8) | S2–S8, S10, S11, S13, S14, S16, S17 | **Built** on branch `feat/codex-chats` (decisions D43 to D45 and D47, the amendments, lockdown.md section 7 and 8): C1 and C2 as rewritten after the Windows run, C3 as Stop through `connection.request` and the tab (not a panel dispose), C4 with D47, C6 empty (the `SHELL` drop), C7 with the helper as the extension's dependency, C8 not needed (S13: Codex has no diff scheme), `onHello` closing restored tabs and unloading their threads, recovery when the app-server dies (a Reload Editor offer, once per hub session). Not run in the app: the manual checks X1 to X25 (`docs/verification.md`); the release is held until M3 ships |
 | M4 | File links (C5), `prefs.lastAgent` if Q9 says yes (lazy activation moved to M3: D45's condition is met) | S12 | Not started |
-| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview); the licence and NOTICE texts inside the installer | none | Docs kept true as each step landed; the installer notices are open |
+| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview); the licence and NOTICE texts inside the installer | none | Docs written for M3 (decisions, lockdown, verification, README with Codex's sandbox setup, open items, overview); the installer notices are open |
 
 **Hard stop before M3** (was "after M0"; M2 went ahead under the owner's Q1 because the vendored extension never
 activates). If S2 shows the extension cannot activate in reh-web, or S3 shows the conversation editor cannot host
@@ -777,24 +828,29 @@ local mock of the Responses API with no account (run). Six of those runs are the
 below ran in the hub's editor. After M2 an audit also ran the patched extension in VSCodium reh-web 1.143.17232 on Linux
 (headless Chrome, the same mock model); results from it are marked "Linux reh-web" here and in the facts.
 
+A Windows run on 2026-12-13 drove the patched extension in the dev hub itself (Playwright, on the throwaway branch `spike/codex-windows`, never merged) against the same mock model, with a throwaway `CODEX_HOME` passed to the dev server only; results from it are marked "Windows run". The panel's model was rewritten to the mock's own name there, because Codex offers tools only to a model it has no metadata for (the real model's tool path needs an account, S10).
+
 | Spike | Status | Result |
 |---|---|---|
 | S1 | **Done** | Pin 26.51209.41427 (win32-x64), URL, sha256 and size in `vendor.json` (F1–F5, F7). `LICENSE.md` is one line pointing to OpenAI's terms (F4). `package.json`: engines `^1.96.2`, `main ./out/extension.js`, no `browser`, no `extensionKind`, activation `onStartupFinished` + `onUri`, proposals `chatSessionsProvider` + `languageModelProxy`, `extensionPack` (not `extensionDependencies`) `openai.codex-audio` (F8 refuted), nine commands, custom editor `chatgpt.conversationEditor` for `openai-codex:/**/*`, views in `codexViewContainer` / `codexSecondaryViewContainer`, Ctrl+N → `chatgpt.newChat`, a `chatSessions` contribution, a `codex-rules` language (`.rules`, with a configuration) and its grammar, no `walkthroughs`, no `commandPalette` menu, setting `chatgpt.openOnStartup` (default false). `codex.exe` at `bin\windows-x86_64\`, CLI 0.177.4. VSIX 465 MB, unpacked 1.3 GB. C7 built from it |
-| S2 | Open | Static part: activation survives without `codex-audio` and without both proposals (all three calls are caught, F8, F9); the app-server starts at activation (F11). On Linux reh-web 1.143.17232 the patched extension activates through openWith, renders and streams a turn; in the hub's empty window sending is refused until C1 supplies a folder. The Windows run is open |
-| S3 | Open | Static part: the URI scheme and the new-chat resource (F6, F7) changed the design of `new` (step 3). On reh-web (Linux): different URIs give separate tabs, the same URI focuses, and `?agentHubPending=` gives one tab per pending chat that renders and completes a turn; a later `open` by `local/<id>` of a chat started in a new-chat tab probably duplicates it, so `open` must reveal the bound tab. The `Tab.input` shapes and the Windows run are open |
-| S4 | Static done | The cwd comes from the panel's project, not from host-built params (F30); C1 corrected. The run checks (`pwd` in two chats, nothing new under `Documents\Codex`, prewarm not shared across folders) are open |
+| S2 | **Done** (Windows run) | The Codex tab renders in the dev hub and `codex.exe` starts when it is needed; in the empty window sending is refused ("Please open a folder or workspace to continue") until C1; with C1 a turn streams. The "Finish Windows setup to continue" banner (`windowsSandbox/readiness` `notConfigured`) does not block sending in read-only mode |
+| S3 | **Done** (Windows run) | Three new chats (A, A, B) give three tabs and three threads. `Tab.input` is `TabInputCustom`, viewType `chatgpt.conversationEditor`, uri `openai-codex://route/extension/panel/new?agentHubPending%3D<id>` (the `=` encoded). `openWith` of the same pending URI again opens no tab and resolves no editor. `local/<id>` opens an existing chat and loads it (`thread/turns/list`, `thread/resume`) |
+| S4 | **Done** (Windows run) | C1 as four per-panel fakes (see C1) makes a chat send in the hub's empty window; `pwd` after approval prints each panel's own folder (A, A, B); three different prewarmed threads; nothing under `Documents\Codex` |
 | S5 | **Done** (run) | Ids are UUIDv7 minted at `thread/start`; the rollout appears only at the first `turn/start`; a never-messaged thread leaves no rollout (F23, F28). Static: the prewarm (F29) moves binding to the first `turn/start` |
-| S6 | Static done | Webview-as-client routing, wire ids, notification fan-out, the provider API and the anchors for C2 (F12; "Vendoring" C2). The notification names and ThreadStatus transitions were also seen in the run. Run-time logging in the hub is open |
-| S7 | Static + run done | Closing a tab does not stop a thread; `turn/interrupt` stops a turn and writes `turn_aborted`; `thread/unsubscribe` keeps the thread loaded with its lock (F31). The unload delay is about 60 s on Linux (`thread_unload_delay_secs`); on Windows it is open; `thread/stop` does not exist in 0.177.4 |
-| S8 | Linux run done | Lock files: names, 0 bytes, no pid, flock held while loaded, deleted on archive and clean exit, left after a kill (F21); no registry (F22); a second writer is refused (F32). The Windows lock kind, whether `fs.stat` / `fs.readFile` can tell a held lock, and `codex.exe` command lines are open; D44 revised |
+| S6 | **Done** (Windows run) | The panel tie: `subscribe` → `open()` → `manager`, then `prewarmConversation` / `startConversation` per panel (F12). Wire ids carry no panel, so the tie is only at the per-panel service object; C2 rewritten |
+| S7 | **Done** (Linux and Windows run) | Closing a tab does not stop a thread; `turn/interrupt` stops a turn and writes `turn_aborted`; `thread/unsubscribe` keeps the thread loaded with its lock for 60.0 s on Windows, then `thread/closed` (F31); `thread/stop` does not exist in 0.177.4 |
+| S8 | **Done** (Linux and Windows run) | Lock files as on Linux; on Windows a held lock reads `EBUSY`, a stale one reads fine, an unloaded thread's lock is deleted (F21); a second writer is refused (F32); the app-server's command line names no thread. A killed app-server: the open chat shows "ChatGPT hit a snag", a new chat "We couldn't load your account", and no app-server comes back on its own (the hub must recover, e.g. by reloading the editor). Second desktop VS Code and `handle.exe` not run |
 | S9 | Linux run done | Record shape and types (F17), what is and is not written (F19), the error as a `task_complete` field, `Z` timestamps, the local file-name time (F14), `source` always `vscode` for an app-server (F18), archive moves the file flat (F16). Open: a real extension chat on Windows (path spelling of `cwd`), `.zst` ageing, approval records. Electron 45.6.1 has zstd (F27) |
-| S10 | Static part done | Three sign-in flows through `account/login/start`, `open-in-browser` → `openExternal`, no callback forwarding (F24). The browser round trip from the hub is a Windows run |
+| S10 | **Done** (Windows run, owner present) | Three sign-in flows through `account/login/start`, `open-in-browser` → `openExternal`, no callback forwarding (F24). From the dev hub, with a fresh Codex home, the owner signed in with ChatGPT from a Codex chat: `account/login/start` to `account/login/completed` in 8.5 s, the system browser round trip working from the embedded window with no hub change; a real reply followed 2 s after sending, in the hub folder. Codex then wrote `[projects.'<folder>'] trust_level = "trusted"` into its own `config.toml` (Codex writing its home, not the hub). The tap logged the account replies, auth tokens included: the M3 tap must never log a request or response body |
 | S11 | Static part done | What is gated on `remoteName` (see C6), including the `SHELL` probe that can rewrite `CODEX_HOME` (F13). The webview was not searched |
 | S12 | Static done | The file-open site `A1.open` and the C5 splice |
-| S13 | Partly | Diffs, plans and settings are `chatgpt.panelView` webview panels, not diff editors. Approvals are open |
-| S14 | Open | |
+| S13 | **Done** (Windows run) | Diffs, plans and settings are `chatgpt.panelView` webview panels, not diff editors. A command approval is a card inside the chat ("Allow ChatGPT to run this command?", Deny with Esc, Allow once with Enter, more in a dropdown), so `keepTab` has no Codex diff scheme to keep. Restored tabs: every start restores the editor's saved Codex tabs, closing them at run time does not prevent it, and each is resolved before the helper activates; a restored `local/<id>` tab sent no `thread/resume` before `onHello` closed it, and its thread stayed unloaded |
+| S14 | **Done** (Windows run) | See F26. **The hub's helper token reaches Codex's commands** when Codex spawns before the helper scrubs the environment; C2 must strip `AGENT_HUB_*` in the spawn environment itself |
 | S15 | **Done** (run, and the extension's code) | `session_index.jsonl` holds every name set with `thread/name/set`, which the extension uses for its generated or provisional titles; `state_5` `threads.title` only mirrors the first message (F20); TUI and exec threads fall back to the first prompt |
-| S16–S19 | Open | S18's question changed: the extension no longer activates until M3, so an idle hub runs no `codex.exe`. A Linux run measured activation at about +75 MB in the extension host plus 73–88 MB for the app-server, so D45 holds |
+| S17 | **Done** (Windows run) | In the chat: "Chat actions" (Rename, Copy, Archive), "Recent chats. N in progress" (lists chats), "New chat", "More actions" on a reply ("Branch in new chat", a fork), "Edit message", "Copy message", "Select where to run the chat" (Work locally), "Change permissions", the model picker, "Turn off IDE context", "Add files and more", "Send", the banner's "Continue", and a settings gear with no aria-label. New chat, Recent chats and Branch start or list chats outside the hub (C4) |
+| S18 | **Done** (Windows run) | Working set / private MB: hub idle, Codex never used: extension host 75/88, no `codex.exe`; one chat: 152/151 plus `codex.exe` 99/35; five chats: 192/196 plus 112/46. D45 holds |
+| S16 | **Done** (Windows run, owner present; not on a clean VM) | The chat's "Finish Windows setup" banner → Continue → UAC → `codex-windows-sandbox-setup.exe` elevated for about a second: local users `CodexSandboxOffline` and `CodexSandboxOnline`, group `CodexSandboxUsers`, four firewall block rules for the offline user, `[windows] sandbox = "elevated"` in `config.toml`, `<CODEX_HOME>\.sandbox\setup_marker.json` and `.sandbox-secrets\sandbox_users.json`. Then a non-elevated run (about 2.5 min) gives `CodexSandboxUsers` inherited read-and-execute on 46 entries of the user profile, which is the lag the user feels; `windowsSandbox/readiness` then reads `ready`. This is what Codex does for every Windows user who accepts the setup, in VS Code or the CLI too: **owner (2026-12-13): acceptable as Codex does it; document it and keep the banner.** A user who set it up with the CLI or VS Code before already has it. Not tested: quitting the hub during the setup; a clean VM |
+| S19 | Open | Not run |
 
 Also found, not asked by a spike: the extension's telemetry and Sentry (F33), and the webview's ability to run any
 command, reload the whole window and open threads in new tabs (F34, C4).
@@ -842,7 +898,7 @@ Run `npm run test:changed -- main` from PowerShell while working; before the PR,
 - *(built)* `test/main/ipcInput.test.ts`: per-agent `attachable`; `{items, failed}`; Codex never scanned while not
   available.
 - `test/shared/agents.test.ts`: `startableAgent(id, status)` across ready, starting, missing, failed and unknown; the
-  "Coming soon" pin becomes status-driven.
+  "Coming soon" pin became status-driven (built in M3).
 - *(built)* `test/main/state.test.ts`: an unknown agent is kept, not rewritten.
 - `test/main/processTree.test.ts`: `codex.exe` is a boundary; owner kind by ancestors (Code.exe, Cursor.exe → editor;
   pwsh → other).
@@ -895,8 +951,9 @@ a bump also re-runs S2, S3, S4 and S6.
   hub first, then in VS Code, gives one dual-open message.
 - X7: sign-in from a fresh `CODEX_HOME` opens the system browser and completes; with an existing CLI login nothing is
   asked; with 1455 taken it falls back to 1457; with both taken, Codex's own error shows.
-- X8 (on bump): no way inside the editor opens or starts a Codex chat (new chat, history, fork, sidebar, Ctrl+N,
-  palette, native chat sessions); no Codex sidebar or secondary sidebar ever shows.
+- X8 (on bump): no way inside the editor starts a Codex chat outside the hub (new chat, sidebar, Ctrl+N, palette,
+  native chat sessions); Recent chats and Branch in new chat open only through the hub (X19–X22); no Codex sidebar or
+  secondary sidebar ever shows.
 - X9: a file link in a Codex chat opens in desktop VS Code at the line (if C5 ships).
 - X10: Close Open Files keeps Codex chats and a pending Codex approval.
 - X11: Reload Editor and Quit ask about a busy Codex chat, including one whose row was detached.
@@ -915,6 +972,15 @@ a bump also re-runs S2, S3, S4 and S6.
 - X18: the first start after a new stamp copies nothing; copies an earlier version left in
   `%APPDATA%\Agent Hub\server\extensions-*` are removed, `claude.exe` runs from the install folder's
   `vendor\extensions`, and an update with a chat running installs. In `docs/verification.md` as check 17c.
+- X19 (on bump): Recent chats → a chat open in another hub tab, including one started from New Session: the hub
+  selects it and brings its tab forward; no second tab opens.
+- X20: Recent chats → a chat the hub does not hold, from another folder: a row is added and the chat opens in that
+  folder (`pwd`); a sub-agent chat, if the menu lists one, gives the "cannot be opened" notice.
+- X21: Recent chats → a CLI chat started with `--yolo`: the hub asks first; Cancel opens nothing; Open adds and opens
+  it. A chat open in desktop VS Code is refused and one in a console warns (D44), as from the hub's list.
+- X22 (on bump): Branch in new chat on a reply: the branch opens as a hub chat in its own tab, in the same folder, and
+  the original tab stays; what "View all" in the Recent chats menu shows inside a panel, and that its rows behave as
+  in X19–X21.
 - Existing checks to update: 4 and 14 (rows and Attach carry either icon), 4a (Codex is pickable when ready, shows its
   status when not).
 

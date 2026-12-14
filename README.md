@@ -5,26 +5,28 @@
 
 # MindStack Agent Hub
 
-Control Claude Code across all your workspaces from one window.
+Control Claude Code and Codex across all your workspaces from one window.
 
-Agent Hub is a Windows desktop app that lists your Claude Code chats from every local workspace and lets you
+Agent Hub is a Windows desktop app that lists your Claude Code and Codex chats from every local workspace and lets you
 run several at once, switching between them with one click. The chats are the same ones you see in VS Code and
-the CLI, rendered by the Claude Code extension itself: the hub ships its own VSCodium and its own copy of the
-extension, so you get streaming, thinking, slash commands, settings, diffs and dictation as they are.
+the CLI, rendered by the Claude Code or the Codex extension itself: the hub ships its own VSCodium and its own copy of
+each extension, so you get streaming, thinking, slash commands, settings and diffs as they are (dictation in Claude chats).
 
 - **Deliberately simple.** The hub has no agent features of its own. Models, tools, permissions, memory and slash
-  commands stay with Claude Code; the hub only shows your chats and their state in one place.
+  commands stay with Claude Code and Codex; the hub only shows your chats and their state in one place.
 - **Not tied to one login.** The hub has no account. Chats run under whatever account `claude.exe` is signed in
-  to, and the history is Claude Code's local files (`~\.claude`).
+  to, and the history is Claude Code's local files (`~\.claude`). Codex chats run under the account of your Codex home
+  (`~\.codex`, or `CODEX_HOME`); you sign in inside the Codex chat.
 
-"Claude" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic or
-Microsoft.
+"Claude", "Codex" and "VS Code" are used only to describe what Agent Hub works with; it is not made by Anthropic,
+OpenAI or Microsoft.
 
 ## Install
 
-You need Windows 10 or 11 and a Claude account. Everything else comes with the installer, Claude Code too: the
-Claude extension brings its own `claude.exe`. If you already use Claude Code, the hub shares its sign-in and
-chats (`~\.claude`). VS Code is optional: only **Open Folder in VS Code** uses it.
+You need Windows 10 or 11 and a Claude account, a ChatGPT or OpenAI account for Codex chats, or both. Everything else comes
+with the installer, the agents too: the Claude extension brings its own `claude.exe` and the Codex extension its own
+`codex.exe`. If you already use Claude Code or Codex, the hub shares their sign-in and chats (`~\.claude`, `~\.codex`). VS Code
+is optional: only **Open Folder in VS Code** and file links in Claude chats use it.
 
 1. Download **`MindStack-Agent-Hub-Setup-<version>.exe`** from the
    [latest release](https://github.com/MindStack-s-r-o/Agent-Hub/releases/latest).
@@ -35,17 +37,20 @@ The hub updates itself: it downloads new versions in the background and installs
 Update** or the next time you quit.
 
 To uninstall: Windows Settings → Apps → **MindStack Agent Hub**. Your hub data in `%APPDATA%\Agent Hub` stays;
-delete it by hand if you want. Your chats in `~\.claude` are never touched.
+delete it by hand if you want. Your chats in `~\.claude` and `~\.codex` are never touched.
 
 ## How it works
 
-The hub runs the bundled, version-locked VSCodium web server (with the Claude extension) on `127.0.0.1` and
-embeds one editor window in which all chats run, each in its own folder. A chat's state comes from Claude Code's
-own files. Your normal VS Code is never changed, and the hub won't open a chat that is already open elsewhere.
+The hub runs the bundled, version-locked VSCodium web server (with the Claude and Codex extensions) on `127.0.0.1` and
+embeds one editor window in which all chats run, each in its own folder. A Claude chat's state comes from Claude Code's
+own files; a Codex chat's from the Codex process the hub runs for its window, through a patch of the extension. Codex
+starts with your first Codex chat, not before. Your normal VS Code is never changed, and the hub won't open a chat that is
+already open in another editor (a chat running in a terminal gets a warning).
 
 Data lives in `%APPDATA%\Agent Hub\` (`%APPDATA%\Agent Hub Dev\` for a development build): `state.json` (chat
 list and preferences), `server\` (the embedded editor's data), `serve.log`, `update.log`. The hub only reads
-`~\.claude`; it never writes there.
+`~\.claude` and your Codex home; it never writes there (it reads a Codex chat's lock file once, to tell whether another
+process holds the chat).
 
 ## Security notes
 
@@ -63,7 +68,18 @@ list and preferences), `server\` (the embedded editor's data), `serve.log`, `upd
 - Windows only.
 - The Claude extension's commands, session files and registry are undocumented and may change. The extension is
   pinned, so a change shows up as a failing `npm run vendor` on a bump, never at run time.
-- Memory: one editor window plus about 250 MB per running chat.
+- Memory: one editor window plus about 250 MB per running Claude chat. Codex chats share one `codex.exe` (about 100 MB), and
+  each further chat adds little.
+- Codex's Windows sandbox setup is Codex's own, not the hub's. The first time a Codex chat needs it, Codex's extension shows
+  "Finish Windows setup to continue" and, on Continue, asks for administrator rights once. It then leaves two local users
+  (`CodexSandboxOffline`, `CodexSandboxOnline`), the group `CodexSandboxUsers`, four Windows Firewall block rules for the
+  offline user, and read access for that group on parts of your user profile (a step that takes a few minutes and runs without
+  administrator rights). Codex makes the same setup in VS Code and in its CLI, and it stays on the machine after you uninstall
+  the hub; the hub neither runs it nor changes it.
+- Codex chats that ran with full access (no approvals, no sandbox) are not listed in Attach; they open only from Codex's
+  Recent chats, after a question.
+- File links in a Codex chat open in the embedded editor, not in VS Code.
+- An older hub reading the same `state.json` (the roaming `%APPDATA%\Agent Hub`) sends Codex chats to Claude.
 
 ## Development
 
@@ -91,7 +107,7 @@ packaged app without installing it.
 extension. Change a pin, run `npm run vendor`, `npm test`, then the "on bump" checks in
 [docs/verification.md](docs/verification.md). Each extension is patched at vendor time by its patcher: Claude's by
 `scripts/patches.mjs` (dictation, streaming, folder per chat, no chat opening from inside the editor, SDK chats
-listed), Codex's by `scripts/patchesCodex.mjs` (no chat opening or chat list from inside the editor); a patch that no
+listed), Codex's by `scripts/patchesCodex.mjs` (folder per chat, a tap on its app-server, no chat opening or chat list from inside the editor); a patch that no
 longer fits fails the build with its name: fix the patch, don't bump around it.
 
 **Releasing:** bump `version` in `package.json` in a pull request and merge it. When the tests pass on `main`, the

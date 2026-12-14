@@ -2,7 +2,8 @@ import { folderKey } from '../shared/paths.js';
 import type { AgentId } from '../shared/agents.js';
 import type { RunningSession, SessionMeta } from '../shared/types.js';
 
-export interface PendingChat { pendingId: string; folder: string; agent: AgentId; requestedAt: number }
+// placed: the helper's `new` answered, so its tab exists (set for every agent, used for Codex's pending chats only).
+export interface PendingChat { pendingId: string; folder: string; agent: AgentId; requestedAt: number; placed?: boolean }
 
 /**
  * Whether Claude's sources (its registry and its transcripts) may bind this pending chat: only a Claude one. A chat of

@@ -48,9 +48,10 @@ export function buildCleanEnv(): Record<string, string> {
 }
 
 // What the vendored server and its extension host must not inherit: the markers of a parent editor, Claude session or
-// Electron app. The user's own NODE_* (NODE_EXTRA_CA_CERTS, NODE_OPTIONS) and CLAUDE_CODE_* configuration (git-bash path,
-// Bedrock/Vertex switches) stay. Case-insensitive like Windows.
-const SERVER_DROP = /^(VSCODE_|ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$)/i;
+// Electron app, plus SHELL (a parent Git Bash's) and a parent Codex session's ids and sandbox flags. The user's own NODE_*
+// (NODE_EXTRA_CA_CERTS, NODE_OPTIONS), CLAUDE_CODE_* configuration (git-bash path, Bedrock/Vertex switches), CODEX_HOME,
+// OPENAI_* and proxies stay. Case-insensitive like Windows.
+const SERVER_DROP = /^(VSCODE_|ELECTRON_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$|SHELL$|CODEX_(THREAD_ID|SESSION_ID|TOOL_CALL_ID|PERMISSION_PROFILE|SANDBOX\w*|CI|VERSION|INTERNAL_ORIGINATOR_OVERRIDE|APPLY_PATCH_\w*)$)/i;
 export function dropServerVars(env: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([k]) => !SERVER_DROP.test(k)));
 }

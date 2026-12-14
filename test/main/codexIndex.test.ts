@@ -6,6 +6,7 @@ import path from 'node:path';
 import { CodexIndex } from '../../src/main/codexIndex.js';
 import { attachCandidates } from '../../src/main/ipcInput.js';
 import { codexHome } from '../../src/main/paths.js';
+import { codexHomeAsking } from './codexHome.js';
 
 // The hub must never open a SQLite database in the Codex home (opening a WAL database can create its -shm).
 const sqliteOpened = vi.hoisted(() => [] as string[]);
@@ -40,9 +41,28 @@ describe('CodexIndex', () => {
     expect(all.find((m) => m.sessionId === ERRORS)).toMatchObject({ title: 'FAIL500: this request will get HTTP 500', cwd: 'C:\\Repos\\other' });
   });
 
-  it('offers to Attach only extension and CLI chats: not exec runs, not archived threads', async () => {
-    const offered = attachCandidates(await new CodexIndex(HOME).scanAll(), new Set([ABORTED]));
+  it('offers to Attach only extension and CLI chats that did not run with full access: not exec runs, not archived threads', async () => {
+    // every thread in the fixture ran with approval `never` and no sandbox
+    expect(attachCandidates(await new CodexIndex(HOME).scanAll(), new Set())).toEqual([]);
+    const home = await codexHomeAsking([KILLED, NAMED, ERRORS, ABORTED, EXEC]);
+    const offered = attachCandidates(await new CodexIndex(home).scanAll(), new Set([ABORTED]));
     expect(offered.map((m) => m.sessionId)).toEqual([KILLED, NAMED, ERRORS]);
+  });
+
+  it('counts a corrupt .zst as unreadable and lists the rest', async () => {
+    const dir = await tmp();
+    await fsp.cp(HOME, dir, { recursive: true });
+    const idx = new CodexIndex(dir);
+    expect(idx.lastUnreadable).toBe(0);
+    expect((await idx.scanAll()).map((m) => m.sessionId)).toEqual([KILLED, NAMED, ERRORS, ABORTED, EXEC]);
+    expect(idx.lastUnreadable).toBe(0);
+    const bad = path.join(dir, 'sessions', '2026', '12', '13', 'rollout-2026-12-13T21-40-00-01a26f6a-1111-7000-8000-000000000000.jsonl.zst');
+    await fsp.writeFile(bad, 'not zstd');
+    expect((await idx.scanAll()).map((m) => m.sessionId)).toEqual([KILLED, NAMED, ERRORS, ABORTED, EXEC]);
+    expect(idx.lastUnreadable).toBe(1);
+    await fsp.rm(bad);
+    await idx.scanAll();
+    expect(idx.lastUnreadable).toBe(0);
   });
 
   it('meta finds a chat by id, an archived one too, and nothing for an unknown id', async () => {

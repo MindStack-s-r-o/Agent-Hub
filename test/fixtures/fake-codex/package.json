@@ -1,0 +1,18 @@
+{
+  "name": "chatgpt",
+  "displayName": "Fake Codex (e2e)",
+  "description": "Stands in for the OpenAI Codex extension in the hub's end-to-end test.",
+  "version": "0.0.1",
+  "publisher": "openai",
+  "engines": { "vscode": "^1.94.0" },
+  "activationEvents": ["onCustomEditor:chatgpt.conversationEditor"],
+  "extensionDependencies": ["mindstack.agent-hub-helper"],
+  "extensionKind": ["workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "main": "./extension.js",
+  "contributes": {
+    "customEditors": [
+      { "viewType": "chatgpt.conversationEditor", "displayName": "Codex Chat", "priority": "default", "selector": [{ "filenamePattern": "openai-codex:/**/*" }] }
+    ]
+  }
+}

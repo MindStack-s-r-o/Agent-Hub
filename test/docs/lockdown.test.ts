@@ -17,4 +17,8 @@ describe('docs/lockdown.md', () => {
   it('every hidden Codex command is documented', () => {
     expect(CODEX_HIDDEN_COMMANDS.filter((n) => !doc.includes(`\`chatgpt.${n}\``))).toEqual([]);
   });
+  it('describes the Codex cleanup on hello and what Close Open Files keeps', () => {
+    const section = doc.slice(doc.indexOf('## 8.'), doc.indexOf('## Left on purpose'));
+    for (const word of ['thread/loaded/list', 'thread/unsubscribe', 'workbench.action.closeAuxiliaryBar', 'isCodexTabInput', 'chatgpt.conversationEditor', 'chatgpt.panelView']) expect(section, word).toContain(word);
+  });
 });

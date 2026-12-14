@@ -72,7 +72,7 @@ export function createFolderHook(o: FolderHookOptions) {
     async openNew(folder: string, open: () => PromiseLike<unknown>): Promise<void> {
       expected = folder;
       try { await open(); } catch (e) { expected = undefined; throw e; }
-      if (this.takeNewUnused()) throw new Error('Claude did not take folder ' + folder);
+      if (this.takeNewUnused()) throw new Error('The chat did not take folder ' + folder);
     },
     helloSeen(): void { hello = true; },
   };

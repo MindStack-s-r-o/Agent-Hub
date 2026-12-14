@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mac, verifyMac, isUuid, replyMac, helloMac, verifyHelloMac, verifyReplyMac } from '../../src/shared/protocol.js';
+import { mac, verifyMac, isUuid, replyMac, helloMac, verifyHelloMac, verifyReplyMac, validAgentStatuses, MAX_ERROR } from '../../src/shared/protocol.js';
 
 describe('protocol', () => {
   it('verifyMac accepts the right mac only, false on length mismatch', () => {
@@ -34,5 +34,17 @@ describe('protocol', () => {
     expect(verifyReplyMac('t', 'a', replyMac('t', 'b'))).toBe(false);
     expect(verifyReplyMac('t', 'a', helloMac('t', 'a', 'b'))).toBe(false);
     expect(verifyReplyMac('t', 'a', mac('t', 'a'))).toBe(false);
+  });
+  it("validAgentStatuses accepts the helper's report and refuses a bad state, an unknown agent, a duplicate, a long error", () => {
+    const claude = { id: 'claude', version: '2.1.0', state: 'ready' };
+    const codex = { id: 'codex', version: null, state: 'missing' };
+    expect(validAgentStatuses([claude, codex])).toBe(true);
+    expect(validAgentStatuses([{ ...codex, state: 'failed', error: 'x'.repeat(MAX_ERROR), canReload: true }])).toBe(true);
+    for (const bad of [
+      [], 'x', null, [null], [{ ...claude, state: 'weird' }], [{ ...claude, id: 'gemini' }], [claude, claude],
+      [{ ...claude, version: 'v'.repeat(65) }], [{ ...claude, version: 2 }], [{ id: 'claude', state: 'ready' }],
+      [{ ...claude, error: 'x'.repeat(MAX_ERROR + 1) }], [{ ...claude, error: 3 }], [{ ...claude, canReload: 'yes' }],
+      Array.from({ length: 9 }, () => claude),
+    ]) expect(validAgentStatuses(bad)).toBe(false);
   });
 });

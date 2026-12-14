@@ -29,6 +29,10 @@ describe('writeMachineSettings', () => {
     expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual({ 'editor.fontSize': 15, ...MACHINE_SETTINGS });
   });
 
+  it('keeps Codex from opening on start', () => {
+    expect(MACHINE_SETTINGS['chatgpt.openOnStartup']).toBe(false);
+  });
+
   it('creates a missing file', async () => {
     await writeMachineSettings(tmp);
     expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual(MACHINE_SETTINGS);

@@ -1,41 +1,19 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHelperClient } from './client.js';
-import { createFolderHook } from './folders.js';
+import { createClaudeAgent } from './agents/claude.js';
+import { createCodexAgent, isCodexTabInput } from './agents/codex.js';
 import { createTerminals } from './terminals.js';
-import type { TabInfo } from '../../src/shared/types.js';
-import { agentInfo } from '../../src/shared/agents.js';
-import type { CmdArgs, EndChatResult, OpenResult } from '../../src/shared/protocol.js';
+import { settleEach } from './settle.js';
+import type { AgentStatus, CmdArgs } from '../../src/shared/protocol.js';
 
-const HEAD_BYTES = 16 * 1024;
-const readHead = (file: string): string | null => {
-  const fd = fs.openSync(file, 'r');
-  try {
-    const buf = Buffer.alloc(HEAD_BYTES);
-    return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, HEAD_BYTES, 0));
-  } finally { fs.closeSync(fd); }
-};
-
-const isClaudeTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('claudeVSCodePanel');
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
-const claudeTabs = () => allTabs().filter(isClaudeTab);
-// Close Open Files keeps chats, terminals and pending permission diffs (closing one rejects the edit; answered, it closes itself).
-// The extension's own test for a proposed edit (its panel's diffs and the CLI's through its IDE server); the vendor build fails
-// when either scheme is gone (DIFF_SCHEMES in scripts/patches.mjs).
-const DIFF_SCHEMES = ['_claude_vscode_fs_right', '_claude_fs_right'];
-const keepTab = (t: vscode.Tab) => isClaudeTab(t) || t.input instanceof vscode.TabInputTerminal
-  || (t.input instanceof vscode.TabInputTextDiff && DIFF_SCHEMES.includes(t.input.modified.scheme));
-const tabInfos = (): TabInfo[] =>
-  vscode.window.tabGroups.all.flatMap((g) => g.tabs.filter(isClaudeTab).map((t) => ({ label: t.label, active: t.isActive, column: g.viewColumn })));
-// The client has checked that open, new and close name a known agent; only Claude's chats run here so far.
-const claudeOnly = (a: CmdArgs | undefined) => {
-  if (a?.agent !== 'claude') throw new Error(`${a?.agent ? agentInfo(a.agent).label : 'These'} chats cannot run in this editor yet`);
+const agentStatus = (id: 'claude' | 'codex', extensionId: string): AgentStatus => {
+  const version = vscode.extensions.getExtension(extensionId)?.packageJSON?.version;
+  return { id, version: typeof version === 'string' ? version : null, state: typeof version === 'string' ? 'ready' : 'missing' };
 };
-const openClaude = (sessionId: string | undefined) =>
-  vscode.commands.executeCommand('claude-vscode.editor.open', sessionId, undefined, undefined, undefined, undefined, { programmatic: 'pin-to-panel' });
 
 export function activate(context: vscode.ExtensionContext): void {
   // The hub puts its helper channel into the editor server's environment; without it there is nothing to connect to.
@@ -51,14 +29,49 @@ export function activate(context: vscode.ExtensionContext): void {
     return;
   }
 
-  const dbgFile = path.join(path.dirname(noFolder), 'stop-debug.log'); // [DEBUG-st0p]
-  const dbg = (what: string) => { try { if ((fs.statSync(dbgFile, { throwIfNoEntry: false })?.size ?? 0) > 5_000_000) fs.renameSync(dbgFile, dbgFile.replace(/\.log$/, '.old.log')); fs.appendFileSync(dbgFile, `${new Date().toISOString()} ${what} ${JSON.stringify(tabInfos())}\n`); } catch { /* [DEBUG-st0p] */ } };
-
-  const closeAllClaude = async () => {
-    const tabs = claudeTabs();
-    await vscode.window.tabGroups.close(tabs);
-    return tabs.length;
+  // One group holds every chat, so the hub shows one at a time: Claude would split one off beside a Codex tab, Codex opens in the active group.
+  const isCodexChat = (t: vscode.Tab): t is vscode.Tab & { input: vscode.TabInputCustom } => t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor');
+  const isChatTab = (t: vscode.Tab) => claude.isTab(t) || isCodexChat(t);
+  const chatColumn = () => vscode.window.tabGroups.all.find((g) => g.tabs.some(isChatTab))?.viewColumn;
+  const claude = createClaudeAgent({
+    noFolder,
+    chatColumn,
+    claudeDir: path.join(os.homedir(), '.claude'),
+    report: (sessionId) => client.strayPanel(sessionId),
+    openFile: (file, line, folder, raw, sessionId) => client.openFile(folder, file, line, raw, sessionId),
+    panelSession: (sessionId, left, leftAlive) => client.panelSession(sessionId, left, leftAlive),
+    openChat: (sessionId) => client.openChat(sessionId),
+  });
+  // Codex's chats are editor tabs of its custom editor; the client has checked that its commands carry the ids they need.
+  const codex = createCodexAgent({
+    noFolder,
+    openWith: async (uri) => {
+      const viewColumn = chatColumn();
+      await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse(uri), 'chatgpt.conversationEditor', { preview: false, ...(viewColumn ? { viewColumn } : {}) });
+    },
+    tabs: () => allTabs().filter(isCodexChat).map((t) => ({ uri: t.input.uri.toString(), close: async () => { await vscode.window.tabGroups.close(t); } })),
+    extension: () => {
+      const version = vscode.extensions.getExtension('openai.chatgpt')?.packageJSON?.version;
+      return typeof version === 'string' ? { version } : undefined;
+    },
+    client: {
+      openChat: (...a) => client.openChat(...a), agentLive: (...a) => client.agentLive(...a), chatStarted: (...a) => client.chatStarted(...a), agentStatus: (...a) => client.agentStatus(...a),
+      strayPanel: (...a) => client.strayPanel(...a), reloadEditor: () => client.reloadEditor(), refusedOpen: () => client.refusedOpen(),
+    },
+    claudeStatus: () => agentStatus('claude', 'anthropic.claude-code'),
+    log: (m) => console.warn('agent-hub-helper: codex: ' + m),
+  });
+  // Installed before the client connects and before Codex activates (the helper is its dependency): the patched Codex calls these hooks.
+  (globalThis as { __agentHubCodex?: unknown }).__agentHubCodex = codex.hooks;
+  const codexCmds = {
+    open: (a: CmdArgs) => codex.open(a.sessionId!, a.folder!),
+    new: (a: CmdArgs) => codex.newChat(a.folder!, a.pendingId!),
+    close: (a: CmdArgs) => codex.close(a.sessionId!),
   };
+  const agentOf = (a: CmdArgs | undefined) => (a?.agent === 'codex' ? codexCmds : claude);
+  const keepTab = (t: vscode.Tab) => claude.keepTab(t) || t.input instanceof vscode.TabInputTerminal
+    || ((t.input instanceof vscode.TabInputCustom || t.input instanceof vscode.TabInputWebview) && isCodexTabInput(t.input));
+  const closeAllChats = async () => (await claude.closeAll()) + (await codex.closeTabs());
 
   // The editors the extension opens beside the chats (memory files, tool output, previews): with tabs hidden nothing else closes them.
   // Not awaited: a dirty editor's save prompt would block the command queue.
@@ -66,49 +79,6 @@ export function activate(context: vscode.ExtensionContext): void {
     const tabs = allTabs().filter((t) => !keepTab(t));
     vscode.window.tabGroups.close(tabs).then(undefined, (e) => console.error('agent-hub-helper: closing files failed:', e));
     return tabs.length;
-  };
-
-  // Closes the chat's own panel (the session-panel patch), which ends its claude.exe like the tab's x.
-  // Fallback when Claude has no panel bound to the id: open it, then close the focused column's tab.
-  // shortcut: the fallback trusts that the open has made the chat active (the reveal can land late), use the panel lookup.
-  const close = async (sessionId: string) => {
-    const panelOf = (globalThis as { __agentHubPanel?: (s: string) => { dispose(): void } | undefined }).__agentHubPanel;
-    let panel = panelOf?.(sessionId);
-    if (!panel) {
-      await openClaude(sessionId);
-      panel = panelOf?.(sessionId);
-    }
-    if (panel) {
-      dbg(`close ${sessionId} panel tabs=`); // [DEBUG-st0p]
-      panel.dispose();
-      return 1;
-    }
-    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    dbg(`close ${sessionId} fallback closing=${JSON.stringify(tab?.label)} tabs=`); // [DEBUG-st0p]
-    if (!tab || !isClaudeTab(tab)) return 0;
-    await vscode.window.tabGroups.close(tab);
-    return 1;
-  };
-
-  // Hook the patched Claude extension calls (via globalThis) for each panel it creates, to learn the chat's folder.
-  const hook = createFolderHook({
-    noFolder,
-    claudeDir: path.join(os.homedir(), '.claude'),
-    report: (sessionId) => client.strayPanel(sessionId),
-    exists: fs.existsSync,
-    readHead,
-  });
-  (globalThis as { __agentHubCwd?: unknown }).__agentHubCwd = hook.cwdFor;
-  // The patched open_file request hands file links here (path, line, the chat's folder); the hub opens desktop VS Code.
-  (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = (file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown) =>
-    client.openFile(folder, file, line, raw, sessionId);
-  // The patched Claude extension reports panel chat switches and picks of a chat open elsewhere; it must never see a throw.
-  const g = globalThis as { __agentHubPanelSession?: unknown; __agentHubOpenChat?: unknown; __agentHubEndChat?: (s: string) => Promise<EndChatResult>; __agentHubHeldElsewhere?: (s: string) => boolean };
-  g.__agentHubPanelSession = (sessionId: unknown, left: unknown, leftAlive: unknown) => {
-    try { client.panelSession(sessionId, left, leftAlive); } catch (e) { console.warn('agent-hub-helper: panel report failed:', e); }
-  };
-  g.__agentHubOpenChat = (sessionId: unknown) => {
-    try { client.openChat(sessionId); } catch (e) { console.warn('agent-hub-helper: chat open failed:', e); }
   };
 
   const terminals = createTerminals<vscode.Terminal>({
@@ -125,28 +95,12 @@ export function activate(context: vscode.ExtensionContext): void {
     token,
     windowId: randomUUID(),
     handlers: {
-      open: async (args) => {
-        claudeOnly(args);
-        if (args?.sessionId && args.folder) hook.remember(args.sessionId, args.folder);
-        dbg(`open ${args?.sessionId} before tabs=`); // [DEBUG-st0p]
-        await openClaude(args?.sessionId);
-        dbg(`open ${args?.sessionId} after tabs=`); // [DEBUG-st0p]
-        // The extension reveals a panel that already shows the chat instead of opening a second one: the hub must know.
-        return { held: !!args?.sessionId && g.__agentHubHeldElsewhere?.(args.sessionId) === true } satisfies OpenResult;
-      },
-      new: async (args) => {
-        claudeOnly(args);
-        if (!args?.folder) throw new Error('new: folder is required');
-        await hook.openNew(args.folder, () => openClaude(undefined));
-      },
-      closeAllClaude,
+      open: async (a) => agentOf(a).open(a!),
+      new: async (a) => agentOf(a).new(a!),
+      closeAllChats,
       closeFiles,
-      close: async (a) => {
-        claudeOnly(a);
-        if (a?.folder) hook.remember(a.sessionId!, a.folder);
-        return close(a!.sessionId!);
-      },
-      listTabs: async () => tabInfos(),
+      close: async (a) => agentOf(a).close(a!),
+      listTabs: async () => claude.tabInfos(),
       // The client has validated the args of each terminal command.
       terminal: async (a) => terminals.open(a!.sessionId!, a!.folder!),
       showTerminal: (a) => terminals.show(a!.sessionId, a!.visible!),
@@ -154,24 +108,26 @@ export function activate(context: vscode.ExtensionContext): void {
       closeAllTerminals: async () => terminals.closeAll(),
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
-      // 'current' without the patch: the hub then falls back to `close`, which disposes the whole panel.
-      endChat: async (a): Promise<EndChatResult> => g.__agentHubEndChat ? g.__agentHubEndChat(a!.sessionId!) : 'current',
+      endChat: async (a) => claude.endChat(a!.sessionId!), // Claude only: only its panels switch chats
     },
+    agents: () => [agentStatus('claude', 'anthropic.claude-code'), codex.status()],
     onHello: () => {
-      hook.helloSeen();
+      claude.helloSeen();
       if (setupDone) return;
       setupDone = true; // restored tabs/sidebar only need clearing once per window
       return (async () => {
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         await vscode.commands.executeCommand('workbench.action.closePanel');
+        await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
         terminals.closeAll(); // terminals revived after a reload or crash
-        await closeAllClaude();
+        // Each on its own: Claude's failure must not skip Codex's tabs (its thread cleanup then runs in the background).
+        await settleEach([() => claude.closeAll(), () => codex.onHello()], (e) => console.error('agent-hub-helper: window cleanup step failed:', e));
       })().catch((e) => console.error('agent-hub-helper: window cleanup failed:', e));
     },
   });
 
   context.subscriptions.push(
-    vscode.window.tabGroups.onDidChangeTabs(() => { dbg('tabsChanged tabs='); client.tabsChanged(tabInfos()); }), // [DEBUG-st0p]
+    vscode.window.tabGroups.onDidChangeTabs(() => client.tabsChanged(claude.tabInfos())),
     vscode.window.onDidCloseTerminal((t) => { terminals.closed(t).catch((e) => console.error('agent-hub-helper: closing the terminal panel failed:', e)); }),
     vscode.window.onDidChangeTerminalShellIntegration((e) => terminals.integrated(e.terminal)),
     vscode.window.onDidStartTerminalShellExecution((e) => terminals.started(e.terminal)),

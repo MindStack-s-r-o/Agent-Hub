@@ -10,6 +10,7 @@ import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
+import type { AgentStatus, LiveThread } from '../shared/protocol.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
@@ -26,8 +27,10 @@ import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './lay
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
 import { claudeDir, codexHome, hubDataDir } from './paths.js';
-import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
+import { chatBoundary, codexHolderFinder, descendants, listProcesses, memoLast } from './processTree.js';
+import { codexLockState } from './codexLock.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
+import { createSessions } from './sessions.js';
 import { SessionIndex } from './sessionIndex.js';
 import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
@@ -58,10 +61,15 @@ const changed = () => toChrome('hub:changed');
 function setProgress(text: string | null): void { progress = text === null ? null : redactToken(text); toChrome('hub:progress', progress); }
 
 let state: StateStore; // loaded in start(), before any handler can run
-const index = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
-// Read only for Attach, and only once Codex chats can be opened (attachList skips an agent that is not available yet).
+const claudeIndex = new SessionIndex(claudeDir(), undefined, vscodeTitleReader(path.join(process.env.APPDATA ?? '', 'Code', 'User', 'globalStorage', 'agent-host.db')));
+// Attach scans each index itself, and only while its agent can start (attachList skips one that cannot).
 const codexIndex = new CodexIndex(() => codexHome());
+const sessions = createSessions(claudeIndex, codexIndex);
 const helperServer = new HelperServer();
+// What the editor's helper last said about each agent; 'starting' until its first hello, and again when it goes.
+const startingAgents = (): Map<AgentId, AgentStatus> => new Map(AGENTS.map((a) => [a.id, { id: a.id, version: null, state: 'starting' }]));
+let agentStatuses = startingAgents();
+const agentStatus = (a: AgentId): AgentStatus => agentStatuses.get(a)!;
 let serveWeb: ServeWeb | undefined;
 let hub: Hub | undefined;
 let views: ViewManager | undefined;
@@ -129,7 +137,7 @@ async function snapshot(): Promise<HubSnapshot> {
   const base = { ready: isReady(), vsCode: !!vsCode };
   if (hub) return { items: await hub.list(), ...hub.view(), ...base };
   // Before the hub exists: the saved chats, stopped (or needing you where the saved flag says so).
-  const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await index.meta(s.sessionId, s.cwd), s.attention ? 'interaction' : 'stopped', false)));
+  const items = await Promise.all(state.state.sessions.map(async (s) => listItem(s, await sessions.meta(s.sessionId, s.cwd, s.agent), s.attention ? 'interaction' : 'stopped', false)));
   items.push(...queuedNew.map(pendingItem));
   return { items, showing: {}, opening: queuedNew.at(-1)?.pendingId ?? queued?.id ?? null, stopping: [], ...base };
 }
@@ -176,18 +184,18 @@ async function knownFolder(folder: unknown): Promise<string> {
   if (typeof folder !== 'string') throw new Error('Invalid folder');
   const key = folderKey(folder);
   // A new chat's folder counts too, so its top-bar "Open Folder in VS Code" works for a Browse-picked folder.
-  const held = hubFolders().get(key)?.cwd ?? (await index.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
+  const held = hubFolders().get(key)?.cwd ?? (await sessions.recentWorkspaces()).find((w) => folderKey(w.cwd) === key)?.cwd;
   if (!held) throw new Error('Unknown folder');
   return held;
 }
 
 /**
- * The workspaces the New Session dialog offers, most recent first: every folder Claude has chats in and the folders the
+ * The workspaces the New Session dialog offers, most recent first: every folder Claude or Codex has chats in and the folders the
  * hub knows (hubFolders). What the dialog last offered is what startNew accepts, besides the last Browse result.
  */
 async function dialogFolders(): Promise<{ cwd: string; lastActivity: number }[]> {
   const out = hubFolders();
-  for (const w of await index.recentWorkspaces()) {
+  for (const w of await sessions.recentWorkspaces()) {
     const had = out.get(folderKey(w.cwd));
     if (!had) out.set(folderKey(w.cwd), { ...w });
     else if (w.lastActivity > had.lastActivity) had.lastActivity = w.lastActivity;
@@ -207,7 +215,7 @@ async function openNewDialog(folder?: unknown): Promise<void> {
   const onScreen = shown ? state.state.sessions.find((s) => s.sessionId === shown)?.cwd : undefined;
   offeredFolders = folders;
   captureFocus();
-  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: [...AGENTS] });
+  overlay?.showPicker({ kind: 'new-session', folders, folder: chosen ?? onScreen ?? null, fromFolder: chosen !== undefined, agents: AGENTS.map((a) => ({ ...a, status: agentStatus(a.id) })) });
 }
 
 async function startNew(folder: unknown, agent: AgentId): Promise<void> {
@@ -224,8 +232,9 @@ async function startNew(folder: unknown, agent: AgentId): Promise<void> {
 }
 
 const candidates = () => attachList(
-  [{ agent: 'claude', scan: () => index.scanAll() }, { agent: 'codex', scan: () => codexIndex.scanAll() }],
+  [{ agent: 'claude', scan: () => claudeIndex.scanAll() }, { agent: 'codex', scan: () => codexIndex.scanAll(), unreadable: () => codexIndex.lastUnreadable }],
   new Set(state.state.sessions.map((s) => s.sessionId)),
+  agentStatus,
 );
 
 // Focus goes back to whichever page had it when the overlay opened.
@@ -284,7 +293,7 @@ async function runAction(id: ActionId, t: Target = {}): Promise<void> {
       const h = readyHub(), s = sessionOf(sid());
       // The Delete key can stop a live chat, so it asks first; the menu item only asks when the chat is working (Hub.detach).
       if (t.confirm === true) {
-        const title = (await index.meta(s.sessionId, s.cwd))?.title ?? 'Untitled chat';
+        const title = (await sessions.meta(s.sessionId, s.cwd, s.agent))?.title ?? 'Untitled chat';
         const working = (await h.list()).some((i) => i.sessionId === s.sessionId && i.state === 'working');
         const terminalBusy = await h.terminalBusy(s.sessionId);
         const text = `Detach '${title}' from the hub? The chat stays on disk.${working ? ' It is still working; detaching stops it.' : ''}${terminalBusy ? ' Its terminal is running a command; detaching ends it.' : ''}`;
@@ -407,7 +416,7 @@ function registerIpc(): void {
     overlay?.drawn({ width: Math.ceil(w * z), height: Math.ceil(h * z) });
   });
   listen('overlay:newSession', 'overlay', async (folder: unknown, agent: unknown) => {
-    const a = startableAgent(agent); // checked before the dialog closes: a refused agent leaves it open
+    const a = startableAgent(agent, agentStatus); // checked before the dialog closes: a refused agent leaves it open
     overlay?.close();
     await startNew(folder, a);
   });
@@ -419,7 +428,7 @@ function registerIpc(): void {
     if (f !== null) browsed = f;
     return f;
   });
-  handle('overlay:attachCandidates', 'overlay', { items: [], failed: [] } as AttachList, candidates);
+  handle('overlay:attachCandidates', 'overlay', { items: [], failed: [], partial: [] } as AttachList, candidates);
   listen('overlay:attach', 'overlay', async (ids: unknown) => {
     // The page sends session ids only; the folders come from the session files.
     const picked = resolveAttach(Array.isArray(ids) ? ids.map((sessionId) => ({ sessionId })) : ids, (await candidates()).items);
@@ -563,7 +572,8 @@ async function start(): Promise<void> {
   if (quitting) return;
   // The server runs the extensions where vendor/ put them (the install folder; the repo in development) and writes its
   // extensions.json there. An update replaces the whole folder, so that file never outlives a version.
-  const extensionsDir = path.join(vendorDir, 'extensions');
+  // The end-to-end test runs its own folder (the helper and a fake Codex); never in an installed app.
+  const extensionsDir = (!app.isPackaged && process.env.AGENT_HUB_E2E_EXTENSIONS) || path.join(vendorDir, 'extensions');
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
   // AGENT_HUB_NO_FOLDER: the empty folder the patched extension gives chats the hub did not place; the bridge refuses to run without it.
@@ -599,7 +609,13 @@ async function start(): Promise<void> {
   const hubPids = (running: RunningSession[]) => listHubPids(running.map((r) => `${r.pid}:${r.sessionId}`).sort().join());
 
   const h = new Hub({
-    state, index, helpers: helperServer, views: vm, hubPids,
+    state, index: sessions, helpers: helperServer, agentStatus, views: vm, hubPids,
+    // Not the registry's memo (its key is the registry): one listing for the asks of a restore pass or of quick repeated selects.
+    codexHolder: codexHolderFinder(async () => {
+      const procs = await listProcesses(env, 15_000);
+      return { procs, hubPids: sw.pid === undefined ? new Set<number>() : descendants(procs, sw.pid, chatBoundary) };
+    }),
+    codexLock: (id) => codexLockState(codexIndex.dir(), id),
     openFolder: code && ((f) => code.openFolder(f)),
     openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
     ui: { notify: (level: MessageLevel, text: string, actions?: MessageAction[]) => messages.show(level, redactToken(text), actions), confirm },
@@ -608,17 +624,36 @@ async function start(): Promise<void> {
   const refresh = () => h.refresh().catch((e) => { console.error('refresh failed:', errText(e)); fail(e); });
   h.on('changed', changed);
   // A hello that replaces an earlier one means the editor's extension host restarted: put the chat on screen again.
-  helperServer.on('hello', (_c, replaced: boolean) => { changed(); if (replaced) h.reopenShowing().catch(fail); });
+  helperServer.on('hello', (_c, replaced: boolean, agents: AgentStatus[]) => {
+    agentStatuses = startingAgents();
+    for (const s of agents) agentStatuses.set(s.id, s);
+    changed();
+    // The old socket may still be open (no 'gone'): its Codex chats and New session rows died with its host all the same.
+    if (replaced) { h.helperGone(); h.reopenShowing().catch(fail); }
+  });
+  // The list's attention flags depend on the status, so it is redrawn on every change.
+  helperServer.on('agentStatus', (agents: AgentStatus[]) => {
+    const wasFailed = agentStatus('codex').state === 'failed';
+    for (const s of agents) agentStatuses.set(s.id, s);
+    changed();
+    const codex = agentStatus('codex');
+    if (codex.state === 'failed' && !wasFailed) h.onCodexFailed(codex);
+  });
+  helperServer.on('gone', () => { agentStatuses = startingAgents(); h.helperGone(); changed(); });
   helperServer.on('strayPanel', () => h.strayPanel());
+  helperServer.on('agentLive', (threads: LiveThread[], openPending: string[]) => h.onAgentLive(threads, openPending));
+  helperServer.on('chatStarted', (m: { sessionId: string; folder: string; pendingId?: string; replaces?: string; branchOf?: string }) => void h.onChatStarted(m).catch(fail));
+  helperServer.on('reloadEditor', () => void h.reloadEditor().catch(fail));
+  helperServer.on('refusedOpen', () => h.refusedOpen());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
   helperServer.on('panelSession', (id: string, left: string | undefined, alive: boolean) => void h.panelSession(id, left, alive).catch(fail));
-  helperServer.on('openChat', (id: string) => void h.openChat(id).catch(fail));
+  helperServer.on('openChat', (id: string, agent?: 'codex', folder?: string) => void h.openChat(id, agent, folder).catch(fail));
   hub = h;
   hubReadyResolve(h);
   h.emit('changed'); // the panel asked before the hub existed: list the saved chats now, not after the first refresh
   // Before any refresh: restore() snapshots which chats were open before a capture can overwrite that.
   h.restore().catch(fail);
-  unwatch = index.watch(refresh);
+  unwatch = sessions.watch(refresh);
   vm.show(); // boot the editor now, still hidden, so the first chat click does not wait for it
   await refresh();
   setProgress(null);

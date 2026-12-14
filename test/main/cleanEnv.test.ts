@@ -38,4 +38,14 @@ describe('dropServerVars', () => {
     };
     expect(dropServerVars({ ...keep, ...drop })).toEqual(keep);
   });
+
+  it('drops SHELL and the Codex session markers, keeps CODEX_HOME and OPENAI_API_KEY', () => {
+    const keep = { CODEX_HOME: 'C:/c', OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'u', HTTPS_PROXY: 'p', CODEX_FOO: 'keep', MYSHELL: 'keep' };
+    const drop = {
+      SHELL: '/bin/bash', shell: 'x', CODEX_THREAD_ID: '1', CODEX_SESSION_ID: '1', CODEX_TOOL_CALL_ID: '1', CODEX_PERMISSION_PROFILE: 'p',
+      CODEX_SANDBOX: 'seatbelt', CODEX_SANDBOX_NETWORK_DISABLED: '1', CODEX_CI: '1', CODEX_VERSION: '1', CODEX_INTERNAL_ORIGINATOR_OVERRIDE: 'x',
+      CODEX_APPLY_PATCH_MODE: 'x', codex_thread_id: '1',
+    };
+    expect(dropServerVars({ ...keep, ...drop })).toEqual(keep);
+  });
 });

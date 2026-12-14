@@ -16,11 +16,14 @@ export class CodexIndex {
   private files = new Map<string, string>(); // sessionId -> file
   private cache = new Map<string, { mtimeMs: number; size: number; meta: CodexMeta }>(); // file -> its last read
   private resolved?: string;
+  /** How many rollouts the last scanAll could not read (corrupt, or a .zst over the cap): the picker says some are missing. */
+  lastUnreadable = 0;
 
   /** `home` may be a function: the clean environment it comes from is built on first use, not at startup. */
   constructor(private home: string | (() => string)) {}
 
-  private dir(): string {
+  /** The Codex home, resolved once: the lock probe reads from the same folder. */
+  dir(): string {
     return (this.resolved ??= typeof this.home === 'string' ? this.home : this.home());
   }
 
@@ -33,8 +36,6 @@ export class CodexIndex {
       if (isMissing(e)) return []; // no Codex home, or no chat yet: nothing to list, not a failure
       throw e;
     }
-    // shortcut: a compressed rollout over 32 MB, or a corrupt one, has no meta (readCodexMeta), so it is left out of every
-    // list with no note in the picker.
     return entries.filter((d) => d.isFile() && ROLLOUT_FILE.test(d.name)).map((d) => path.join(d.parentPath, d.name));
   }
 
@@ -82,7 +83,9 @@ export class CodexIndex {
   async scanAll(): Promise<CodexMeta[]> {
     const [files, names] = await Promise.all([this.rollouts('sessions'), this.names()]);
     const byId = new Map<string, CodexMeta>();
-    for (const m of await Promise.all(files.map((f) => this.read(f)))) {
+    const read = await Promise.all(files.map((f) => this.read(f)));
+    this.lastUnreadable = read.filter((m) => !m).length;
+    for (const m of read) {
       if (!m) continue;
       // A rollout caught mid-compression exists twice: the plain file is the one Codex still writes.
       const had = byId.get(m.sessionId);

@@ -2,7 +2,7 @@ import os from 'node:os';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
-import { replyMac } from '../../src/shared/protocol.js';
+import { MAX_PAYLOAD, replyMac } from '../../src/shared/protocol.js';
 import { createHelperClient } from '../../helper/src/client.js';
 
 const UUID = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
@@ -23,7 +23,7 @@ const onceHello = () => new Promise<HelperConn>((res) => server.once('hello', re
 const handlers = () => ({
   open: vi.fn(async () => 'opened'),
   new: vi.fn(async () => 'new'),
-  closeAllClaude: vi.fn(async () => 0),
+  closeAllChats: vi.fn(async () => 0),
   closeFiles: vi.fn(async () => 0),
   close: vi.fn(async () => 1),
   listTabs: vi.fn(async () => [{ label: 'Claude', active: true, column: 1 }]),
@@ -35,8 +35,9 @@ const handlers = () => ({
   terminals: vi.fn(async () => [{ sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', busy: false }]),
   endChat: vi.fn(async () => 'ended'),
 });
+const AGENTS = [{ id: 'claude', version: '2.1.0', state: 'ready' }, { id: 'codex', version: null, state: 'missing' }] as const;
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
-  const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, ...extra });
+  const c = createHelperClient({ port, token, windowId: 'w1', handlers: h, agents: () => [...AGENTS], ...extra });
   stoppers.push(() => c.stop());
   return { c, h };
 }
@@ -281,6 +282,136 @@ describe('createHelperClient', () => {
     await expect(got).resolves.toEqual(['C:\\r', 'C:\\r\\b.ts', 2, none]);
   });
 
+  it('sends the agents in hello', async () => {
+    ({ port, token } = await server.start());
+    const got = new Promise<unknown>((res) => server.once('hello', (_c, _r, agents) => res(agents)));
+    client();
+    await expect(got).resolves.toEqual(AGENTS);
+  });
+
+  it('sends only agents the hub accepts in hello: an overlong error is cut, an invalid entry is left out, nothing usable falls back', async () => {
+    ({ port, token } = await server.start());
+    const hello = (agents: () => unknown) => {
+      const got = new Promise<unknown>((res) => server.once('hello', (_c, _r, a) => res(a)));
+      client(undefined, { agents: agents as never });
+      return got;
+    };
+    const cut = (await hello(() => [AGENTS[0], { id: 'codex', version: '1', state: 'failed', error: 'x'.repeat(900) }])) as { error: string }[];
+    expect(cut[1].error).toBe('x'.repeat(500));
+    for (const s of stoppers.splice(0)) s();
+    await expect(hello(() => [AGENTS[0], { id: 'codex', version: null, state: 'bogus' }])).resolves.toEqual([AGENTS[0]]);
+    for (const s of stoppers.splice(0)) s();
+    await expect(hello(() => { throw new Error('boom'); })).resolves.toEqual([{ id: 'claude', version: null, state: 'failed', error: 'The helper could not read the agents' }]);
+  });
+
+  it('new for codex requires a pendingId UUID', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    const folder = os.tmpdir();
+    await expect(conn.call('new', { agent: 'codex', folder })).rejects.toThrow('new: pendingId must be a UUID');
+    await expect(conn.call('new', { agent: 'codex', folder, pendingId: 'bad' })).rejects.toThrow('new: pendingId must be a UUID');
+    expect(h.new).not.toHaveBeenCalled();
+    await expect(conn.call('new', { agent: 'codex', folder, pendingId: UUID })).resolves.toBe('new');
+    await expect(conn.call('new', { agent: 'claude', folder })).resolves.toBe('new');
+    expect(h.new).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a chatStarted with a non-UUID id instead of sending it', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const got: unknown[] = [];
+    server.on('chatStarted', (m) => got.push(m));
+    const folder = os.tmpdir();
+    c.chatStarted({ sessionId: 'bad', folder });
+    c.chatStarted({ sessionId: UUID, folder, pendingId: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder, replaces: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder, branchOf: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder: '/tmp' });
+    c.chatStarted({ sessionId: UUID, folder });
+    // A bad one would make the hub close the socket; the good one arriving last proves the others never left.
+    await vi.waitFor(() => expect(got).toEqual([{ sessionId: UUID, folder, pendingId: undefined, replaces: undefined, branchOf: undefined }]));
+    expect(warn).toHaveBeenCalledTimes(5);
+    expect(String(warn.mock.calls[0])).toContain('chatStarted');
+    expect(String(warn.mock.calls[0])).not.toContain('bad');
+    warn.mockRestore();
+  });
+
+  it('agentLive sends at most 256 threads', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = () => new Promise<unknown[]>((res) => server.once('agentLive', (...a) => res(a)));
+    const thread = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, cwd: 'C:/r', status: 'idle' as const, hubPlaced: false });
+    let got = next();
+    c.agentLive(Array.from({ length: 300 }, (_, i) => thread(i)), [UUID, 'bad']);
+    const [threads, pending] = (await got) as [Array<{ id: string }>, string[]];
+    expect(threads).toHaveLength(256);
+    expect(threads[255].id).toBe(thread(255).id);
+    expect(pending).toEqual([UUID]);
+    got = next();
+    c.agentLive([thread(1), { ...thread(2), id: 'bad' }, { ...thread(3), cwd: '/tmp' }], []);
+    expect((await got)[0]).toEqual([thread(1)]);
+    warn.mockRestore();
+  });
+
+  it('agentLive keeps its message under the hub payload limit, dropping the threads past it, and the socket survives', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = () => new Promise<unknown[]>((res) => server.once('agentLive', (...a) => res(a)));
+    const cut = (p: Promise<unknown[]>) => Promise.race([p, new Promise((res) => setTimeout(() => res('no message: the hub dropped the socket'), 1500))]);
+    const thread = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, cwd: 'C:/' + 'x'.repeat(1000), status: 'idle' as const, hubPlaced: false });
+    const all = Array.from({ length: 256 }, (_, i) => thread(i));
+    const got = next();
+    c.agentLive(all, []);
+    const sent = (await cut(got)) as [ReturnType<typeof thread>[], string[]];
+    expect(Array.isArray(sent)).toBe(true);
+    const [threads] = sent;
+    expect(threads.length).toBeGreaterThan(40);
+    expect(threads.length).toBeLessThan(256);
+    expect(threads).toEqual(all.slice(0, threads.length));
+    expect(Buffer.byteLength(JSON.stringify({ type: 'agentLive', agent: 'codex', threads, openPending: [] }))).toBeLessThanOrEqual(MAX_PAYLOAD);
+    expect(String(warn.mock.calls.at(-1))).toContain(String(256 - threads.length));
+    expect(String(warn.mock.calls.flat())).not.toContain('xxxx');
+    const again = next();
+    c.agentLive([thread(1)], []); // the same connection still carries messages
+    expect((await cut(again))).toEqual([[thread(1)], []]);
+    warn.mockRestore();
+  });
+
+  it('forwards agentStatus, reloadEditor, refusedOpen and the stray panel agent', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = (ev: string) => new Promise<unknown[]>((res) => server.once(ev, (...a) => res(a)));
+    c.agentStatus([]); // refused by the hub: dropped here
+    let got = next('agentStatus');
+    c.agentStatus([...AGENTS]);
+    await expect(got).resolves.toEqual([AGENTS]);
+    got = next('reloadEditor');
+    c.reloadEditor();
+    await expect(got).resolves.toEqual([]);
+    got = next('refusedOpen');
+    c.refusedOpen();
+    await expect(got).resolves.toEqual([]);
+    got = next('strayPanel');
+    c.strayPanel(UUID, 'codex');
+    await expect(got).resolves.toEqual([UUID, 'codex']);
+    warn.mockRestore();
+  });
+
   it('endChat requires a UUID', async () => {
     ({ port, token } = await server.start());
     const h = handlers();
@@ -325,6 +456,31 @@ describe('createHelperClient', () => {
     c.openChat('not-a-uuid');
     c.openChat(undefined);
     c.openChat(UUID);
+    await expect(got).resolves.toEqual([UUID]);
+  });
+
+  it('openChat carries agent and folder, and a bad folder drops the message', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const next = () => new Promise<unknown[]>((res) => server.once('openChat', (...a) => res(a)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // None of these reaches the hub: a folder off a drive or too long, a folder without an agent, an agent that is not Codex.
+    c.openChat(UUID, 'codex', 'relative\\dir');
+    c.openChat(UUID, 'codex', 'C:\\' + 'x'.repeat(1100));
+    c.openChat(UUID, undefined, 'C:\\work\\a');
+    c.openChat(UUID, 'claude' as never, 'C:\\work\\a');
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
+    let got = next();
+    c.openChat(UUID, 'codex', 'C:\\work\\a');
+    await expect(got).resolves.toEqual([UUID, 'codex', 'C:\\work\\a']);
+    got = next();
+    c.openChat(UUID, 'codex');
+    await expect(got).resolves.toEqual([UUID, 'codex', undefined]);
+    got = next();
+    c.openChat(UUID); // Claude's pick, as the history panel sends it: the id alone
     await expect(got).resolves.toEqual([UUID]);
   });
 

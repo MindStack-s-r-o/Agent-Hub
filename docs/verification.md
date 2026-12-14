@@ -35,13 +35,14 @@ Setup for the whole run:
 
 4. New Session in a scratch folder: the new chat's transcript lands under that folder's project directory
    (`~\.claude\projects\<folder-key>\`), the item appears in the list with the AI title and the Claude icon, and the first
-   message streams.
+   message streams. (A Codex chat: X1.)
 
 4a. The New Session dialog (D41). Ctrl+N: the chat on screen's folder is selected, typing filters and selects the first
     match, Up/Down move (down to Browse…, where Enter opens the folder picker), Enter starts. A folder's "+": that folder is
     selected and Enter starts at once, also for a folder whose new chat is still starting. Browse… selects the
-    folder picked without starting; a cancelled Browse keeps the selection. Codex is greyed out and cannot be picked, with
-    the mouse or the arrow keys. Tab stays inside the dialog; Esc and a click outside close it.
+    folder picked without starting; a cancelled Browse keeps the selection. Codex can be picked, with
+    the mouse and the arrow keys, when its card reads "OpenAI"; a card that reads "Starting…" (before the editor's helper has
+    connected) can be picked too and the chat starts when the helper is there. The failed and missing cards: X14. Tab stays inside the dialog; Esc and a click outside close it.
 
 5. The trust prompt: Claude's own trust question names that chat's folder (not the hub's, not the home
    folder), once per folder. No VS Code "Restricted Mode" prompt appears.
@@ -116,15 +117,15 @@ Checks 34 to 41 were not run in the app when written: they confirm what was read
 13. The hub starts and works with VS Code uninstalled or `code` off PATH: no error, the "Open Folder in VS Code"
     button and menu items are simply missing.
 
-14. Attach an existing chat, including one from the other org (every row has the Claude icon; typing "claude" filters by it): it opens with history and sending works
+14. Attach an existing chat, including one from the other org (a Claude row has the Claude icon; typing "claude" filters by it; Codex chats: X5): it opens with history and sending works
     under the current login. Archive, Unarchive and Detach behave. Restart the hub: the list, archive
     flags and port are unchanged, and no restored Claude tabs reappear uninvited.
 
-14a. Unknown and unavailable agents (D41). With the hub quit, edit a scratch `state.json`: set one chat's `agent` to
-     `"gemini"` and another's to `"codex"` (with `attention: true`). Start the hub: the gemini row shows the plain ring,
-     greyed, with `Unknown agent "gemini"` in its tooltip; neither row opens when selected (a message says the agent is
-     not supported, or that Codex sessions are not available yet), neither shows the attention flag, and Archive and
-     Detach work on both. Quit: `state.json` still has both agents as written.
+14a. Unknown agents (D41). With the hub quit, edit a scratch `state.json`: set one chat's `agent` to `"gemini"`, with
+     `attention: true`. Start the hub: the row shows the plain ring, greyed, with `Unknown agent "gemini"` in its tooltip;
+     it does not open when selected (a message says the agent is not supported), shows no attention flag, and Archive and
+     Detach work. Quit: `state.json` still has the agent as written. (A saved Codex chat while Codex is missing or failed:
+     X14.)
 
 ## Your normal VS Code
 
@@ -154,8 +155,9 @@ Checks 34 to 41 were not run in the app when written: they confirm what was read
      home is unchanged (compare a listing with sizes and modification times of `%USERPROFILE%\.codex`, or of
      `CODEX_HOME`, from before and after; on a machine without one, no `.codex` folder appears). Then have Claude open
      and edit a `firestore.rules` file in the chat's folder: still no `codex.exe`, no activation line, and the Codex home
-     unchanged (lockdown.md section 7). New Session still shows Codex as "Coming soon", and Attach lists no Codex chats
-     even when the Codex home has some. **On bump.**
+     unchanged (lockdown.md section 7). New Session offers Codex and Attach lists the Codex home's chats (reading
+     the rollouts starts no `codex.exe` and changes nothing in that home): still no `codex.exe`, no activation line, no change
+     in the Codex home. **On bump.**
 
 17c. The extensions run from the app's own folder (D22). The first start after an update (or a fresh vendor build):
      the editor starts with no setup step, and a minute later `%APPDATA%\Agent Hub\server` (`%APPDATA%\Agent Hub Dev\server`
@@ -242,6 +244,119 @@ long-running command.
     permission (in a chat, and from a `claude` typed in a hub terminal), Close Open Files leaves the diff and Accept still
     works. Type into a memory file without saving, then Close Open Files: the save prompt appears, and opening another
     chat while it is up still works.
+
+## Codex chats (D42 to D45, D47)
+
+The Codex checks use this PC's Codex home, which the hub only reads (the owner's real one, signed in, with Codex's Windows
+sandbox set up), or a scratch `CODEX_HOME` set for the dev hub only (X7). Never write there by hand. The checks marked **on
+bump** are repeated after every change to the Codex pin, together with the pin's spikes S2, S3, S4 and S6 (spec). X17 and X18 are
+checks 17b and 17c above. These checks were written from the spec and the code: none has been run in the app yet.
+
+X1. **On bump.** New Session, Codex, in a scratch folder. The row shows the OpenAI icon and "New chat" and a Codex chat tab
+    opens in that folder. After the first message the row binds (`state.json` has `agent: "codex"` for it), gets a title (Codex's
+    own name for the chat, else the first prompt) and the reply streams. A chat closed with its tab before the first message
+    leaves no row and no rollout. In a Codex home whose Windows sandbox is not set up, Codex's own banner "Finish Windows setup
+    to continue" shows in the chat: it does not stop a read-only chat from sending; its Continue asks for UAC and runs Codex's
+    setup, which the hub neither runs nor undoes.
+
+X2. **On bump.** Two Codex chats in one folder, one in another folder, and one Claude chat, all running. After approving the
+    command, `pwd` in each Codex chat shows its own folder; each row binds to its own chat (its own title). Nothing appears
+    under `Documents\Codex`.
+
+X3. **On bump.** States. A long task shows Working. A command approval (Codex's card "Allow ChatGPT to run this command?", Deny
+    with Esc, Allow once with Enter) shows Needs you until answered. Switching to another chat while a task finishes gives the
+    attention flag (Needs you) until the chat is viewed. A forced API error shows Error and keeps it until the next message
+    starts. Quit while it works, then start the hub: the chat reopens and is flagged.
+
+X4. Stop on a working Codex chat asks "This chat is still working. Stopping it ends what it is doing."; Cancel changes nothing;
+    Stop closes its tab at once, the row reads Stopped, the work stops (no more writes to its rollout, which ends with
+    `turn_aborted`), other Codex chats keep running, and no `codex.exe` ends (Task Manager: still one). `codex resume <id>` in
+    a console then fails with "already has an active writer" for about 60 s (Codex unloads the thread then) and works after.
+    Note whether selecting the chat again in the hub right away works. Archive, Archive Stopped Sessions, Unarchive and Detach
+    behave as for Claude.
+
+X5. Attach lists Codex chats from the editor extension and the CLI, with titles and ages (one older than 7 days among them),
+    next to Claude's; no `codex exec`, sub-agent or `--yolo` chats; typing "codex" filters. An attached chat opens with its
+    history in its folder and continues. With a corrupt rollout in a scratch `CODEX_HOME` copy the picker says "Some older Codex
+    chats could not be read." and still lists the rest.
+
+X6. Handover (D44). A chat open in desktop VS Code's Codex (its thread loaded there) is refused: "This chat is open elsewhere.
+    Close it there, then select it again." `codex resume <id>` running in a console warns, "This chat is also running
+    elsewhere; opening it here too may conflict.", and opens. A chat that Codex left a lock file for after a kill opens with no
+    message. Open in the hub first, then in VS Code: VS Code's Codex shows its own "already has an active writer" error and the
+    hub says nothing. Restart the hub with such a chat open elsewhere: it is not reopened and says nothing.
+
+X7. Sign-in from a scratch `CODEX_HOME` (set in the dev hub's environment only): the Codex chat asks to sign in; its link opens
+    the system browser (the editor first asks to trust auth.openai.com; "Configure Trusted Domains" does nothing) and the login
+    completes (8.5 s in the spike). With an existing login nothing is asked. With port 1455 taken it falls back to 1457; with
+    both taken, Codex shows its own error.
+
+X8. **On bump.** No way inside the editor starts a Codex chat outside the hub: no New chat control, Ctrl+N does nothing, no
+    palette, no Codex sidebar or secondary sidebar, no native chat-session view; Codex's "restart app server" control, if it
+    shows, goes to Reload Editor (which asks when a chat is busy). Recent chats and Branch in new chat open only through the hub
+    (X19 to X22).
+
+X9. File links in a Codex chat are not handed to VS Code yet (M4): the file opens in the embedded editor beside the chat, and
+    Close Open Files closes it.
+
+X10. Close Open Files keeps Codex chats, Codex's Diff, Plan and Settings panels and a Codex approval that is waiting.
+
+X11. Reload Editor and Quit ask about a busy Codex chat, including one whose row was archived or detached (a busy thread
+     counts listed or not). After Reload Editor the Codex chats that were running reopen, the one showing last.
+
+X12. The chat terminal works for a Codex chat (D40): Ctrl+` opens a terminal in the chat's folder, and Stop, Archive and Detach
+     end it with the same questions as for Claude. Nothing in a Codex chat switches the chat in place.
+
+X13. The hub does not modify the Codex home: list it (files, sizes, modification times) before and after a hub session in which no
+     Codex chat was started, but Attach was opened and a chat held elsewhere was selected (the lock read). Nothing changes, and
+     no `thread-writer-locks` file is made, held or deleted by the hub.
+
+X14. Card states. Take the Codex extension out of the built app's `vendor\extensions` (or a build without it): the card reads
+     "Not in this build" and the hint "No agent is ready" appears only when Claude is unusable too. Before the editor has
+     connected the cards read "Starting…". Rename the bundled `codex.exe`: the card reads "Could not start" with the reason as
+     its tooltip, Start refuses Codex, a saved Codex chat says "Codex could not start: <reason>" when selected and restore leaves
+     it closed. Remove the `__agentHubCodex` `register` call from the patched `out/extension.js` (then `npm run vendor` puts it
+     back): opening a Codex chat fails after about 20 s with "Codex started without the hub's hooks". End `codex.exe` while a
+     Codex chat is open: "Codex stopped working: <reason>. Reload the editor to start it again." with a Reload Editor button,
+     once per hub session; Reload Editor brings Codex back.
+
+X15. The installer from `npm run dist` contains the Codex extension with its `codex.exe`, and Codex starts from an installed hub on a
+     machine that never had Codex (this also covers the sandbox banner, X1).
+
+X16. Memory. A Claude-only session with Codex vendored but unused against the previous release (D45); then one Codex chat and
+     five, against the figures in D5.
+
+X17. Check 17b. X18. Check 17c.
+
+X19. **On bump.** Recent chats, pick a chat that is open in another hub tab (also one started from New Session): the hub
+     selects it and brings its tab forward; no second tab opens.
+
+X20. Recent chats, pick a chat the hub does not hold, from another folder: a row is added and the chat opens in that folder
+     (`pwd`). A sub-agent chat, if the menu lists one, gives "This Codex chat cannot be opened in the hub."
+
+X21. Recent chats, pick a CLI chat started with `--yolo`: the hub asks "This chat runs with full access and no approvals. Open it
+     anyway?"; Cancel opens nothing; Open adds and opens it. A chat open in desktop VS Code is refused and one in a console warns
+     (D44), as from the hub's list.
+
+X22. **On bump.** Branch in new chat on a reply: the tab shows the branch, which gets its own row in the same folder and is
+     the one selected; the original row reads Stopped, and selecting it opens it in a tab of its own (the branch's tab stays). Note what "View all" in the Recent chats menu shows inside a panel and that its rows behave as in X19 to X21.
+     If the folder of a branch is unknown the hub says "That chat could not be opened: its folder is unknown."
+
+X23. Restart with a Codex tab open (D45). Quit with a Claude chat and a Codex chat open, the Codex one showing, then start
+     the hub. Codex works at once (the helper activated first, so `register` arrived): both chats reopen, the Codex one ends
+     on screen, and it answers; no "open elsewhere" notice appears, and selecting the Codex chat within a minute of the start
+     opens it (the editor's restored tab locked it, which the hub must not take for another process). The editor's Developer Tools console (Ctrl+Shift+I
+     on the editor) shows no "Codex started without the hub's hooks". Note how long the restored tab's Codex start delays the
+     chat. Wait more than 60 s after the start and send again: it answers (Codex unloads an idle thread after 60 s).
+     A new Claude chat opened while the Codex chat shows stays in the editor's one group (no split beside it).
+
+X24. In a bound Codex chat, edit the first message, and open a side chat. The row stays on its chat. If either starts a new
+     thread, the row follows the panel (`replaces`). A side chat that moves the row is a finding.
+
+X25. Reload Editor with a Codex chat open. The chat reopens and continues. Also Stop a Codex chat, select it again and, more
+     than 60 s later, send: it answers and the row stays Idle. If Codex refuses the resume ("already has an active
+     writer"), the old `codex.exe` had not exited yet: a finding, to be fixed by waiting for that process to exit (up to 10 s)
+     before the reopen.
 
 ## Agents-window look (D32, D33)
 

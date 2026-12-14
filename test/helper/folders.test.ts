@@ -109,7 +109,7 @@ describe('createFolderHook', () => {
     let got: string[] = [];
     await h.openNew(A, async () => { got = h.cwdFor(undefined); });
     expect(got).toEqual([A]);
-    await expect(h.openNew(A, async () => {})).rejects.toThrow('Claude did not take folder ' + A);
+    await expect(h.openNew(A, async () => {})).rejects.toThrow('The chat did not take folder ' + A);
     expect(h.cwdFor(undefined)).toEqual([NO]);
   });
 

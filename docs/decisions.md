@@ -6,7 +6,9 @@ number is a decision that no longer applies (it is in git history).
 
 ## Product
 
-### D1. Show the real Claude Code extension, never a custom chat UI — owner
+### D1. Show each agent's real extension, never a custom chat UI — owner
+The real extension of each agent: Anthropic's Claude Code and OpenAI's Codex (`openai.chatgpt`, D42). The reasons and the
+rejected options below apply to both.
 **Why:** the Agents window's problems (unreliable thinking/output, missing commands and settings, misread
 `.claude` folders, sessions out of sync) all come from being a separate chat UI. Any re-implementation
 would drift the same way.
@@ -16,34 +18,46 @@ reserved"); native VS Code windows docked beside the hub via Win32 (focus, DPI, 
 Code fork; the hub as a VS Code extension; the Claude Desktop app (filters by org, no VS Code option).
 
 ### D3. The list holds only hub-owned chats — owner
-Chats started in the hub plus chats you **Attach** from a picker over all existing chats. No automatic
-history import. Detach removes a chat from the hub without touching the chat.
+Chats started in the hub plus chats you **Attach** from a picker over all existing chats, Claude's and Codex's (a Codex
+chat from its editor extension or the CLI; not sub-agent, exec, MCP or custom threads, and not one that ran with full
+access, which only opens through Codex's Recent chats and asks first, D47). No automatic history import. Detach removes a
+chat from the hub without touching the chat.
 
 ### D4. Account-agnostic — owner
 The hub ignores which account/org is logged in; every chat runs under whatever the Claude CLI is signed
-in to. No org badges, filters or warnings.
+in to. No org badges, filters or warnings. A Codex chat runs under whatever the Codex home (`CODEX_HOME`, else `~\.codex`)
+is signed in to; signing in happens only inside the Codex chat (its sign-in link opens in the system browser, D16), and the hub reads nothing about the account.
 
 ### D5. Chats keep running when you switch — build
-Like tabs in VS Code. Cost: memory, about 250 MB per running chat.
+Like tabs in VS Code. Cost: memory, about 250 MB per running Claude chat. Codex chats share one `codex.exe` per window
+(one `codex app-server` serves every chat), so a Codex chat costs far less after the first: measured on Windows, a hub with
+Codex never used has the extension host at about 75 MB; one Codex chat brings the host to about 150 MB plus `codex.exe` at
+about 100 MB; five chats, about 190 MB and 110 MB (working sets).
 
 ## Architecture
 
-### D7. Patch the hub's copy of the Claude extension — owner
+### D7. Patch the hub's copy of each agent's extension — owner
 The embedded editor counts as a "remote" window (`vscode.env.remoteName` is set), so the extension turns off **dictation**
 (hides the mic) and **live streaming** (replies appear only when finished). The microphone itself works from the server's
 Node process. Two small replacements restore both. Only the hub's copy is patched, never your normal VS Code; the original
-is kept as `extension.js.orig`. The patches are applied at build time (D22). **Rejected:** Win+H only (Windows' own
-dictation, a different engine).
+is kept as `extension.js.orig`. The patches are applied at build time (D22). The same goes for the Codex extension:
+its manifest, a few splices in its `out/extension.js` and a style in its webview page (lockdown.md section 7). **Rejected:**
+Win+H only (Windows' own dictation, a different engine).
 
-### D10. Never write to `~\.claude` — build
+### D10. Never write to `~\.claude` or the Codex home — build
 The hub keeps its own state in `%APPDATA%\Agent Hub\state.json`; Claude's files are read only (head and
-tail of each session file; the live registry `~\.claude\sessions\<pid>.json`).
+tail of each session file; the live registry `~\.claude\sessions\<pid>.json`). The same holds for the Codex home
+(`CODEX_HOME`, else `~\.codex`): the hub reads only rollouts (`sessions\`, and `archived_sessions\` for a chat it already
+holds) and `session_index.jsonl`, always read-only; it never opens `state_5.sqlite` or another database, `auth.json`,
+`config.toml` or `history.jsonl`. A writer lock (`thread-writer-locks\<id>.lock`) is never taken, created, written, deleted or renamed; read once to tell held from stale (D44). Codex itself writes its home (its sign-in and trust entries, its sandbox setup);
+that is Codex's own doing, not the hub's.
 
 ### D11. Identify new chats via Claude's live registry — build
 `claude-vscode.editor.open` returns no session ID. The hub binds a new chat by matching registry entries
 whose process is inside the hub's own editor-server process tree and whose folder matches. This also keeps
 chats started in your normal VS Code out of the hub's list. A session-file scan is a throttled fallback. Both bind only
-Claude's pending chats: a new chat of another agent is never bound to a Claude chat in its folder. Both also bind only
+Claude's pending chats: a new chat of another agent is never bound to a Claude chat in its folder (a Codex chat binds
+through D43, with no transcript fallback). Both also bind only
 chats of Claude's extension (entrypoint `claude-vscode`, which the extension sets for every chat it starts): a `claude`
 (`cli`), `claude -p` (`sdk-cli`) or Agent SDK script run in a hub terminal is never taken as a chat; Quit and Reload
 count it through its terminal (D40).
@@ -54,14 +68,22 @@ per-origin, so a new port each start would reset both. The port is picked once a
 
 ### D21. One embedded window for all chats, from a bundled VSCodium — owner
 The hub creates one `WebContentsView` loaded as an empty window (`<origin>/?tkn=<token>&ew=true`) and every
-chat runs in it, each in its own folder (D23): one extension host instead of one per folder (≈280 MB and
+chat of either agent runs in it, each in its own folder (D23): one extension host instead of one per folder (≈280 MB and
 2–13 s saved per extra folder; switching chats boots nothing). The editor is the VSCodium `reh-web` server (own
-`node.exe`) plus the Claude extension, both from the pins in `vendor.json` (D22); nothing is downloaded, installed or
+`node.exe`) plus the Claude and Codex extensions, all from the pins in `vendor.json` (D22); nothing is downloaded, installed or
 patched at run time, and VS Code need not be installed. The hub closes a chat on request: Stop closes the chat's own panel, found by its
-id through the patched extension (`close`), which ends its `claude.exe`. "Open it, then close the active tab" closed
+id through the patched extension (`close`), which ends its `claude.exe`. Stop of a Codex chat ends no process (one `codex app-server` serves every Codex chat): the
+helper closes its tab,
+found by its document URI or its `/local/<id>`, then drops the thread through Codex's own `discardConversationFromCache`, which
+interrupts a running turn, unsubscribes the thread and evicts Codex's cached copy, so reopening the chat resumes it (a bare
+`thread/unsubscribe` left the cache saying "resumed", and the next send went to a thread the app-server had unloaded). A Codex
+build without it falls back to `thread/unsubscribe`. Either way the helper first sends `turn/interrupt` for the turn it saw start:
+Codex's discard interrupts only a turn its own cache still sees (and ignores a failed interrupt). The thread then stays loaded in the app-server for about 60 s (observed
+on Windows) and keeps its writer lock, so a `codex resume` of it elsewhere fails until Codex reports it closed; closing a
+Codex tab alone stops nothing. "Open it, then close the active tab" closed
 another chat: the open resolves before the tab is revealed. Only when no panel is bound to the id does Stop still open the chat
-and close the focused column's active Claude tab; Detach does the same first, and Quit counts every busy chat
-in the hub editor, listed or not. The main frame may load only the empty-window URL (`ew=true`); any same-origin navigation
+and close the focused column's active Claude tab; Detach does the same first, and Quit and Reload Editor count every busy chat
+in the hub editor, listed or not (a Codex chat counts when the helper's snapshot lists its thread as busy). The main frame may load only the empty-window URL (`ew=true`); any same-origin navigation
 with `folder=`, `workspace=` or `payload=` is denied, so Claude's "open folder" flow can't turn it into a folder window.
 Chat frames: D16. Browser storage is the partition `persist:agent-hub-codium`. The server data dir is
 `%APPDATA%\Agent Hub\server`; the extensions run from the app's own `vendor\extensions` (D22).
@@ -98,11 +120,12 @@ left behind by uninstall). It kept a leftover `claude.exe` from locking a folder
 `node.exe` already runs from the install folder and the installer stops both alike.
 **Cost:** an extension folder put beside an `extensions.json` of another version (by hand; neither an update nor
 `npm run vendor` leaves one) is marked obsolete and never loads until that file is deleted; `npm run vendor` fails while
-a development hub runs from `vendor/`, as it already did for `vendor/server`. From M3, Codex's elevated
-`codex-windows-sandbox-setup.exe` would run from the install folder too, and neither the hub nor the installer can stop
-it (open-items.md).
+a development hub runs from `vendor/`, as it already did for `vendor/server`. Codex's elevated
+`codex-windows-sandbox-setup.exe` runs from the install folder too, and neither the hub nor the installer can stop
+it (open-items.md). Observed (owner present): the elevated part runs for about a second and the long part (about 2.5 minutes,
+read access on the profile) runs non-elevated under the hub's `codex.exe`, so the clash with an update is a narrow window.
 **Bumping a pin:** edit `vendor.json`, `npm run vendor`, `npm test`, then the checks marked "on bump" in
-[verification.md](verification.md). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the
+[verification.md](verification.md) (a Codex bump also runs the Codex checks so marked). A bump usually means re-fitting `patches.mjs` or `patchesCodex.mjs` (the
 folder patch uses minified names; the other patches anchor on text).
 
 ### D23. Each chat runs in its own folder in the one window — owner
@@ -110,7 +133,12 @@ The patched `setupPanel` asks the bridge (`globalThis.__agentHubCwd`, set by the
 chat's folder: the folder the hub opens it for, else the `cwd` in its transcript. With no answer the chat
 gets the hub-owned empty `%APPDATA%\Agent Hub\no-folder` and the hub shows "Start new chats from the
 hub's New session; this one has no project folder." It never falls back to the home folder (the
-extension's own fallback). Chats written by the SDK are listed too (the extension would otherwise list only
+extension's own fallback). A Codex chat gets its folder differently: the extension's webview takes the cwd of the project the
+host serves it, so the patched `registerAppHostSessionForWebview` serves each panel one local project whose root is the
+folder the hub opened it for (`projectCatalog`, `workspaceRoots` and `applicationState` go through `__agentHubCodex.forPanel`).
+Without that the webview refuses to send in the hub's empty window ("Please open a folder or workspace to continue"). A panel
+the hub did not place gets the no-folder project and is reported as a stray; a thread resumed from the Codex home keeps its
+stored cwd. Chats written by the SDK are listed too (the extension would otherwise list only
 interactive transcripts and open them empty). Only an `sdk-ts` chat was verified to resume; `sdk-py`
 and `sdk-cli` are unverified, and Attach hides `sdk-cli` chats (`ipcInput.ts`) until one is.
 
@@ -125,6 +153,11 @@ new conversation, reopen), the walkthroughs, and the palette entries; the handle
 does nothing; `open_in_editor` with a chat hands that chat to the hub, and without one does nothing (D46). "Rewind code to
 here" and `/clear` stay. A panel that still appears
 without the hub asking is reported (`strayPanel`).
+Codex's in-editor ways to start a chat are off the same way: its sidebar and secondary sidebar, native chat-session view,
+Ctrl+N and every `chatgpt.*` command (manifest and command filter), the webview's New chat control (CSS), and its requests
+to run an editor command, to open a thread in a new tab and to restart its app-server (which would reload the whole
+editor), which the patched `handleMessage` asks the helper about first. Exception, D47: Codex's Recent chats menu and
+Branch in new chat stay, and open through the hub.
 
 ### D46. Session history in the chat; the hub follows panel switches — owner
 Amends D24: the chat's **Session history** button is visible again (`/resume` stays dropped, New session stays hidden).
@@ -166,7 +199,10 @@ D17. File links in a chat also use VS Code: D31. A chat in a git worktree opens 
 Loopback and token as D13. The server and, through it, the extension host get the hub's registry-built
 environment minus `VSCODE_*`, `ELECTRON_*`, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT`
 (markers of a parent session can leak in from the shell that launched the hub; the base env is already rebuilt from the
-registry, so only a variable you set yourself could be lost). `NODE_*` and the other `CLAUDE_CODE_*` variables
+registry, so only a variable you set yourself could be lost). Also dropped: `SHELL` (the Codex extension's remote window probes it and may then move `CODEX_HOME`) and the session
+markers of a parent Codex (`CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_TOOL_CALL_ID`, `CODEX_PERMISSION_PROFILE`,
+`CODEX_SANDBOX*`, `CODEX_CI`, `CODEX_VERSION`, `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`, `CODEX_APPLY_PATCH_*`); `CODEX_HOME`, `OPENAI_*` and
+the proxy variables are the user's configuration and stay. `NODE_*` and the other `CLAUDE_CODE_*` variables
 (`NODE_EXTRA_CA_CERTS` behind a TLS-inspecting proxy, `CLAUDE_CODE_GIT_BASH_PATH`, Bedrock/Vertex switches) are kept; the
 bridge's connection details (port, token) and the no-folder path travel in that environment, not in a file. It runs
 with `--reconnection-grace-time 300` (default 3 h) so a closed window leaves no zombie host. It is always
@@ -213,8 +249,12 @@ and `ELECTRON_RUN_AS_NODE` are inherited). Values starting with `-` are refused 
 WebSocket on 127.0.0.1; upgrades carrying an `Origin` header are rejected (blocks web pages in your
 browser); both sides prove they hold the token with HMACs over fresh nonces, **domain-separated** so the
 hub's reply can't be reflected back as a hello; the helper uses the `ws` library, which sends no Origin header. Session IDs
-are validated as UUIDs on both sides. `open`, `new` and `close` carry the chat's agent: the hub sends only one it can
-open, and the helper refuses a missing or unknown one and runs only Claude's. The domain strings are `agent-hub/v2/…`, so a bridge left in your normal VS Code by
+are validated as UUIDs on both sides, and so are a Codex chat's `pendingId`, `replaces` and every id in the helper's
+snapshot. `open`, `new` and `close` carry the chat's agent: the hub sends only one it can open, and the helper refuses a
+missing or unknown one. What the helper reports about Codex is checked in the hub before use: the agents' status list in
+the hello and in `agentStatus` (known agent, known state, short strings), `agentLive` (at most 256 threads with a UUID,
+a drive-path folder and a known status; pending ids UUIDs) and `chatStarted` (UUIDs, a drive-path folder); anything
+malformed kills the socket. The domain strings are `agent-hub/v2/…` (unchanged: the hub and the helper ship together), so a bridge left in your normal VS Code by
 an old version fails the handshake.
 
 ### D16. View navigation and permissions — build
@@ -257,6 +297,7 @@ Two Claude processes appending to one session file is the failure to avoid. The 
   shows it gives two writers; the hub only warns.
 - Opening a chat and starting a new one both drive the one editor window, so they queue in click order;
   archive and detach queue per folder.
+- Codex chats follow the same two texts with other signals: D44.
 
 ## Look and controls
 
@@ -271,8 +312,9 @@ in every view, so the editor, the hub's views and the window background follow l
 `state.json`. **Lockdown:** three layers (hidden chrome, a key allow list, and VS Code's own `commands.filters` setting that
 refuses listed command ids from every route). The palette could disable or uninstall the hub's extensions and leave the
 hub on "Starting the editor…", so the controls are removed instead of self-healing that. **Reload Editor** (View menu)
-replaces the palette's reload; like Quit, it first asks if any chat is busy, because a reload ends every `claude.exe`.
-Accepted costs: Claude's settings buttons do nothing; Claude's auto-mode setup still opens a terminal through the API; the
+replaces the palette's reload; like Quit, it first asks if any chat is busy, because a reload ends every `claude.exe` and the one `codex.exe`.
+The Codex extension is locked down the same way (lockdown.md sections 3 and 7: every `chatgpt.*` command filtered, `chatgpt.openOnStartup` pinned off,
+the sign-in modal's Configure Trusted Domains filtered). Accepted costs: Claude's settings buttons do nothing; Claude's auto-mode setup still opens a terminal through the API; the
 command filter lives in the best-effort seed, so one run after a failed first seed has no filter. Everything that is off,
 with where it lives and how to get it back, is in [lockdown.md](lockdown.md).
 
@@ -304,17 +346,18 @@ accident; no activity bar, status bar, search, sidebar toggle or message history
 
 ## Chat states and lifecycle
 
-### D35. Each row shows one state, derived from Claude's registry and transcripts — owner
-Highest priority wins:
+### D35. Each row shows one state, derived from each agent's live source and transcripts — owner
+Highest priority wins. A Claude chat's live source is its registry entry, a Codex chat's the helper's snapshot of the threads
+loaded in the hub's app-server (D43); the transcript is Claude's `.jsonl` or Codex's rollout.
 
 | State | Shown when | Ends when |
 |---|---|---|
-| Working | the chat's registry status is `busy` (background subagents included) | the status changes |
-| Needs you | the registry status is `waiting` (a dialog or question is open) | the user answers |
-| Error | the chat's last user/assistant transcript record is an API error (`isApiErrorMessage: true`) | a newer record replaces it |
+| Working | the chat's registry status is `busy` (background subagents included); Codex: the thread is `active` | the status changes |
+| Needs you | the registry status is `waiting` (a dialog or question is open); Codex: `active` and waiting on an approval or on the user's input | the user answers |
+| Error | the chat's last user/assistant transcript record is an API error (`isApiErrorMessage: true`); Codex: the thread is in `systemError` (it stays so until its next turn), or its rollout's last turn ended in an error | a newer record replaces it, or the next turn starts |
 | Needs you | **attention flag**: the chat stopped working while unseen, or was cut off by a hub quit | the user views the chat |
-| Idle | the hub's editor has a live process for the chat | — |
-| Stopped | no live process in the hub's editor | — |
+| Idle | the hub's editor has a live process for the chat; Codex: its thread is loaded and idle | — |
+| Stopped | no live process in the hub's editor; Codex: the thread is not in the snapshot (not loaded, stopped, or no helper connected) | — |
 
 "Unseen" means not the chat on screen, or the hub window not focused. Viewing means selecting the chat, or focusing the
 window while it is on screen. `state.json` keeps per chat `open`, `working` and `attention`, plus `lastShown`. On start the
@@ -457,8 +500,9 @@ Spec: `docs/superpowers/specs/2026-12-07-chat-terminal-design.md`.
 ### D41. New Session is a dialog: a workspace and an agent, nothing agent-specific — owner
 New Session (Ctrl+N, the sidebar button, File and the sidebar's right-click menu) and a folder's "+" (and its menu's
 New Session in …) open one dialog in the overlay. It asks two things: the **workspace** (recent folders, filtered by
-typing, or Browse…) and the **agent** (Claude Code; Codex shows as "Coming soon" and cannot be picked until Codex chats
-work, D42). A folder's "+" opens it with
+typing, or Browse…) and the **agent** (Claude Code or Codex; the card of one that cannot start is greyed and says why: "Starting…" until the
+editor's helper has connected, "Could not start" with the reason as its tooltip, "Not in this build"; with none startable the
+hint reads "No agent is ready: <reason>"). A folder's "+" opens it with
 that folder selected and Start focused, so "+" then Enter starts at once; otherwise the folder of the chat on screen is
 selected and the filter has the keyboard. Model, effort, permissions and modes such as ultracode are **not** in the
 dialog: they differ per agent and the agent's own chat sets them.
@@ -466,20 +510,22 @@ dialog: they differ per agent and the agent's own chat sets them.
   `claude`, archived ones too. The sidebar rows and the Attach list show it as an icon (`agentIcon.ts`: the
   vendors' own marks, Claude's for Claude and OpenAI's for Codex, as they name the products; plain glyphs drawn in the app
   were tried first and read as less clear), and Attach is one list
-  over every agent the hub reads. The hub can read Codex's own chat files (read-only, D42), but Attach lists an agent
-  only while it can be started, so today it lists Claude's chats alone and Codex's appear when Codex chats work. The
-  dialog's agent cards carry the same icon beside the name, not a second label.
+  over every agent the hub reads, newest first. Attach lists an agent only while it can be started; when one agent's chats
+  cannot be read it says "Claude Code chats could not be read." or "Codex chats could not be read." and lists the other's,
+  and when only some of Codex's rollouts were unreadable (a corrupt one, a compressed one over 32 MB) it says "Some older
+  Codex chats could not be read.". The dialog's agent cards carry the same icon beside the name, not a second label.
 - A chat's agent is kept as saved. One this version does not know (a newer hub's, or a hand edit) is never read as
   Claude: its row shows "Unknown agent" (a plain ring, greyed), selecting it only says the agent is not supported, restore
   skips it, it never shows the attention flag (the saved flag is kept for a later version), and the hub sends the
   helper no command for it; Archive and Detach still work. A saved Codex chat is refused the same way while Codex is
-  not available. An id already saved under one agent is not added under another, and Attach adds nothing from a batch
+  missing ("Codex is not part of this build") or failed ("Codex could not start: <reason>", with no ": <reason>" when none is
+  given). An id already saved under one agent is not added under another, and Attach adds nothing from a batch
   in which one id is. Every helper `open`, `new` and `close` names the chat's agent (D15). **Why:** before this, an
   unknown agent read as Claude, so a Codex id would have been handed to Claude's extension; what that shows is
   untested. **Cost:** a chat
   saved by a newer hub cannot be used in an older one, only archived or detached.
-- Main checks the agent again (`startableAgent`): one that is unknown or not available yet is refused, and Hub refuses it
-  too. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
+- Main checks the agent again (`startableAgent`, from the helper's last status of each agent): one that is unknown, missing or failed is refused, and Hub
+  refuses it too; one that is still starting is accepted and its chat waits for the helper. The folder is checked as before (a folder Claude or the hub knows, or the last Browse result).
 - **Not yet:** a first message typed in the dialog. Passing it needs the pinned extension's `claude-vscode.editor.open`
   prompt argument verified (open-items.md).
 **Rejected:** a session-shaped page in the panel instead of a dialog (it would sit where the chat appears and look like
@@ -490,8 +536,9 @@ one); per-agent settings in the dialog (vendor-specific, and the chat already ha
 Owner decision, 2026-12-13: OpenAI's Codex extension (`openai.chatgpt`, with its own `codex.exe`) is bundled in every
 build from the start, public installers included, with no dev-only flag and no build switch, and the hub patches its
 copy wherever it needs to, as it does Claude's (D7). The pin is the win32-x64 VSIX from Open VSX, sha256-checked
-(D22). Codex chats will run in the extension's own chat tab (`chatgpt.conversationEditor`) in the one window (D21).
-Built so far:
+(D22). Codex chats run in the extension's own chat tab (`chatgpt.conversationEditor`) in the one window (D21), and how they are
+bound, counted, stopped and kept from clashing with other editors is D43 to D45 and D47. What the vendoring and the manifest
+patch do:
 - Only the manifest is patched (`scripts/patchesCodex.mjs`, lockdown.md section 7): every in-editor way to open, start
   or list a Codex chat is removed or hidden, the dictation companion (`openai.codex-audio`) and the native
   chat-sessions list with its proposed APIs are dropped, and the extension has **no activation events** of its own and
@@ -499,17 +546,18 @@ Built so far:
   file opened in the editor (a `firestore.rules` that Claude reads before an edit, for one) activated it. Only the
   implicit events of its commands and its chat tab are left, and the build fails on any other contribution point.
   Activating it starts `codex app-server` at once, which creates or migrates the databases in the Codex home for every
-  user, Codex used or not (D10), and contacts OpenAI. So until Codex chats work nothing in the editor activates the
-  extension and `codex.exe` never runs.
-- The New Session card shows Codex as "Coming soon" until Codex chats work end to end; until then no Codex chat can be
-  started, listed in Attach or opened (D41).
+  user, Codex used or not (D10), and contacts OpenAI. So nothing in the editor activates the
+  extension, and `codex.exe` does not run, until the hub opens a Codex chat (D45).
+- The New Session card offers Codex like Claude (D41), and its chats are listed in Attach, started, opened, stopped and
+  restored by the hub (D43 to D47).
 - The hub can read Codex's chat files for Attach (`codexIndex.ts`, `codexRollout.ts`): only the rollouts under
   `sessions\` and `archived_sessions\` and `session_index.jsonl` in the Codex home (`CODEX_HOME`, else `~\.codex`),
-  opened read-only. Never the databases, `auth.json`, `config.toml` or lock files, and nothing is written there (D10).
+  opened read-only. Never the databases, `auth.json` or `config.toml`; a writer lock is read once, only to tell held from stale
+  (D44); and nothing is written there (D10).
   Times come from the records (UTC with `Z`), never from the file name, whose time is local.
 
-**Why:** "dual Claude and Codex support" in one hub, with the real extension, as D1 does for Claude. Activation off,
-because an agent that is not usable yet must not touch the user's Codex home. **Rejected:** a dev-only or
+**Why:** "dual Claude and Codex support" in one hub, with the real extension, as D1 does for Claude. Activation lazy (D45),
+because a Claude-only user's hub must not touch the Codex home or start a second agent process. **Rejected:** a dev-only or
 licence-gated build; installing from Open VSX on first use (D21, D22); the Codex CLI in a terminal as the chat surface
 (D1, D24); the hub running its own `codex app-server` (a second writer).
 **Cost:** every installer grows by about 500 MB compressed (from 323 MB to about 830 MB; the VSIX download itself is
@@ -518,3 +566,97 @@ mangled names held on every build from 26.51117 to 26.51209, so its patches need
 changes, not on most bumps; once active it sends its
 own telemetry to OpenAI unless the user's Codex config turns it off. Design and the rest of the plan:
 `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`.
+
+### D43. Codex chats are bound and counted through a tap on the extension's own app-server — build
+Codex runs one `codex app-server` per extension host, and each chat's webview is its JSON-RPC client. The patched extension
+(lockdown.md section 7) hands the helper the app-server connection at activation (`register`) and wraps, per panel, the
+manager that panel's webview talks to (`forPanel`). So the helper sees which panel started which thread, and every thread's
+status from the app-server's notifications (`thread/started`, `thread/status/changed`, `turn/started`, `turn/completed`,
+`thread/closed`; the extension's own title threads are `ephemeral` and ignored). It pushes the thread table to the hub as
+`agentLive` (debounced 150 ms) and a new chat's id as `chatStarted`. The Codex manifest depends on the helper extension, so
+these hooks exist before Codex runs anything, also when a restored tab activates it at start.
+- **Binding is exact.** A new chat's tab is opened with `vscode.openWith` on
+  `openai-codex://route/extension/panel/new?agentHubPending=<pendingId>`, so the tab itself names its pending chat. The
+  thread belongs to the panel whose manager returned a created `startConversation` (the first message), not to a prewarmed
+  `thread/start` before the user types. Then `chatStarted {sessionId, folder, pendingId}` makes `Hub.onChatStarted` bind
+  that pending chat (saved as `codex`, origin `created`); two new chats in one folder are told apart by their panel, not by
+  age. There is no rollout or transcript fallback, and Claude's matchers take Claude's pending chats only (D11). If a
+  hub-placed panel later starts another thread, `chatStarted {replaces}` runs the `/clear` path: the row moves to the new id
+  and the chat's terminal restarts in the same place (D40). A thread from a panel the hub did not place is not adopted.
+- **A new Codex chat's row lives as long as its tab is open** (no 10-minute expiry): each `agentLive` lists the open pending
+  ids, and the hub drops a placed pending chat whose tab is gone (closed before the first message, nothing is left behind).
+  A `new` whose tab does not show within 10 s fails with "The chat did not take folder <folder>".
+- **States** come from the snapshot (D35). A thread stays in it until the app-server reports it unloaded, so a turn still
+  running after its tab closed still counts as busy; Stop drops it at once. When the helper goes (Reload Editor, a crash) the
+  snapshot is cleared and every Codex row reads Stopped, as the app-server dies with the extension host.
+- **When Codex is not working** it is marked failed, which makes it unstartable and its saved chats unopenable (restore leaves
+  them closed): a Codex chat tab open for 20 s with no `register` ("Codex started without the hub's hooks"), or the
+  app-server's fatal error or disconnect. A stop after it had started (a disconnect, or a fatal error after its handshake) offers Reload Editor once per hub session ("Codex stopped
+  working: <reason>. Reload the editor to start it again."); a failed start only says "Codex could not start: <reason>".
+- **What the tap never logs:** a request, a response, a notification's params or an account reply. The spike's tap captured
+  sign-in tokens that way; the helper logs method names, ids and counts.
+**Why:** Codex has no live registry like `~\.claude\sessions`, and a rollout cannot say which process owns it.
+**Rejected:** rollout or SQLite watching as the source of ids (racy, adopts a chat the user started in their own VS Code in
+the same folder, cannot say Needs you); pre-minting thread ids with a hub-owned app-server (it writes the Codex home, and a
+second app-server holding a thread makes the extension's resume fail); Codex hooks or config (they write the Codex home).
+**Cost:** the deepest patches the hub has, in closed, minified code (each anchor must match exactly once or the build fails);
+a pin bump re-fits them and re-runs the Codex checks.
+
+### D44. A Codex chat open elsewhere: refuse for an editor, warn for a terminal — build
+Codex refuses a second writer itself ("thread-store conflict: thread … already has an active writer"), so the hub only avoids
+a confusing failure, with D17's two texts. A chat in the helper's snapshot is the hub's own and is never checked.
+- **A holder is found by its command line.** One process listing (with command lines, shared for 5 s between asks) finds a
+  `codex.exe` outside the hub's server tree whose command line names the chat id (`codex resume <id>`). If an ancestor of it
+  is `Code.exe`, `Code - Insiders.exe`, `VSCodium.exe`, `Cursor.exe` or `Windsurf.exe` it is an **editor**: selecting the chat
+  is refused, "This chat is open elsewhere. Close it there, then select it again." Any other ancestry is **other** (a
+  terminal, a script): "This chat is also running elsewhere; opening it here too may conflict." and the chat opens.
+- **No holder named: the writer lock decides.** An extension in another VS Code serves every thread from one app-server with
+  no id on its command line, so it is found only through `thread-writer-locks\<id>.lock`, which the hub reads once
+  (`readFileSync`): Windows refuses with `EBUSY` while Codex holds it, so the lock is held and the chat is refused as for an
+  editor; a file that reads is the leftover of a killed holder and is ignored; none is nothing. The read opens the file
+  for reading with sharing, so Codex is never blocked, and the hub never takes, creates, writes, deletes or renames a lock
+  (D10). A chat that has been in the hub's snapshot, or that the hub stopped, in this run is never probed: its own app-server keeps the lock for about 60 s after Stop. So is a chat open at Quit whose lock is not held when the hub starts (read before the editor boots): the editor's restored tab locks it a moment later, and that lock is the hub's own.
+- **An open turn written moments ago** (the rollout's last turn open, written within 2 minutes, and the hub did not have the
+  chat in that time) warns as "other": something outside the hub is probably still working on it. Only for a row that is not
+  open: a chat that was open at Quit and is reopened at start, or one still marked open, never takes this guess.
+- **Restore at start** skips a chat in the editor or lock-held case without a word (its row stays closed) and opens one that
+  only a terminal runs, with no warning and no open-turn guess.
+- **No "open both here and elsewhere" message afterwards** for Codex: Codex's own refusal shows in the panel instead.
+**Rejected:** refusing every chat whose lock file exists (a crash leaves it behind for good and the chat could never be
+opened again); Codex hooks or a lock of the hub's own (D10).
+**Accepted risk:** a chat the hub opens first and the user then resumes in another editor is refused by Codex there, not by the
+hub; a Codex chat open in another VS Code whose thread is not loaded yet cannot be seen.
+
+### D45. Codex activates on first use, not at start — build; the cost accepted by the owner, 2026-12-14
+Activating the Codex extension starts `codex app-server` at once, which creates or migrates the databases in the Codex home and
+contacts OpenAI, and costs about 75 MB in the extension host plus about 100 MB for `codex.exe` (measured on Windows, D5). So the
+manifest has no activation events of its own (D42), the helper's hello activates nothing, and the first Codex `new` or `open`
+(`vscode.openWith` of the chat editor) does. A Claude-only user never runs `codex.exe` and never touches the Codex home. The
+helper never starts the app-server itself: its cleanup after hello unloads threads only when Codex has registered.
+**Accepted cost:** the editor restores the tabs of its last window, and a Codex tab restores as a chat tab. A Codex tab open
+at Quit is therefore restored at the next start and starts Codex (the app-server, and a resume of the visible tab's thread)
+before the helper's hello. The helper then closes every restored Codex tab and unsubscribes the threads they loaded that the
+hub did not place, so none stays loaded and locked for `codex resume` elsewhere. The hub still reopens the chats that were
+open at Quit, as D35 says. The cost is the app-server running for that start even if no Codex chat comes back.
+**Rejected:** blocking the restore (the editor offers no way); activating at hello (cost for every user, Codex used or not).
+
+### D47. Codex's Recent chats and Branch in new chat open through the hub — owner, 2026-12-14
+Amends D24. Inside a Codex tab, its Recent chats menu, its "View all" list
+and the offer to fork on a writer conflict ask the host to open the thread in a new tab (`navigate-in-new-editor-tab`
+to `/local/<id>`). The patched extension asks the helper first, and the helper answers with `openChat {sessionId, agent:
+'codex', folder?}` (the folder is the thread's cwd from the helper's table, else the one the hub opened it for, else none), so the
+host opens nothing; the current tab stays whatever `replaceCurrentEditor` says, and any other such request is refused with the
+notice "Codex chats open from the hub's list, not from inside a chat." The hub's `openChat` then:
+- **Holds the chat** (listed, archived or not): selects it, which brings its open tab forward (no second tab) and runs D44's
+  checks. A detached chat the user picks is un-detached first, as D46 does for Claude.
+- **Does not hold it:** the folder is the message's, else the rollout's cwd, and must be a drive path ("That chat could not be
+  opened: its folder is unknown." otherwise: a branch's rollout may not be written yet, but it always has the folder). The chat must be one Attach could list
+  by source and folder (an editor or CLI chat; sub-agent, exec, MCP and custom ones get "This Codex chat cannot be opened in
+  the hub."). A chat that ran with full access and no approvals asks first, "This chat runs with full access and no approvals.
+  Open it anyway?" (Open, Cancel); Attach hides such chats, this is the only way in. Then it is attached and selected through
+  the same checks.
+Branch in new chat does not navigate: Codex forks through the panel's own manager and shows the fork in the same tab. The helper sees the fork through its manager wrapper and reports a chat started with `branchOf` (the base's id); the hub lists the fork and follows it when it was showing the base, and the base is released and reads Stopped. Selecting the base opens it in a new tab: a tab URI already in use gets an `?agentHubTab=<n>` query, so the editor opens a second tab instead of bringing the fork's forward. Found in the manual run of 2026-12-14; the owner chose this over keeping the base on the row.
+New chat stays hidden (the hub starts chats), as Claude's New session does (D24).
+**Why:** the owner wants Codex's own history and branching in the hub, with no duplicate chats and no chat the hub does not know.
+**Cost:** a patch on the extension's tab-opening request, and an assumption read from the pinned bundle that every in-chat way to
+reach another thread goes through it; what "View all" shows inside a panel is a manual check (verification.md X22).
