@@ -620,7 +620,8 @@ async function start(): Promise<void> {
     agentStatuses = startingAgents();
     for (const s of agents) agentStatuses.set(s.id, s);
     changed();
-    if (replaced) h.reopenShowing().catch(fail);
+    // The old socket may still be open (no 'gone'): its Codex chats and New session rows died with its host all the same.
+    if (replaced) { h.helperGone(); h.reopenShowing().catch(fail); }
   });
   // The list's attention flags depend on the status, so it is redrawn on every change.
   helperServer.on('agentStatus', (agents: AgentStatus[]) => {

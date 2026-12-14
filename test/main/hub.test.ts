@@ -2298,6 +2298,22 @@ describe('Codex chats', () => {
     expect(hub.view().showing).toEqual({});
   });
 
+  it('helperGone drops the placed Codex pending chats and the screen that showed one, not an unplaced one', async () => {
+    const placed = await hub.newSession(CWD, 'codex');
+    expect(hub.view().showing).toEqual({ pendingId: placed });
+    let release!: () => void;
+    d.helpers.waitFor = () => new Promise((res) => { release = () => res(embedded as unknown as HelperConn); });
+    const starting = hub.newSession(CWD, 'codex'); // new has not answered: no tab yet
+    await vi.waitFor(() => expect(release).toBeDefined());
+    hub.helperGone(); // every hello closes all Codex tabs
+    const [unplaced] = await pendingIds();
+    expect(unplaced).not.toBe(placed);
+    expect(await pendingIds()).toHaveLength(1);
+    expect(hub.view().showing).toEqual({});
+    release();
+    await starting;
+  });
+
   it('a Codex pending chat outlives PENDING_TTL_MS while its tab is open', async () => {
     const codex = await hub.newSession(CWD, 'codex');
     await hub.newSession(CWD);

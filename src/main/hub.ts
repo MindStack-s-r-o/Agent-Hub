@@ -486,13 +486,16 @@ export class Hub extends EventEmitter {
   onAgentLive(threads: LiveThread[], openPending: string[]): void {
     this.codexLive = new Map(threads.map((t) => [t.id, t.status]));
     for (const t of threads) this.codexSeen.add(t.id);
-    // Only a placed chat has a tab to be missing from: before `new` answered, a snapshot cannot say.
-    const gone = this.pending.filter((p) => p.agent === 'codex' && p.placed && !openPending.includes(p.pendingId));
-    for (const p of gone) {
+    this.dropPlacedPending(openPending);
+    this.refreshSoon();
+  }
+
+  /** Drops the placed Codex pending chats whose tab is not among `open`: before `new` answered there is no tab to be missing. */
+  private dropPlacedPending(open: string[]): void {
+    for (const p of this.pending.filter((p) => p.agent === 'codex' && p.placed && !open.includes(p.pendingId))) {
       this.dropPending(p.pendingId);
       if (this.showing.pendingId === p.pendingId) this.showing = {};
     }
-    this.refreshSoon();
   }
 
   /** A Codex chat got its id (the helper's chatStarted): bound to its pending chat, or a /clear of a saved chat, or adopted. */
@@ -514,9 +517,10 @@ export class Hub extends EventEmitter {
     await this.commit();
   }
 
-  /** The editor's helper went: no Codex chat runs in it any more. */
+  /** The editor's helper went or was replaced: no Codex chat runs in it any more, and a new helper closes every Codex tab. */
   helperGone(): void {
     this.codexLive = new Map();
+    this.dropPlacedPending([]);
     this.refreshSoon();
   }
 
