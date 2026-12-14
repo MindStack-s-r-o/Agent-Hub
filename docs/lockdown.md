@@ -132,14 +132,14 @@ the hub (D24).
 
 ## 7. Codex extension patches (`scripts/patchesCodex.mjs`)
 
-The Codex extension (`openai.chatgpt`) is in every build (D42). For now only its manifest is patched (spec C7); the hub
-does not open Codex chats yet, so with these removed Codex cannot be used from the editor at all, and it never
-activates, so `codex.exe` does not run. A listed entry that is missing fails the build, and so does a command,
-keybinding, menu entry, view or any other contribution point the patch does not know (VS Code derives activation events
-from many of them: languages, authentication, chatParticipants, languageModelTools, ...; only `commands`,
-`configuration`, `customEditors` and `menus` are kept, list `KEPT_CONTRIBUTIONS`). A pin bump that adds one must be
-reviewed. The extension's commands are still registered in code; filtering them is still to do, with the in-chat
-controls (spec C4), before Codex chats can open.
+The Codex extension (`openai.chatgpt`) is in every build (D42). Its manifest is patched (spec C7), its `out/extension.js`
+gets splices that report to the helper (C1, C2, C4, F26), and its `webview/index.html` gets a style (C4). Codex
+depends on the helper extension, so the helper is active before Codex runs anything, also when a restored chat tab
+activates Codex at start. With the manifest patch alone Codex never activates on its own, so `codex.exe` does not run
+until the hub opens a Codex chat. A listed entry that is missing fails the build, and so does a command, keybinding,
+menu entry, view or any other contribution point the patch does not know (VS Code derives activation events from many
+of them: languages, authentication, chatParticipants, languageModelTools, ...; only `commands`, `configuration`,
+`customEditors` and `menus` are kept, list `KEPT_CONTRIBUTIONS`). A pin bump that adds one must be reviewed.
 
 | Feature | How it's off | Where | Why | What you lose / how to get it back | Decision |
 |---|---|---|---|---|---|
@@ -152,6 +152,16 @@ controls (spec C4), before Codex chats can open.
 | Activation on start and on a `vscode://` link | `activationEvents` (`onStartupFinished`, `onUri`) emptied, list `ACTIVATION_EVENTS` | `patchesCodex.mjs` | Activation starts `codex app-server` at once, which creates and migrates the databases in the Codex home (or creates `~\.codex`) for every user, Codex used or not. Only the implicit events of its commands and chat tab remain (the `.rules` language is gone too: next row), which nothing in the editor triggers until the hub runs one | n/a | D10, D42 |
 | `.rules` files (language `codex-rules` and its grammar) | `contributes.languages` and `contributes.grammars` deleted, list `LANGUAGES_REMOVED` | `patchesCodex.mjs` | VS Code adds the implicit activation event `onLanguage:codex-rules` for a language with a configuration, so opening any `*.rules` file (Firestore's included, also when Claude reads one before an edit) activated Codex: `codex app-server` started, the databases in the Codex home were created and OpenAI was contacted | No highlighting of Codex's `.rules` files | D10, D42 |
 | "Implement with Codex" CodeLens above TODO comments (`chatgpt.commentCodeLensEnabled`) | setting's default set to `false`, list `SETTINGS_OFF` | `patchesCodex.mjs` | Clicking it runs `chatgpt.implementTodo` through `executeCommand`, past the hidden palette entry | Remove the name from the list | D24 |
+| Helper dependency | `extensionDependencies: ['mindstack.agent-hub-helper']` (`HELPER_EXTENSION`) | `patchCodexPackageJson` | The helper has removed `AGENT_HUB_*` from the environment and installed `__agentHubCodex` before Codex spawns `codex.exe` or calls `register`. Any other dependency fails the build | Codex does not start without the helper | C7 |
+| Activation report (`register`) | splice after `let G=new sH(j,q);` calls `__agentHubCodex.register({connection, views})` | `patchCodexExtensionJs`, list `EXTENSION_ANCHORS` | The helper learns the app-server connection (notifications, its own requests such as Stop) and the views | Nothing | C2 |
+| Per-panel wrappers (`forPanel`) | `appServerManagers`, `projectCatalog`, `workspaceRoots` and `applicationState` in `registerAppHostSessionForWebview` go through `__agentHubCodex.forPanel(panel, name, original)`, which may return a replacement | `patchesCodex.mjs` | The panel's manager shows which thread each chat started (C2), and the project, roots and state give each panel the folder the hub chose, so a chat can send in the hub's empty window (C1, D23) | A panel the hub did not open keeps the original | C1, C2 |
+| Chat tab by document URI (`editor`) | head of `resolveCustomEditor` calls `__agentHubCodex.editor(uri, webviewPanel)` | `patchesCodex.mjs` | Ties the panel to the folder the helper opened it for | Nothing | C1, C2 |
+| Requests that open or restart things (`refuse`) | `open-vscode-command`, `navigate-in-new-editor-tab` and `codex-app-server-restart` ask `__agentHubCodex.refuse(webview, message)` first, and skip the case when it returns `true` | `patchesCodex.mjs` | The webview can run any command (`open-vscode-command`, whose only sender in this build is "New chat"; the command filter does not cover commands run from the extension host), open a chat in a new tab, or reload the whole hub editor | Whatever the hook refuses | C4, D24 |
+| Helper token in the spawn environment | the environment `GKe` builds for `codex.exe` drops every `AGENT_HUB_*` variable (any case) | `patchesCodex.mjs` | Codex's commands inherit it (F26); a backstop, as the helper removes the variables first | Nothing | F26, S14 |
+| "New chat" and "Recent chats" controls in the chat | hidden by CSS: a `<style id="agent-hub">` before `</head>` of `webview/index.html` hides `[aria-label=…]` for message id `header.newChatTitle` and `[aria-label^=…]` for `codex.recentTasksMenu.trigger` and `.triggerWithUnread`, in the English text and in every translation catalog of `webview/assets` (read at build time). The build fails when an id is in fewer than 10 catalogs | `hideStyle`, list `HIDDEN_CONTROLS` | They open or list chats from inside the editor. The webview's labels are translated, so English selectors alone would miss | Remove an entry from `HIDDEN_CONTROLS` | C4, D24 |
+
+The splices write `out/extension.js.orig` and `webview/index.html.orig` beside the patched files; a re-run patches the
+originals. An anchor that is not found exactly once, or a result that does not parse, fails the build.
 
 The chat tab itself (custom editor `chatgpt.conversationEditor`) stays; the build fails if it is gone or if a second
 custom editor appears.

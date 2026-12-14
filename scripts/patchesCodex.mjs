@@ -1,11 +1,15 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 // Patches applied to the Codex extension (openai.chatgpt) at build time (`npm run vendor`), design spec C1-C8.
-// For now only the manifest (C7): every in-editor way of opening, starting or listing a Codex chat is removed, and the
-// extension no longer activates on its own, so Codex stays unusable and idle until the hub opens Codex chats itself.
-// extension.js is not touched yet.
+// The manifest (C7): every in-editor way of opening, starting or listing a Codex chat is removed, the extension does not
+// activate on its own, and it depends on the helper extension, so the helper is active before Codex runs anything.
+// extension.js (C1, C2, C4, F26): splices that report its panels, threads and webview requests to the helper through
+// globalThis.__agentHubCodex (every call guarded: a throwing or missing hook never breaks the extension), and keep the
+// helper's token out of codex.exe's environment. webview/index.html (C4): a style hiding the chat controls that open chats.
 
 /** Files whose content is hashed into the vendor stamp: a change here re-runs the build. */
 export const PATCH_FILES = [fileURLToPath(import.meta.url)];
@@ -49,6 +53,9 @@ const KEPT_CONTRIBUTIONS = ['commands', 'configuration', 'customEditors', 'menus
 /** The chat tab itself: kept, the hub opens Codex chats in it. */
 export const CONVERSATION_EDITOR = 'chatgpt.conversationEditor';
 
+/** The helper extension (helper/package.json): Codex depends on it, so it activates first. */
+export const HELPER_EXTENSION = 'mindstack.agent-hub-helper';
+
 const sameSet = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
 
 /**
@@ -62,7 +69,9 @@ export function patchCodexPackageJson(pkg) {
   const c = out.contributes;
   if (!c) throw new Error('package.json: no contributes');
 
-  if (out.extensionDependencies?.length) throw new Error(`package.json: new extensionDependencies ${out.extensionDependencies.join(', ')}`);
+  const unknownDependencies = (out.extensionDependencies ?? []).filter((d) => d !== HELPER_EXTENSION);
+  if (unknownDependencies.length) throw new Error(`package.json: new extensionDependencies ${unknownDependencies.join(', ')}`);
+  out.extensionDependencies = [HELPER_EXTENSION];
   if (!sameSet(out.extensionPack, EXTENSION_PACK)) throw new Error(`package.json: extensionPack is not ${EXTENSION_PACK.join(', ')}`);
   delete out.extensionPack;
   if (!sameSet(out.enabledApiProposals, API_PROPOSALS)) throw new Error(`package.json: enabledApiProposals is not ${API_PROPOSALS.join(', ')}`);
@@ -143,10 +152,143 @@ export function patchCodexPackageJson(pkg) {
   return out;
 }
 
-/** Patches the unpacked extension folder (the VSIX's `extension/`) in place; throws when a patch does not fit. */
-export async function patchCodexExtension(dir) {
+const count = (src, needle) => src.split(needle).length - 1;
+
+// The spliced text uses the names around each anchor in the minified scope: `t` (the webview panel, or the webview in
+// handleMessage) and `r` (the message). No free helper name exists there, so every hook call is written inline.
+const forPanel = (name, original) => `((o)=>{try{return globalThis.__agentHubCodex?.forPanel?.(t,${JSON.stringify(name)},o)??o}catch{return o}})(${original})`;
+const refuse = '(()=>{try{return globalThis.__agentHubCodex?.refuse?.(t,r)===true}catch{return false}})()';
+const SPLICES = [
+  // C2: the connection and views of the activation (the helper is always active by now, C7).
+  ['let G=new sH(j,q);', (a) => `${a}try{globalThis.__agentHubCodex?.register?.({connection:m,views:j})}catch{}`],
+  // C2, C1: per panel, the manager that runs its threads and the project, roots and state that give it a folder.
+  ...[
+    ['appServerManagers', 'appServerManagers:this.hostedManager', 'this.hostedManager'],
+    ['projectCatalog', 'projectCatalog:this.projectCatalog', 'this.projectCatalog'],
+    ['workspaceRoots', 'workspaceRoots:new G2(this.appServerClient,this.workspaceStoragePath)', 'new G2(this.appServerClient,this.workspaceStoragePath)'],
+    ['applicationState', 'applicationState:this.globalStateService', 'this.globalStateService'],
+  ].map(([name, anchor, original]) => [anchor, () => `${name}:${forPanel(name, original)}`]),
+  // C1, C2: the chat tab's document URI and panel, which tie a panel to the folder the hub opened it for.
+  ['resolveCustomEditor(t,r,n){let o=I1(t.uri);', (a) => a.replace('{let o', () => '{try{globalThis.__agentHubCodex?.editor?.(t.uri,r)}catch{}let o')],
+  // C4: the webview's own ways to open or restart things; the hook decides.
+  ...['open-vscode-command', 'navigate-in-new-editor-tab', 'codex-app-server-restart'].map((type) => [`case"${type}":{`, (a) => `${a}if(${refuse})break;`]),
+  // F26: codex.exe and every command it runs get the extension host's environment at spawn time, minus the helper's.
+  ['let u={...process.env,...o,PATH:l,RUST_LOG:"warn"', (a) => a.replace('...process.env', () => '...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^AGENT_HUB_/i.test(k)))')],
+].map(([anchor, replace]) => ({ anchor, replace: replace(anchor) }));
+/** The text each splice of extension.js is anchored on; it must occur exactly once. */
+export const EXTENSION_ANCHORS = SPLICES.map((s) => s.anchor);
+
+/** extension.js with every splice applied. Throws naming the anchor when one is not found exactly once, or when the result does not parse. */
+export function patchCodexExtensionJs(src) {
+  for (const { anchor } of SPLICES) {
+    const n = count(src, anchor);
+    if (n !== 1) throw new Error(`out/extension.js: expected one ${JSON.stringify(anchor)}, found ${n}`);
+  }
+  let out = src;
+  for (const { anchor, replace } of SPLICES) out = out.replace(anchor, () => replace); // a function: a '$' in the splice stays literal
+  new vm.Script(out, { filename: 'extension.js' }); // a bad splice would only show as an extension that fails to activate
+  return out;
+}
+
+/**
+ * The chat controls that open or list chats: the message id of the label, its English default (the webview ships
+ * about 66 translated catalogs, switched on by a remote flag) and whether the label is exact or a prefix (the recent-chats
+ * label goes on with a count in the user's language).
+ */
+export const HIDDEN_CONTROLS = [
+  { id: 'header.newChatTitle', english: 'New chat', exact: true },
+  { id: 'codex.recentTasksMenu.trigger', english: 'Recent chats.', exact: false },
+  { id: 'codex.recentTasksMenu.triggerWithUnread', english: 'Recent chats.', exact: false },
+];
+const STYLE_ID = 'agent-hub';
+
+/** Reads the JSON string literal that starts at `at` of `text`, or null. */
+function stringAt(text, at) {
+  if (text[at] !== '"') return null;
+  let end = at + 1;
+  while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+  return JSON.parse(text.slice(at, end + 1));
+}
+
+/**
+ * Every translation catalog under `assetsDir` (the webview's *.js files) that holds a hidden control's `"<id>":"<text>"`:
+ * how many files hold each id, and its distinct texts in the order found.
+ */
+export function collectCatalogLabels(assetsDir) {
+  const counts = Object.fromEntries(HIDDEN_CONTROLS.map((c) => [c.id, 0]));
+  const texts = Object.fromEntries(HIDDEN_CONTROLS.map((c) => [c.id, []]));
+  for (const rel of readdirSync(assetsDir, { recursive: true }).sort()) {
+    if (!String(rel).endsWith('.js')) continue;
+    const src = readFileSync(path.join(assetsDir, String(rel)), 'utf8');
+    for (const { id } of HIDDEN_CONTROLS) {
+      const key = `"${id}":`;
+      let at = src.indexOf(key);
+      if (at < 0) continue;
+      counts[id]++;
+      for (; at >= 0; at = src.indexOf(key, at + 1)) {
+        const text = stringAt(src, at + key.length);
+        if (text !== null && !texts[id].includes(text)) texts[id].push(text);
+      }
+    }
+  }
+  return { counts, texts };
+}
+
+const cssString = (text) => `"${text.replace(/[\\"]/g, (c) => `\\${c}`).replace(/[\n\r\f<]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+/**
+ * The `<style>` element that hides the hidden controls by their accessible label in every language. Throws when a
+ * control's message id is in fewer than `minCatalogs` catalogs (a pin bump renamed it).
+ */
+export function hideStyle(webviewDir, { minCatalogs = 10 } = {}) {
+  const { counts, texts } = collectCatalogLabels(path.join(webviewDir, 'assets'));
+  const exact = new Set();
+  const prefix = new Set();
+  for (const { id, english, exact: isExact } of HIDDEN_CONTROLS) {
+    if (counts[id] < minCatalogs) throw new Error(`webview: ${id} is in ${counts[id]} catalogs, expected at least ${minCatalogs} (a pin bump renamed it?)`);
+    for (const text of [english, ...texts[id]]) {
+      const label = isExact ? text : text.split('{')[0].trim();
+      if (!label) throw new Error(`webview: ${id} has a label with no text before its first {`);
+      (isExact ? exact : prefix).add(label);
+    }
+  }
+  const selectors = [...[...exact].map((l) => `[aria-label=${cssString(l)}]`), ...[...prefix].map((l) => `[aria-label^=${cssString(l)}]`)];
+  return `<style id="${STYLE_ID}">${selectors.join(',')}{display:none!important}</style>`;
+}
+
+/** index.html with `style` before its one `</head>`. */
+export function patchWebviewIndex(html, style) {
+  const n = count(html, '</head>');
+  if (n !== 1) throw new Error(`webview/index.html: expected one "</head>", found ${n}`);
+  return html.replace('</head>', () => `${style}</head>`);
+}
+
+/** The file's original text (its `.orig` when an earlier run kept one), so a re-run patches the original again. */
+async function readOriginal(file) {
+  try {
+    return { src: await fs.readFile(`${file}.orig`, 'utf8'), kept: true };
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    return { src: await fs.readFile(file, 'utf8'), kept: false };
+  }
+}
+
+/**
+ * Patches the unpacked extension folder (the VSIX's `extension/`) in place; throws when a patch does not fit, and then
+ * writes nothing. `minCatalogs` is the fewest translation catalogs a hidden control's message id may be in.
+ */
+export async function patchCodexExtension(dir, { minCatalogs } = {}) {
   const pkgFile = path.join(dir, 'package.json');
+  const jsFile = path.join(dir, 'out', 'extension.js');
+  const htmlFile = path.join(dir, 'webview', 'index.html');
   const pkg = patchCodexPackageJson(JSON.parse(await fs.readFile(pkgFile, 'utf8')));
+  const js = await readOriginal(jsFile);
+  const jsOut = patchCodexExtensionJs(js.src);
+  const html = await readOriginal(htmlFile);
+  const htmlOut = patchWebviewIndex(html.src, hideStyle(path.join(dir, 'webview'), { minCatalogs }));
+  for (const [file, original] of [[jsFile, js], [htmlFile, html]]) if (!original.kept) await fs.writeFile(`${file}.orig`, original.src);
+  await fs.writeFile(jsFile, jsOut);
+  await fs.writeFile(htmlFile, htmlOut);
   await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2));
 }
 
@@ -155,7 +297,7 @@ export const patcher = {
   /** Patch code hashed into the stamp. */
   code: PATCH_FILES,
   /** Files the patches write, relative to the extension folder; their result is hashed into the stamp. */
-  patched: ['package.json'],
+  patched: ['package.json', 'out/extension.js', 'webview/index.html'],
   /** Other files the package must hold: the extension's entry point and the bundled CLI that runs every chat. */
   required: ['out/extension.js', 'bin/windows-x86_64/codex.exe'],
   patch: patchCodexExtension,

@@ -1,0 +1,11 @@
+function U1(options){this.options=options}
+function G2(client,dir){this.client=client;this.dir=dir}
+function sH(views,connection){this.views=views;this.connection=connection}
+function I1(uri){return"doc:"+uri}
+var calls=[];
+function activate(){let m="connection",j="views",q="q";let G=new sH(j,q);return G}
+var host={hostedManager:"manager0",projectCatalog:"catalog0",appServerClient:"client0",workspaceStoragePath:"storage0",globalStateService:"state0",
+registerAppHostSessionForWebview(t,r,n){let{webview:o}=t;return new U1({appServerManagers:this.hostedManager,worktrees:o,projectCatalog:this.projectCatalog,workspaceRoots:new G2(this.appServerClient,this.workspaceStoragePath),applicationState:this.globalStateService})},
+resolveCustomEditor(t,r,n){let o=I1(t.uri);calls.push(o);return o},
+async handleMessage(t,r){switch(r.type){case"open-in-browser":{calls.push("browser");break}case"open-vscode-command":{calls.push("command");break}case"navigate-in-new-editor-tab":{calls.push("new-tab");break}case"codex-app-server-restart":{calls.push("restart");break}case"view-focused":{calls.push("focused");break}}}};
+function GKe(e,t,r){let o={CODEX_X:"1"},l="path";let u={...process.env,...o,PATH:l,RUST_LOG:"warn",CODEX_INTERNAL_ORIGINATOR_OVERRIDE:"codex_vscode"},c=u;return c}

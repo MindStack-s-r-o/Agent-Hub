@@ -1,0 +1,2 @@
+var a={"header.newChatTitle":"Nový chat","codex.recentTasksMenu.trigger":"Nedávné chaty. {count, plural, one {# běží} other {# běží}}","codex.recentTasksMenu.triggerWithUnread":"Nedávné chaty. {count, plural, one {# běží} other {# běží}}. Nepřečtené","other.id":"x"};
+var b={"header.newChatTitle":"Say \"new\" chat","codex.recentTasksMenu.trigger":"Chats \\ recent. {count}","codex.recentTasksMenu.triggerWithUnread":"Chats \\ recent. {count}. Unread"};
