@@ -150,9 +150,18 @@ export function createHelperClient(o: HelperClientOptions): {
     },
     // Threads and ids come from Codex: one the hub would reject is dropped (a bad message closes the connection).
     agentLive(threads, openPending) {
-      const ok = threads.filter((t) => isUuid(t.id) && isDrivePath(t.cwd) && t.cwd.length <= MAX_CWD).slice(0, MAX_THREADS);
+      const valid = threads.filter((t) => isUuid(t.id) && isDrivePath(t.cwd) && t.cwd.length <= MAX_CWD).slice(0, MAX_THREADS);
       const pending = openPending.filter(isUuid).slice(0, MAX_THREADS);
-      if (ok.length < Math.min(threads.length, MAX_THREADS) || pending.length < Math.min(openPending.length, MAX_THREADS)) console.warn('agent-hub-helper: agentLive entries dropped');
+      // The hub kills a socket whose message exceeds MAX_PAYLOAD, and the helper would reconnect and resend it forever: keep the first threads that fit.
+      let bytes = Buffer.byteLength(JSON.stringify({ type: 'agentLive', agent: 'codex', threads: [], openPending: pending } satisfies HelperToHub));
+      const ok: LiveThread[] = [];
+      for (const t of valid) {
+        bytes += Buffer.byteLength(JSON.stringify(t)) + 1;
+        if (bytes > MAX_PAYLOAD) break;
+        ok.push(t);
+      }
+      const dropped = Math.min(threads.length, MAX_THREADS) - ok.length + Math.min(openPending.length, MAX_THREADS) - pending.length;
+      if (dropped > 0) console.warn(`agent-hub-helper: agentLive dropped ${dropped} entries`);
       sendLive({ type: 'agentLive', agent: 'codex', threads: ok, openPending: pending });
     },
     chatStarted(m) {

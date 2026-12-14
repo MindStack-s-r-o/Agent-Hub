@@ -2,7 +2,7 @@ import os from 'node:os';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
-import { replyMac } from '../../src/shared/protocol.js';
+import { MAX_PAYLOAD, replyMac } from '../../src/shared/protocol.js';
 import { createHelperClient } from '../../helper/src/client.js';
 
 const UUID = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
@@ -358,6 +358,33 @@ describe('createHelperClient', () => {
     got = next();
     c.agentLive([thread(1), { ...thread(2), id: 'bad' }, { ...thread(3), cwd: '/tmp' }], []);
     expect((await got)[0]).toEqual([thread(1)]);
+    warn.mockRestore();
+  });
+
+  it('agentLive keeps its message under the hub payload limit, dropping the threads past it, and the socket survives', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const next = () => new Promise<unknown[]>((res) => server.once('agentLive', (...a) => res(a)));
+    const cut = (p: Promise<unknown[]>) => Promise.race([p, new Promise((res) => setTimeout(() => res('no message: the hub dropped the socket'), 1500))]);
+    const thread = (i: number) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, cwd: 'C:/' + 'x'.repeat(1000), status: 'idle' as const, hubPlaced: false });
+    const all = Array.from({ length: 256 }, (_, i) => thread(i));
+    const got = next();
+    c.agentLive(all, []);
+    const sent = (await cut(got)) as [ReturnType<typeof thread>[], string[]];
+    expect(Array.isArray(sent)).toBe(true);
+    const [threads] = sent;
+    expect(threads.length).toBeGreaterThan(40);
+    expect(threads.length).toBeLessThan(256);
+    expect(threads).toEqual(all.slice(0, threads.length));
+    expect(Buffer.byteLength(JSON.stringify({ type: 'agentLive', agent: 'codex', threads, openPending: [] }))).toBeLessThanOrEqual(MAX_PAYLOAD);
+    expect(String(warn.mock.calls.at(-1))).toContain(String(256 - threads.length));
+    expect(String(warn.mock.calls.flat())).not.toContain('xxxx');
+    const again = next();
+    c.agentLive([thread(1)], []); // the same connection still carries messages
+    expect((await cut(again))).toEqual([[thread(1)], []]);
     warn.mockRestore();
   });
 
