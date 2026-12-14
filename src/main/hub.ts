@@ -263,7 +263,11 @@ export class Hub extends EventEmitter {
         // A chat its panel left: the extension would not switch that panel back yet and opened a "held elsewhere" panel.
         await this.inEmbedded((c) => c.call('close', { agent, sessionId, folder: s.cwd }));
         this.d.ui.notify('info', 'That chat is still finishing its turn in its panel. Select it again when it is done.');
-        const b = this.d.state.state.sessions.find((x) => x.sessionId === this.left.get(sessionId));
+        // The chat the panel shows now: the end of the chain of chats it left (A→B→C, B kept alive by a draft: C).
+        let now = this.left.get(sessionId);
+        const seen = new Set<string>();
+        while (now !== undefined && this.left.has(now) && !seen.has(now)) { seen.add(now); now = this.left.get(now); }
+        const b = this.d.state.state.sessions.find((x) => x.sessionId === now);
         const bAgent = b && this.agentOf(b);
         if (!b || !bAgent) return 'refused';
         // Bring the panel that left it to the front: the hub never records a chat as shown without its panel in front.
@@ -742,6 +746,7 @@ export class Hub extends EventEmitter {
     const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
     if (!old || old === sessionId) return false;
     this.replaceLeft(old, sessionId); // the same process: still in its panel, and a chat the old id left is left by the new one
+    if (this.showWhenArrives?.sessionId === sessionId) this.showWhenArrives = null; // its /clear report: it arrived here
     if (this.showing.sessionId === old) this.setShowing(sessionId);
     if (this.panelHidden.delete(old)) this.panelHidden.add(sessionId);
     void this.serial(EMBEDDED, async () => {

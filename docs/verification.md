@@ -83,7 +83,8 @@ Checks 34 to 41 were not run in the app when written: they confirm what was read
 
 36. Leave a chat while it is working: it finishes its turn and then ends, with no "Needs you" mark. Select it in the hub's
     list while it still works: the notice "That chat is still finishing its turn in its panel. Select it again when it is
-    done." shows, no extra panel stays open, and the screen shows the chat the panel shows.
+    done." shows, no extra panel stays open, and the screen shows the chat the panel shows. Repeat with two left chats in
+    one panel (leave a draft in the middle one): the screen still shows the chat the panel shows.
 
 37. Pick a chat that is open in another hub panel from Session history: the hub selects it.
 
@@ -94,7 +95,9 @@ Checks 34 to 41 were not run in the app when written: they confirm what was read
     `git checkout` in the chat's folder: other hub chats in that folder share that checkout.
 
 40. `/clear` and the chat's "Clear session" both move the screen to the new chat; `/clear` also hands the terminal over;
-    New session still binds its row. New session, then a history pick before typing, shows the picked chat.
+    New session still binds its row. New session, then a history pick before typing, shows the picked chat. `/clear`, then
+    a history pick, shows the picked chat. Select a stopped chat and click New session at once, and click New session while
+    the hub is still restoring chats: the screen shows the new chat each time.
 
 41. Which look the hub's panels run (`data-look` on the panel body): the extension's switch-back rules differ by look.
     **On bump.**

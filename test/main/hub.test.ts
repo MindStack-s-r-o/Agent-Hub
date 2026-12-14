@@ -1637,6 +1637,17 @@ describe('chat terminal', () => {
       expect(leftOf().has(S)).toBe(false);
     });
 
+    it('a history pick right after /clear moves the screen', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, false); // /clear reports before the capture sees the same process
+      registry = [run(10, S3, CWD)]; await hub.refresh();
+      expect(showing()).toEqual({ sessionId: S3 });
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.panelSession(S4, S3, true);
+      await settle();
+      expect(showing()).toEqual({ sessionId: S4 });
+    });
+
     it('/clear carries the left chain', async () => {
       await twoLive();
       await hub.panelSession(S2, S, true);
@@ -1780,6 +1791,20 @@ describe('chat terminal', () => {
       expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true });
       expect(leftOf().get(S)).toBe(S2);
       expect(d.notes).toContain(NOTICE);
+    });
+
+    it('a refused switch-back brings forward the chat the panel shows now, at the end of its chain', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.panelSession(S3, S2, true); // S2 stays alive in the panel (a draft keeps it)
+      await settle();
+      embedded!.calls.length = 0;
+      openAnswer = { held: true };
+      expect(await hub.selectSession(S)).toBe('refused');
+      expect(openedIds()).toEqual([S, S3]);
+      await settle();
+      expect(showing()).toEqual({ sessionId: S3 });
     });
 
     it('restore and Reload do not reopen a left chat', async () => {
