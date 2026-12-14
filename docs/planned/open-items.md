@@ -20,6 +20,11 @@ which an automated run doesn't have:
   `state.json` with archived chats (D41). Checked only in unit tests and a browser rendering of the dialog.
 - Resuming `sdk-py` and `sdk-cli` chats (D23). Attach hides `sdk-cli` chats until one is verified.
 - Unknown and unavailable agents' rows (14a; D41), checked only in unit tests.
+- Codex chats in the app (D43 to D45, D47): the whole "Codex chats" section of verification.md, X1 to X25, has not been
+  run. Built and unit-tested, with an end-to-end test over a fake Codex extension, but never driven in the hub with the
+  real extension except in the Windows spikes (a throwaway branch). Three questions only a run answers: a restart with a
+  Codex tab open (X23), a first-message edit or a side chat moving the row (X24), and Reload Editor racing the old
+  `codex.exe` (X25).
 - The vendored Codex extension (D42), checks 17, 17b and 17c: `npm run vendor` with three pins on Windows (it was only
   unit-tested against the extension's real `package.json` on Linux, since it needs `tar.exe`), no `codex.exe` running
   and the Codex home untouched by a hub that never used Codex, also after Claude opens a `*.rules` file (the `.rules`
@@ -68,59 +73,39 @@ which an automated run doesn't have:
 
 ## Planned
 
-- **Codex sessions** (design: `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`, milestones M0–M5). The
-  New Session dialog lists Codex as "Coming soon" until Codex chats work; nothing merged so far makes a Codex chat
-  startable or lists one the hub cannot open.
-  - Done (M0–M2): a new chat is never bound to another agent's transcript; chats of an unknown agent are kept and shown,
-    not read as Claude (D41); helper commands name the chat's agent; the read-only Codex reader for Attach, hidden
-    until Codex works; the Codex extension (26.51209.41427) vendored in every build with its manifest patched and its
-    activation off (D22, D42, lockdown.md section 7); the README licences (D39). Spike S1 and the static and Linux
-    parts of several other spikes are done; the spec's facts register has the results. After M2: the `.rules` language
-    that still activated Codex is removed, a `claude -p` in a hub terminal is no longer taken as a chat (D11), and the
-    editor runs the extensions from the install folder instead of a copy in `%APPDATA%` (D22).
-  - M3, Codex chats themselves: the activation splice and tap on the extension's app-server connection (C2), each chat
-    tab's folder through the panel's project (C1), opening a new chat with `vscode.openWith` on a per-chat new-chat URI
-    and an existing one on `openai-codex://route/local/<id>`, binding at the first message, the row states, Stop
-    (interrupt, unsubscribe, close the tab), the Quit and Reload counts, handover, the C4 in-chat lockdown, command
-    filters for every `chatgpt.*` command, dropping `SHELL` from the server environment, the cards' status line, and
-    turning Attach on for Codex. Also left over from M0/M1: the `Sessions` facade with watch and recent folders, and the time review of
-    `codexRollout.ts` and `codexIndex.ts`. Gated on the Windows spikes (S2 activation in the hub's editor, S3 tabs,
-    S4–S8 at run time, S10, S13, S14, S16, S17). Changes the Linux runs of the Codex audit found (spec, "Spike
-    results"):
-    - the tap (C2) needs a redesign before M3 starts: in reh-web 1.143 every chat request reached the app-server as
-      `app-server-manager:<uuid>`, none as `mcp-request`, so a tap on `mcp-request` would bind nothing while both
-      run-time health checks pass; tie requests to their panel through `registerAppHostSessionForWebview`;
-    - restored Codex tabs: the editor's restore activates Codex before the helper's hello and resumes the visible tab's
-      thread, so `onHello` must unsubscribe those threads, not only close the tabs (or the restore must be blocked);
-      otherwise the thread stays loaded and locked and `codex resume` of it fails elsewhere at every hub start;
-    - a folder is required: in the hub's empty window the webview refuses to send ("Please open a folder or workspace
-      to continue") until C1 gives the panel a project, so C1 is needed for any Codex chat at all;
-    - activation stays lazy (D45's condition is met: about +75 MB in the extension host plus 73–88 MB for the
-      app-server, measured on Linux): the helper activates Codex at the first Codex `new` or `open`, never at its hello;
-    - a resumed thread keeps its stored approval and sandbox policy, so an attachable `cli` thread started with `--yolo`
-      would continue in the hub with no approvals and full access: hide such threads in Attach or warn;
-    - Codex's `codex-windows-sandbox-setup.exe` is started elevated and, once Codex runs, from the install folder (D22):
-      neither the hub's `taskkill` nor the installer's non-elevated process sweep can end it, so an update tried while
-      it runs stops at "cannot be closed". It also leaves local users, firewall rules and ACLs that outlive uninstalling
-      the hub (S16);
-    - Codex's "App server restart" button reloads the whole editor with no busy-chat question (C4 must reroute it), and
-      `chatgpt.continueOnWindows` is registered in code only, so the command filters come from `extension.js`, not the
-      manifest.
-  - M4: file links from Codex chats (C5), remembering the last agent.
+- **Codex sessions** (design: `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`, milestones M0–M5).
+  - **Release held until M3 ships** (owner, 2026-12-14): the installer already carries Codex (D42, about 500 MB), so no
+    release is made until Codex chats are in it. Bump `version` in `package.json` with M3, not before.
+  - **Release notes of the version that enables Codex** (the Release workflow's description is GitHub's list of merged pull
+    requests under an install header, `.github/workflows/release.yml`; this repository has no CHANGELOG or release-notes
+    file, so add the line to that draft before publishing): "An older hub reading the same state.json sends Codex chats to
+    Claude." (spec, "Availability", older hubs).
+  - Built (M0–M3): a new chat is never bound to another agent's transcript; unknown agents are kept, not read as Claude; the
+    Codex extension is vendored in every build and patched (D22, D42, lockdown.md section 7); Codex chats start, bind exactly,
+    show the five states, stop, restore and are counted by Quit and Reload (D43, D35, D21); handover (D44); lazy activation
+    (D45); Recent chats and Branch in new chat through the hub (D47); Attach lists Codex's chats; the cards show each
+    agent's status; the helper's Claude code is its own module.
+  - Open: the manual checks (above) and the Codex "on bump" checks after every pin change; S19 (a Codex home last used by a
+    newer Codex, then opened by the pinned older `codex.exe`); Codex's Windows sandbox setup on a clean VM (S16: also
+    quitting the hub during the setup).
+  - M4: file links from Codex chats (C5) and remembering the last agent.
   - M5: the licence and NOTICE texts inside the installer. Missing today: the Apache-2.0 licence and NOTICE of
     `codex.exe` and its helper programs (openai/codex), and ripgrep's licence for `rg.exe`. Shipped with their texts but
     with terms not yet checked: the LGPL-2.1 GStreamer and GLib voice runtime (with opus, zlib, PCRE2, libffi and
     proxy-libintl) in `codex-resources\voice`, and Microsoft's `vcruntime140.dll` there, whose notice says Microsoft's
     runtime terms alone do not grant redistribution (D39).
+  - Known and accepted: Codex's elevated `codex-windows-sandbox-setup.exe` runs from the install folder and neither the
+    hub's `taskkill` nor the installer can stop it, so an update tried during its short elevated part (about a second;
+    the long part runs non-elevated under `codex.exe`) stops at "cannot be closed"; its users, firewall rules and ACLs
+    outlive uninstalling the hub (D22, README).
   - **For the owner to confirm:** the size. Codex adds about 500 MB compressed to every installer (from 323 MB to about
     830 MB; the VSIX download itself is 465 MB, and all downloads went from about 270 MB to about 720 MB) and 1.3 GB
     unpacked; each user also keeps a cached installer of about 830 MB in `%LOCALAPPDATA%\agent-hub-updater`, and every
     install unpacks the full payload under `%TEMP%` first. The owner accepted Codex in every build; there is no run-time
     copy any more (D22). Also: whether to leave Codex's own telemetry on once it runs (it is on unless the user's Codex
-    config turns it off), Attach's filter (`source` or `originator`, spec Q6), and the handover rule for a lock that
-    names no holder (Q4). Paths inside the Codex extension reach 230 characters in the per-user install folder and 235
-    while NSIS unpacks it under `%TEMP%` (10-letter user name); the 259 limit is reached with a profile folder name
-    longer than about 34 characters.
+    config turns it off), and Attach's filter (`source` or `originator`, spec Q6). Paths inside the Codex extension reach
+    230 characters in the per-user install folder and 235 while NSIS unpacks it under `%TEMP%` (10-letter user name); the
+    259 limit is reached with a profile folder name longer than about 34 characters.
 - **A first message in the New Session dialog.** The helper opens a chat with `claude-vscode.editor.open`; whether its
   second argument puts a prompt in (or sends it) must be checked against the pinned extension before the dialog offers it.
 

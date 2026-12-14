@@ -1,17 +1,19 @@
 # Codex sessions in the hub
 
 Builds on the New Session dialog and the agent field per chat (D41; commits 81284d1, 0be8315, a87174e, 8399b41,
-e93aae2). Codex is listed today as "Coming soon" (`src/shared/agents.ts`), and every chat records its agent in
+e93aae2). Codex was listed as "Coming soon" (`src/shared/agents.ts`) until M3, and every chat records its agent in
 `state.json`. This document designs real OpenAI Codex chats beside Claude's.
 
-**Status (2026-12-13):** M0, M1 and M2 are built (see "Milestones"): the capture filter, unknown agents kept, the
-helper commands naming their agent, the read-only Codex reader (not yet listed in Attach), and the Codex extension
-vendored and manifest-patched in every build, never activated (the `.rules` language that activated it is removed
-too). The editor runs the extensions in place from the install folder; the run-time copy is gone (D22). The card still
-reads "Coming soon"; no Codex chat can be started, listed or opened until M3. Spike S1 is done; S4, S6, S7, S10, S11,
-S12 and S17 have a static part done from the extension's code; S5, S8, S9 and S15 have a part done by running the Codex
-CLI on Linux, and S2 and S3 a part run in VSCodium reh-web on Linux (an audit after M2, see "Spike results").
-Everything that needs the hub's editor on Windows is still open.
+**Status (2026-12-14):** M0 to M3 are built (see "Milestones"): Codex chats start, bind, show their states, stop, restore, open
+from Attach and from Codex's own Recent chats and branches (D47), and are counted by Quit and Reload; the card shows Codex's
+status; handover, lockdown and the C1 to C4 patches are in; the Windows spikes S2 to S4, S6 to S8, S10, S13, S14 and S16 to S18
+ran (see "Spike results"). What was built is in `docs/decisions.md` (D43 to D45, D47 and the amendments) and `docs/lockdown.md`;
+where this document and the code differ, the code is right (the differences found when the docs were written: the helper's Stop
+closes the chat's tab through the tabs API and does not dispose a panel from `views.editorPanels`; a writer lock read as held
+refuses a chat, and a Codex chat in a terminal reopens at start with no warning; there is no "open both here and elsewhere" message
+for Codex; Attach hides a full-access chat and D47 asks before opening one). The manual checks (X1 to X25 in
+`docs/verification.md`) have not been run in the app. M4 (file links) and M5 (the installer's notices) are open, and the release is
+held until M3 ships.
 
 Repo facts were read from the code at `1dd4ffd` and are cited by file and line (the line numbers have moved since M0).
 Facts about Codex are marked:
@@ -683,9 +685,10 @@ review `codexRollout.ts` and `codexIndex.ts` before the pull request.
 
 ## Decisions
 
-Proposed, numbered after D41. Amendments to owner decisions apply only once the owner approves them. Applied to
-`docs/decisions.md` so far, as built: D42 (vendored in every build, manifest patched, never activated yet), and the
-amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
+Numbered after D41. All are applied to `docs/decisions.md` as built: D42 (M2), D43, D44, D45 and D47 (M3), and the amendments to
+D1, D3, D4, D5, D7, D10, D11, D15, D17, D21, D22, D23, D24, D26, D30, D35, D36, D39 and D41. D31 (file links) and D34 stay as
+they are: Codex file links are M4, and D34 is Claude's only. The texts below are the proposals as written; the decisions file
+says what was built.
 
 **New**
 
@@ -767,14 +770,14 @@ amendments to D11, D15, D22, D36, D39 and D41. The rest waits for M3.
 Each milestone is one or more pull requests (`type: summary` titles). Each ships something that stands even if a
 later spike fails.
 
-| | Ships | Gate | Status (2026-12-13) |
+| | Ships | Gate | Status (2026-12-14) |
 |---|---|---|---|
 | M0 | Spikes S1–S6, S8, S9; the capture fix (agent filter in both matchers); unknown agents kept and not openable; `CmdArgs.agent` with Claude dispatch moved to `helper/src/agents/claude.ts`; debug logging removed. No user-visible change | none | **Done** in part: the capture fix (`fc3743a`), unknown agents (`8045fb6`), `CmdArgs.agent` with a `claudeOnly` dispatch point (`679fd2d`); S1 done, the static parts of S4/S6 and the Linux run parts of S5/S8/S9 done. Moved to M3: Claude's helper code into `helper/src/agents/claude.ts`, the `closeAllClaude` rename, removing `[DEBUG-st0p]`, and S2, S3 and the Windows parts of S4–S6, S8, S9 |
 | M1 | The Codex read path: `CodexIndex`, `codexRollout.ts`, the merged Attach with per-source failure notes, unit-tested. No flag and no dev-only build: Attach starts listing Codex chats in M3, so no release lists a Codex chat it cannot open | S9, S15 | **Done** (`f4bf84a`, `ff03cf2`): fixtures from the real 0.177.4 run in `test/fixtures/codex/`. Moved to M3: wiring `watch` and `recentWorkspaces` into main, the `Sessions` facade, the "Some older Codex chats could not be read." note, and `core:time-reviewer` |
 | M2 | Generic vendoring: the extension list, stamp over every patched file, patcher split. Codex vendored in every build with C7 and C8 only; the card stays "Coming soon" until M3 | S1, S2 | **Done** with C7 only (`1f314ba`, `861b43f`), activation emptied, the README licences (`92af623`) (the "Setting up the editor" message of `5a4a4fe` went with the run-time copy, which was removed after M2). C8 moved to M3 (it needs S13). Shipped before S2, which is safe only because the extension never activates (the `.rules` language was removed too, after the audit found it activated Codex) |
-| M3 | Codex sessions: C1–C4, C6, the helper's Codex agent, exact binding, row states, Stop, Quit/Reload counts, handover, lockdown, AgentStatus on the cards. From the audit: C2 redesigned on `registerAppHostSessionForWebview`, `onHello` unsubscribing restored tabs' threads, C1 required (no folder, no send), activation kept lazy (D45), `--yolo` `cli` threads hidden or warned in Attach, the elevated sandbox helper versus update locking. From the Windows run: `AGENT_HUB_*` stripped from Codex's spawn environment (F26), Codex tabs closed at `onHello` (they are restored at every start), recovery when the app-server dies (S8) | S2–S8, S10, S11, S13, S14, S16, S17 | Not started |
+| M3 | Codex sessions: C1–C4, C6, the helper's Codex agent, exact binding, row states, Stop, Quit/Reload counts, handover, lockdown, AgentStatus on the cards. From the audit: C2 redesigned on `registerAppHostSessionForWebview`, `onHello` unsubscribing restored tabs' threads, C1 required (no folder, no send), activation kept lazy (D45), `--yolo` `cli` threads hidden or warned in Attach, the elevated sandbox helper versus update locking. From the Windows run: `AGENT_HUB_*` stripped from Codex's spawn environment (F26), Codex tabs closed at `onHello` (they are restored at every start), recovery when the app-server dies (S8) | S2–S8, S10, S11, S13, S14, S16, S17 | **Built** on branch `feat/codex-chats` (decisions D43 to D45 and D47, the amendments, lockdown.md section 7 and 8): C1 and C2 as rewritten after the Windows run, C3 as Stop through `connection.request` and the tab (not a panel dispose), C4 with D47, C6 empty (the `SHELL` drop), C7 with the helper as the extension's dependency, C8 not needed (S13: Codex has no diff scheme), `onHello` closing restored tabs and unloading their threads, recovery when the app-server dies (a Reload Editor offer, once per hub session). Not run in the app: the manual checks X1 to X25 (`docs/verification.md`); the release is held until M3 ships |
 | M4 | File links (C5), `prefs.lastAgent` if Q9 says yes (lazy activation moved to M3: D45's condition is met) | S12 | Not started |
-| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview); the licence and NOTICE texts inside the installer | none | Docs kept true as each step landed; the installer notices are open |
+| M5 | Docs (decisions, lockdown, verification, README licences, open items, overview); the licence and NOTICE texts inside the installer | none | Docs written for M3 (decisions, lockdown, verification, README with Codex's sandbox setup, open items, overview); the installer notices are open |
 
 **Hard stop before M3** (was "after M0"; M2 went ahead under the owner's Q1 because the vendored extension never
 activates). If S2 shows the extension cannot activate in reh-web, or S3 shows the conversation editor cannot host
