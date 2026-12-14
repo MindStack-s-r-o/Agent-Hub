@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import vm from 'node:vm';
-import { CONVERSATION_EDITOR, EXTENSION_ANCHORS, HELPER_EXTENSION, HIDDEN_COMMANDS, HIDDEN_CONTROLS, PATCH_FILES, collectCatalogLabels, hideStyle, patchCodexExtension, patchCodexExtensionJs, patchCodexPackageJson, patcher } from '../../scripts/patchesCodex.mjs';
+import { CONVERSATION_EDITOR, EXTENSION_ANCHORS, HELPER_EXTENSION, HIDDEN_COMMANDS, HIDDEN_CONTROLS, PATCH_FILES, collectCatalogLabels, hideStyle, patchCodexExtension, patchCodexExtensionJs, patchCodexPackageJson, patchWebviewIndex, patcher } from '../../scripts/patchesCodex.mjs';
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 type Pkg = Record<string, any>;
@@ -370,7 +370,16 @@ describe.skipIf(!pinned)('pinned Codex extension', () => {
       // the hidden controls' ids are in nearly every translation catalog
       const { counts } = collectCatalogLabels(path.join(root, 'webview', 'assets'));
       for (const { id } of HIDDEN_CONTROLS) expect(counts[id], id).toBeGreaterThanOrEqual(60);
-      expect(hideStyle(path.join(root, 'webview'))).toContain('[aria-label="New chat"]');
+      // index.html: the style lands once, before the real file's one </head>
+      const style = hideStyle(path.join(root, 'webview'));
+      expect(style).toContain('[aria-label="New chat"]');
+      const index = path.join(root, 'webview', 'index.html');
+      const realHtml = readFileSync(existsSync(`${index}.orig`) ? `${index}.orig` : index, 'utf8');
+      const html = patchWebviewIndex(realHtml, style);
+      expect(html.split('<style id="agent-hub">')).toHaveLength(2);
+      expect(html.split('</head>')).toHaveLength(2);
+      expect(html.indexOf(`${style}</head>`)).toBe(html.indexOf('</head>') - style.length);
+      expect(html.replace(style, '')).toBe(realHtml);
     } finally {
       if (dir) rmSync(dir, { recursive: true, force: true });
     }
