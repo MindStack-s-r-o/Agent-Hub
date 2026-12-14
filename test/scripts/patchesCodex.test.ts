@@ -298,7 +298,7 @@ describe('Codex webview style', () => {
   };
   const catalog = readFileSync('test/fixtures/codex-min-catalog.js', 'utf8');
 
-  it("adds the hub style before </head> once, with every catalog's label for the hidden controls", async () => {
+  it('the hidden style keeps New chat hidden and shows Recent chats', async () => {
     const dir = makeExt();
     try {
       await patchCodexExtension(dir, { minCatalogs: 1 });
@@ -306,10 +306,9 @@ describe('Codex webview style', () => {
       const style = /<style id="agent-hub">(.*)<\/style><\/head>/.exec(html);
       expect(html.split('<style id="agent-hub">')).toHaveLength(2);
       expect(style).not.toBeNull();
-      expect(style![1]).toBe(
-        '[aria-label="New chat"],[aria-label="Nový chat"],[aria-label="Say \\"new\\" chat"],'
-        + '[aria-label^="Recent chats."],[aria-label^="Nedávné chaty."],[aria-label^="Chats \\\\ recent."]{display:none!important}',
-      );
+      expect(style![1]).toBe('[aria-label="New chat"],[aria-label="Nový chat"],[aria-label="Say \\"new\\" chat"]{display:none!important}');
+      expect(style![1]).not.toMatch(/Recent chats|Nedávné|recent/);
+      expect(HIDDEN_CONTROLS.map((c) => c.id)).toEqual(['header.newChatTitle']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -319,9 +318,6 @@ describe('Codex webview style', () => {
     withCatalogs({ 'a.js': catalog }, (webview) => {
       expect(() => hideStyle(webview)).toThrow('header.newChatTitle is in 1 catalogs, expected at least 10');
       expect(hideStyle(webview, { minCatalogs: 1 })).toContain('display:none!important');
-    });
-    withCatalogs({ 'a.js': catalog.replaceAll('"codex.recentTasksMenu.triggerWithUnread"', '"renamed"') }, (webview) => {
-      expect(() => hideStyle(webview, { minCatalogs: 1 })).toThrow('codex.recentTasksMenu.triggerWithUnread is in 0 catalogs');
     });
     withCatalogs({ 'a.js': 'var x=1;' }, (webview) => {
       expect(() => hideStyle(webview, { minCatalogs: 1 })).toThrow('header.newChatTitle is in 0 catalogs');
@@ -373,6 +369,7 @@ describe.skipIf(!pinned)('pinned Codex extension', () => {
       // index.html: the style lands once, before the real file's one </head>
       const style = hideStyle(path.join(root, 'webview'));
       expect(style).toContain('[aria-label="New chat"]');
+      expect(style).not.toMatch(/Recent chats|recent/i); // Recent chats stays shown: a pick opens through the hub (D47)
       const index = path.join(root, 'webview', 'index.html');
       const realHtml = readFileSync(existsSync(`${index}.orig`) ? `${index}.orig` : index, 'utf8');
       const html = patchWebviewIndex(realHtml, style);

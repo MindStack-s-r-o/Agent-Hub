@@ -37,7 +37,7 @@ const makeShared = (mgr: Mgr) => ({
 });
 
 function setup(over: Partial<CodexDeps> = {}) {
-  const client = { agentLive: vi.fn(), chatStarted: vi.fn(), agentStatus: vi.fn(), strayPanel: vi.fn(), reloadEditor: vi.fn(), refusedOpen: vi.fn() };
+  const client = { agentLive: vi.fn(), chatStarted: vi.fn(), agentStatus: vi.fn(), strayPanel: vi.fn(), reloadEditor: vi.fn(), refusedOpen: vi.fn(), openChat: vi.fn() };
   const tabs: Tab[] = [];
   // VS Code's tab URI has the query's `=` encoded (F6, S3).
   const openWith = vi.fn(async (u: string) => {
@@ -522,6 +522,62 @@ describe('C4 refuse', () => {
     expect(h.client.reloadEditor).toHaveBeenCalledTimes(1);
     expect(h.codex.hooks.refuse(w, { type: 'something-else' })).toBe(false);
     expect(h.codex.hooks.refuse(w, {})).toBe(false);
+  });
+
+  describe('Recent chats and branches (D47)', () => {
+    const nav = (h: ReturnType<typeof setup>, m: object) => h.codex.hooks.refuse({}, { type: 'navigate-in-new-editor-tab', ...m });
+
+    it('a Recent chats pick asks the hub to open the thread, with its folder when known', async () => {
+      const h = setup();
+      h.register();
+      h.notify('thread/started', { thread: { id: T2, cwd: B } });
+      await h.advance();
+      expect(nav(h, { path: `/local/${T2}` })).toBe(true);
+      expect(h.client.openChat).toHaveBeenLastCalledWith(T2, 'codex', B);
+      // no thread table entry: the folder open() remembered, else none
+      void h.codex.open(T3, A);
+      expect(nav(h, { path: `/local/${T3}?threadAccess=x` })).toBe(true);
+      expect(h.client.openChat).toHaveBeenLastCalledWith(T3, 'codex', A);
+      expect(nav(h, { path: `/local/${T1.toUpperCase()}#frag` })).toBe(true);
+      expect(h.client.openChat).toHaveBeenLastCalledWith(T1, 'codex', undefined);
+      expect(h.client.refusedOpen).not.toHaveBeenCalled();
+    });
+
+    it("a branch's navigate carries the cwd its thread/started reported", async () => {
+      const h = setup();
+      h.register();
+      h.notify('thread/started', { thread: { id: T3, cwd: B, forkedFromId: T1 } }); // the fork reports before the webview navigates
+      expect(nav(h, { path: `/local/${T3}` })).toBe(true);
+      expect(h.client.openChat).toHaveBeenCalledWith(T3, 'codex', B);
+    });
+
+    it('replaceCurrentEditor never closes the current tab', async () => {
+      const h = setup();
+      const t = tab(localUri(T1));
+      h.tabs.push(t);
+      h.panel(localUri(T1));
+      expect(nav(h, { path: `/local/${T2}`, replaceCurrentEditor: true })).toBe(true);
+      expect(h.client.openChat).toHaveBeenCalledTimes(1);
+      expect(t.close).not.toHaveBeenCalled();
+      expect(h.tabs).toEqual([t]);
+    });
+
+    it.each([[{ path: '/sites' }], [{ path: `/local/${T2}/x` }], [{ path: '/local/not-a-uuid' }], [{ path: 5 }], [{}]])('a navigate to any other path is still refused and reported: %j', (m) => {
+      const h = setup();
+      expect(nav(h, m)).toBe(true);
+      expect(h.client.openChat).not.toHaveBeenCalled();
+      expect(h.client.refusedOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('never logs the navigate path', () => {
+      const h = setup();
+      const SECRET = 'SENTINEL-do-not-log';
+      nav(h, { path: `/local/${T2}?threadAccess=${SECRET}` });
+      nav(h, { path: `/${SECRET}` });
+      expect(h.log.mock.calls.flat().join('\n')).not.toContain(SECRET);
+      expect(h.log.mock.calls.flat().join('\n')).not.toContain(T2);
+      expect(h.log).toHaveBeenCalled(); // the type and whether a folder was known
+    });
   });
 });
 

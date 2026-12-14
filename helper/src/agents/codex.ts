@@ -14,6 +14,8 @@ const PROVIDER_ID = 'agent-hub';
 const PENDING_URI = 'openai-codex://route/extension/panel/new?agentHubPending=';
 const LOCAL_URI = 'openai-codex://route/local/';
 const MAX_LOADED_PAGES = 20;
+/** The webview's go-to-thread path: the thread id, then at most a query or fragment. */
+const LOCAL_PATH = /^\/local\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i;
 
 interface Provider { onNotification(n: { method: string; params: unknown }): void; onFatalError(e: unknown): void; onDisconnected(): void }
 export interface Connection { registerProvider(id: string, p: Provider): unknown; request(method: string, params: unknown): Promise<unknown> }
@@ -23,7 +25,7 @@ export interface CodexDeps {
   openWith(uri: string): Promise<void>;
   tabs(): { uri: string; close(): Promise<void> }[];
   extension(): { version: string } | undefined;
-  client: Pick<ReturnType<typeof createHelperClient>, 'agentLive' | 'chatStarted' | 'agentStatus' | 'strayPanel' | 'reloadEditor' | 'refusedOpen'>;
+  client: Pick<ReturnType<typeof createHelperClient>, 'agentLive' | 'chatStarted' | 'agentStatus' | 'strayPanel' | 'reloadEditor' | 'refusedOpen' | 'openChat'>;
   /** Claude's status: every agentStatus push carries both agents. */
   claudeStatus(): AgentStatus;
   log(m: string): void;
@@ -288,9 +290,16 @@ export function createCodexAgent(d: CodexDeps) {
         scheduleLive();
         if (!conn && !failure) registerTimer ??= setTimeout(() => { if (!conn) fail("Codex started without the hub's hooks", false); }, REGISTER_TIMEOUT_MS);
       },
-      refuse(_webview: object, m: { type?: string; command?: string; args?: unknown[] }): boolean {
+      refuse(_webview: object, m: { type?: string; command?: string; args?: unknown[]; path?: unknown }): boolean {
         if (m.type === 'open-vscode-command') d.log('refused open-vscode-command');
-        else if (m.type === 'navigate-in-new-editor-tab') { d.log('refused ' + m.type); guard('refusedOpen', () => d.client.refusedOpen()); }
+        else if (m.type === 'navigate-in-new-editor-tab') {
+          // Recent chats, a branch and the fork offer all land here: the hub opens the thread (D47); the current tab stays whatever `replaceCurrentEditor` says.
+          const id = typeof m.path === 'string' ? LOCAL_PATH.exec(m.path)?.[1]?.toLowerCase() : undefined;
+          if (id === undefined) { d.log('refused ' + m.type); guard('refusedOpen', () => d.client.refusedOpen()); return true; }
+          const folder = threads.get(id)?.cwd ?? opened.get(id);
+          d.log(`${m.type} to a thread, folder ${folder ? 'known' : 'unknown'}`);
+          guard('openChat', () => d.client.openChat(id, 'codex', folder));
+        }
         else if (m.type === 'codex-app-server-restart') { d.log('refused ' + m.type); guard('reloadEditor', () => d.client.reloadEditor()); }
         else return false;
         return true;

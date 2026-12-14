@@ -194,7 +194,8 @@ export class HelperServer extends EventEmitter {
         return void this.emit('panelSession', m.sessionId, m.left, m.leftAlive);
       }
       if (m.type === 'openChat' && isUuid(m.sessionId)) {
-        return void this.emit('openChat', m.sessionId);
+        if (m.agent === undefined && m.folder === undefined) return void this.emit('openChat', m.sessionId); // Claude's pick
+        if (m.agent === 'codex' && (m.folder === undefined || driveFolder(m.folder))) return void this.emit('openChat', m.sessionId, m.agent, m.folder);
       }
       kill();
     });

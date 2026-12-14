@@ -33,7 +33,7 @@ export function createHelperClient(o: HelperClientOptions): {
   stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string, agent?: AgentId): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
   agentStatus(agents: AgentStatus[]): void; agentLive(threads: LiveThread[], openPending: string[]): void;
   chatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }): void; reloadEditor(): void; refusedOpen(): void;
-  panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void; openChat(sessionId: unknown): void;
+  panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void; openChat(sessionId: unknown, agent?: unknown, folder?: unknown): void;
 } {
   let stopped = false;
   let delay = 1000;
@@ -184,12 +184,14 @@ export function createHelperClient(o: HelperClientOptions): {
       }
       ws.send(JSON.stringify({ type: 'panelSession', sessionId, ...(left === undefined ? {} : { left }), leftAlive } satisfies HelperToHub));
     },
-    openChat(sessionId) {
-      if (!isUuid(sessionId) || !ready || ws?.readyState !== WebSocket.OPEN) {
-        console.warn('agent-hub-helper: chat open not sent', { sessionId, connected: ready });
+    openChat(sessionId, agent, folder) {
+      // A folder only goes with an agent; one the hub would reject drops the whole message.
+      const okFolder = folder === undefined || (agent === 'codex' && isDrivePath(folder) && folder.length <= MAX_CWD);
+      if (!isUuid(sessionId) || !(agent === undefined || agent === 'codex') || !okFolder || !ready || ws?.readyState !== WebSocket.OPEN) {
+        console.warn('agent-hub-helper: chat open not sent', { sessionId, agent, connected: ready });
         return;
       }
-      ws.send(JSON.stringify({ type: 'openChat', sessionId } satisfies HelperToHub));
+      ws.send(JSON.stringify({ type: 'openChat', sessionId, ...(agent ? { agent } : {}), ...(folder === undefined ? {} : { folder }) } satisfies HelperToHub));
     },
   };
 }

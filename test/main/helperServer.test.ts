@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import { HelperServer, type HelperConn } from '../../src/main/helperServer.js';
@@ -522,7 +522,28 @@ describe('HelperServer', () => {
     expect(await got).toEqual([sid]);
   });
 
+  it('openChat carries agent and folder, and a bad folder drops the message', async () => {
+    const ws = await connect();
+    await onceHello();
+    const sid = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
+    const next = () => new Promise<unknown[]>((res) => server.once('openChat', (...a) => res(a)));
+    let got = next();
+    ws.send(JSON.stringify({ type: 'openChat', sessionId: sid, agent: 'codex', folder: 'C:\\work\\a' }));
+    expect(await got).toEqual([sid, 'codex', 'C:\\work\\a']);
+    got = next();
+    ws.send(JSON.stringify({ type: 'openChat', sessionId: sid, agent: 'codex' }));
+    expect(await got).toEqual([sid, 'codex', undefined]);
+    const heard = vi.fn();
+    server.on('openChat', heard);
+    ws.send(JSON.stringify({ type: 'openChat', sessionId: sid, agent: 'codex', folder: 'relative\\dir' }));
+    await closed(ws);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it.each([
+    { type: 'openChat', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', agent: 'codex', folder: 'C:\\' + 'x'.repeat(1100) },
+    { type: 'openChat', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', folder: 'C:\\work\\a' },
+    { type: 'openChat', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', agent: 'gemini' },
     { type: 'panelSession', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', leftAlive: 'yes' },
     { type: 'panelSession', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', left: 'nope', leftAlive: true },
     { type: 'panelSession', sessionId: 'x', leftAlive: false },

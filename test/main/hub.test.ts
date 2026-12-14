@@ -2545,6 +2545,111 @@ describe('Codex chats', () => {
     });
   });
 
+  describe('openChat for Codex (D47)', () => {
+    const REFUSE = 'This chat is open elsewhere. Close it there, then select it again.';
+    const S4 = '44444444-4444-4444-8444-444444444444';
+    const OTHER = 'D:\\Other';
+    const meta = (over: object = {}): SessionMeta => ({ sessionId: C4, agent: 'codex', file: 'x', cwd: OTHER, title: null, entrypoint: 'vscode', lastActivity: 0, apiError: false, lastTurn: 'complete', fullAccess: false, ...over }) as unknown as SessionMeta;
+    const metaIs = (m: SessionMeta | null) => { d.index = { ...d.index, meta: vi.fn(async () => m) }; };
+
+    it('openChat for a held Codex chat selects it, so its open tab comes forward', async () => {
+      addCodex(C1); addCodex(C2);
+      await hub.selectSession(C1);
+      embedded!.calls.length = 0;
+      await hub.openChat(C2, 'codex', OTHER); // the folder on record, not the helper's, opens a held chat
+      expect(editorCalls()).toEqual([['open', { agent: 'codex', sessionId: C2, folder: CWD }]]);
+      expect(hub.view().showing).toEqual({ sessionId: C2 });
+      expect(sess(C2)).toMatchObject({ cwd: CWD, origin: 'created' });
+    });
+
+    it('openChat brings a detached Codex chat back', async () => {
+      addCodex(C1);
+      await hub.detach(C1);
+      expect(sess(C1)).toBeUndefined();
+      metaIs(meta({ sessionId: C1, cwd: CWD }));
+      await hub.openChat(C1, 'codex');
+      expect(sess(C1)).toMatchObject({ cwd: CWD, origin: 'attached', agent: 'codex' });
+      expect(openedIds()).toEqual([C1]);
+    });
+
+    it('openChat adds an attachable Codex chat from another folder and opens it there', async () => {
+      metaIs(meta());
+      await hub.openChat(C4, 'codex');
+      expect(sess(C4)).toMatchObject({ cwd: OTHER, origin: 'attached', agent: 'codex', archived: false });
+      expect(editorCalls()).toEqual([['open', { agent: 'codex', sessionId: C4, folder: OTHER }]]);
+      expect(hub.view().showing).toEqual({ sessionId: C4 });
+      expect(d.notes).toEqual([]);
+    });
+
+    it('openChat asks before a full-access Codex chat; Cancel adds nothing', async () => {
+      metaIs(meta({ fullAccess: true }));
+      const asked: [string, string[]][] = [];
+      let answer = 1;
+      d.ui.confirm = async (m, b) => { asked.push([m, b]); return answer; };
+      await hub.openChat(C4, 'codex');
+      expect(asked).toEqual([['This chat runs with full access and no approvals. Open it anyway?', ['Open', 'Cancel']]]);
+      expect(sess(C4)).toBeUndefined();
+      expect(editorCalls()).toEqual([]);
+      answer = 0;
+      await hub.openChat(C4, 'codex');
+      expect(sess(C4)).toMatchObject({ cwd: OTHER, origin: 'attached', agent: 'codex' });
+      expect(openedIds()).toEqual([C4]);
+    });
+
+    it.each(['subagent', 'exec', 'mcp', 'custom'])('openChat refuses a %s Codex chat with a notice', async (entrypoint) => {
+      metaIs(meta({ entrypoint }));
+      await hub.openChat(C4, 'codex');
+      expect(d.notes).toEqual(['This Codex chat cannot be opened in the hub.']);
+      expect(d.levels).toEqual(['info']);
+      expect(sess(C4)).toBeUndefined();
+      expect(editorCalls()).toEqual([]);
+    });
+
+    it('openChat with no folder and no rollout gives the folder notice', async () => {
+      metaIs(null);
+      await hub.openChat(C4, 'codex');
+      expect(d.notes).toEqual(['That chat could not be opened: its folder is unknown.']);
+      expect(d.levels).toEqual(['info']);
+      metaIs(meta({ cwd: '/not/a/drive' }));
+      await hub.openChat(C4, 'codex');
+      expect(d.notes).toEqual(Array(2).fill('That chat could not be opened: its folder is unknown.'));
+      expect(sess(C4)).toBeUndefined();
+      expect(editorCalls()).toEqual([]);
+    });
+
+    it('openChat adds a branch with no rollout yet in the folder the helper gave', async () => {
+      metaIs(null);
+      await hub.openChat(C4, 'codex', OTHER);
+      expect(d.index.meta).toHaveBeenCalledWith(C4, OTHER, 'codex');
+      expect(sess(C4)).toMatchObject({ cwd: OTHER, origin: 'attached', agent: 'codex' });
+      expect(editorCalls()).toEqual([['open', { agent: 'codex', sessionId: C4, folder: OTHER }]]);
+      expect(d.notes).toEqual([]);
+    });
+
+    it('openChat for a Codex chat open in an editor is refused like a select', async () => {
+      d.codexHolder = async () => 'editor';
+      addCodex(C1);
+      await hub.openChat(C1, 'codex');
+      expect(d.notes).toEqual([REFUSE]);
+      metaIs(meta());
+      await hub.openChat(C4, 'codex');
+      expect(d.notes).toEqual([REFUSE, REFUSE]);
+      expect(editorCalls()).toEqual([]);
+    });
+
+    it('openChat without agent keeps the Claude behaviour', async () => {
+      metaIs(meta());
+      await hub.openChat(S4);
+      expect(sess(S4)).toBeUndefined();
+      expect(editorCalls()).toEqual([]);
+      expect(d.index.meta).not.toHaveBeenCalled();
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.openChat(S2);
+      expect(openedIds()).toEqual([S2]);
+      expect(d.notes).toEqual([]);
+    });
+  });
+
   it('restore reopens an open Codex chat with open agent codex', async () => {
     addCodex(C1);
     state.update(C1, { open: true });

@@ -47,7 +47,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return typeof version === 'string' ? { version } : undefined;
     },
     client: {
-      agentLive: (...a) => client.agentLive(...a), chatStarted: (...a) => client.chatStarted(...a), agentStatus: (...a) => client.agentStatus(...a),
+      openChat: (...a) => client.openChat(...a), agentLive: (...a) => client.agentLive(...a), chatStarted: (...a) => client.chatStarted(...a), agentStatus: (...a) => client.agentStatus(...a),
       strayPanel: (...a) => client.strayPanel(...a), reloadEditor: () => client.reloadEditor(), refusedOpen: () => client.refusedOpen(),
     },
     claudeStatus: () => agentStatus('claude', 'anthropic.claude-code'),

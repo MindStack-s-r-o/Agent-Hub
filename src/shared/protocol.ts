@@ -35,8 +35,9 @@ export type HelperToHub =
   // A panel switched chats: it now shows sessionId; left is the chat it showed before (absent for a new panel), leftAlive
   // whether that chat's process is still running.
   | { type: 'panelSession'; sessionId: string; left?: string; leftAlive: boolean }
-  // The user picked a chat that is open in another panel.
-  | { type: 'openChat'; sessionId: string }
+  // The user picked a chat that is open in another panel (Claude: no agent), or a Codex chat from its Recent chats or a branch
+  // (folder: where the helper knows its thread runs).
+  | { type: 'openChat'; sessionId: string; agent?: 'codex'; folder?: string }
   // A file link clicked in a chat: the hub opens it in desktop VS Code (patched open_file request).
   // raw: the link as the chat page sent it, before the extension resolved it; sessionId: the panel's chat, when known.
   | { type: 'openFile'; folder: string; path: string; line?: number; raw?: string; sessionId?: string };

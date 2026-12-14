@@ -431,6 +431,31 @@ describe('createHelperClient', () => {
     await expect(got).resolves.toEqual([UUID]);
   });
 
+  it('openChat carries agent and folder, and a bad folder drops the message', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const next = () => new Promise<unknown[]>((res) => server.once('openChat', (...a) => res(a)));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // None of these reaches the hub: a folder off a drive or too long, a folder without an agent, an agent that is not Codex.
+    c.openChat(UUID, 'codex', 'relative\\dir');
+    c.openChat(UUID, 'codex', 'C:\\' + 'x'.repeat(1100));
+    c.openChat(UUID, undefined, 'C:\\work\\a');
+    c.openChat(UUID, 'claude' as never, 'C:\\work\\a');
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
+    let got = next();
+    c.openChat(UUID, 'codex', 'C:\\work\\a');
+    await expect(got).resolves.toEqual([UUID, 'codex', 'C:\\work\\a']);
+    got = next();
+    c.openChat(UUID, 'codex');
+    await expect(got).resolves.toEqual([UUID, 'codex', undefined]);
+    got = next();
+    c.openChat(UUID); // Claude's pick, as the history panel sends it: the id alone
+    await expect(got).resolves.toEqual([UUID]);
+  });
+
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */
   async function fakeHub(onConnect: (ws: import('ws').WebSocket, seen: any[]) => void) {
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });

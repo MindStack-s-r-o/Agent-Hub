@@ -27,6 +27,9 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
   return f;
 }
 
+/** A Codex chat the hub can open at all, full access or not: from the editor extension or the CLI, in a folder on a drive. */
+export const codexOpenable = (m: SessionMeta): boolean => (m.entrypoint === 'vscode' || m.entrypoint === 'cli') && /^[A-Za-z]:[\\/]/.test(m.cwd ?? '');
+
 /**
  * Which of an agent's chats Attach offers. Claude: not an SDK-driven run. Codex: threads from the editor extension or the
  * CLI only (source `vscode` or `cli`), in a folder on a drive, that did not run with full access (hidden, not warned about:
@@ -35,7 +38,7 @@ export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], br
  */
 const ATTACHABLE: Record<AgentId, (m: SessionMeta) => boolean> = {
   claude: (m) => m.entrypoint !== 'sdk-cli',
-  codex: (m) => (m.entrypoint === 'vscode' || m.entrypoint === 'cli') && /^[A-Za-z]:[\\/]/.test(m.cwd ?? '') && (m as Partial<CodexMeta>).fullAccess !== true,
+  codex: (m) => codexOpenable(m) && (m as Partial<CodexMeta>).fullAccess !== true,
 };
 
 /** Session files the user can attach, of every agent the hub reads: not already in the hub, with a known folder, and one its agent's rule offers. */

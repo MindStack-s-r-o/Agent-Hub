@@ -8,7 +8,7 @@ import { statSync } from 'node:fs';
 import { readWorktree } from './jsonl.js';
 import { checkWorktree, worktreeContaining, type Worktree } from './worktree.js';
 import { folderKey } from '../shared/paths.js';
-import { fileLinkTarget } from './ipcInput.js';
+import { codexOpenable, fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { Sessions } from './sessions.js';
@@ -443,9 +443,22 @@ export class Hub extends EventEmitter {
     return null;
   }
 
-  /** The chat picked in a chat's history is open in another panel: select it when the hub holds it. */
-  async openChat(sessionId: string): Promise<void> {
-    if (this.holds(sessionId)) await this.selectSession(sessionId);
+  /**
+   * The chat picked in a chat's history is open in another panel: select it when the hub holds it. A Codex pick (Recent chats,
+   * Branch in new chat; `folder` is where the helper knows the thread runs) is added first when the hub does not hold it (D47).
+   */
+  async openChat(sessionId: string, agent?: 'codex', folder?: string): Promise<void> {
+    if (agent === undefined) { if (this.holds(sessionId)) await this.selectSession(sessionId); return; }
+    if (!this.holds(sessionId)) {
+      this.detached.delete(sessionId); // the user picked it on purpose: a detach no longer keeps it out
+      const meta = await this.d.index.meta(sessionId, folder ?? '', 'codex') as CodexMeta | null; // null: a branch whose rollout is not written yet
+      const cwd = folder ?? meta?.cwd;
+      if (!cwd || !/^[A-Za-z]:[\\/]/.test(cwd)) return this.d.ui.notify('info', 'That chat could not be opened: its folder is unknown.');
+      if (meta && !codexOpenable({ ...meta, cwd })) return this.d.ui.notify('info', 'This Codex chat cannot be opened in the hub.');
+      if (meta?.fullAccess && await this.d.ui.confirm('This chat runs with full access and no approvals. Open it anyway?', ['Open', 'Cancel']) !== 0) return;
+      await this.attach([{ sessionId, cwd, agent }]);
+    }
+    await this.selectSession(sessionId);
   }
 
   /**

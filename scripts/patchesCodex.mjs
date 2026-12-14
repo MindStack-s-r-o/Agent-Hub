@@ -191,14 +191,12 @@ export function patchCodexExtensionJs(src) {
 }
 
 /**
- * The chat controls that open or list chats: the message id of the label, its English default (the webview ships
- * about 66 translated catalogs, switched on by a remote flag) and whether the label is exact or a prefix (the recent-chats
- * label goes on with a count in the user's language).
+ * The chat controls that start a chat outside the hub: the message id of the label, its English default (the webview ships
+ * about 66 translated catalogs, switched on by a remote flag) and whether the label is exact or a prefix (a label that
+ * goes on with a count in the user's language). Recent chats stays shown: its picks reach the hub (D47).
  */
 export const HIDDEN_CONTROLS = [
   { id: 'header.newChatTitle', english: 'New chat', exact: true },
-  { id: 'codex.recentTasksMenu.trigger', english: 'Recent chats.', exact: false },
-  { id: 'codex.recentTasksMenu.triggerWithUnread', english: 'Recent chats.', exact: false },
 ];
 const STYLE_ID = 'agent-hub';
 
