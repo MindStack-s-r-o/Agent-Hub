@@ -37,25 +37,37 @@ describe('createSessions', () => {
     ]);
   });
 
-  it('watch fires for a change under either home and unsubscribes both', async () => {
+  // fs.watch reports a write once or several times (a create, then changes after the 300 ms debounce): assert "at least once", never a count.
+  it.each([
+    ['Claude', async (claudeDir: string) => fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'a.jsonl'), '{}\n')],
+    ['Codex', async (_c: string, codexDir: string) => {
+      await fsp.mkdir(path.join(codexDir, 'sessions', '2026', '12', '13'), { recursive: true });
+      await fsp.writeFile(path.join(codexDir, 'sessions', '2026', '12', '13', `rollout-x-${NAMED}.jsonl`), '{}\n');
+    }],
+  ])('watch fires for a change under the %s home', async (_name, change) => {
     const claudeDir = await tmp();
     const codexDir = await tmp();
     await fsp.mkdir(path.join(claudeDir, 'projects', 'p'), { recursive: true });
     const s = createSessions(new SessionIndex(claudeDir), new CodexIndex(codexDir));
     let n = 0;
     const stop = s.watch(() => n++);
-    await fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'a.jsonl'), '{}\n');
-    await wait(700);
-    expect(n).toBe(1);
-    await fsp.mkdir(path.join(codexDir, 'sessions', '2026', '12', '13'), { recursive: true });
-    await fsp.writeFile(path.join(codexDir, 'sessions', '2026', '12', '13', `rollout-x-${NAMED}.jsonl`), '{}\n');
-    await wait(700);
-    expect(n).toBe(2);
+    await change(claudeDir, codexDir); // only this home changes, so the callback is its
+    await vi.waitFor(() => expect(n).toBeGreaterThanOrEqual(1), { timeout: 5000 });
+    stop();
+  });
+
+  it('watch stops for both homes once unsubscribed', async () => {
+    const claudeDir = await tmp();
+    const codexDir = await tmp();
+    await fsp.mkdir(path.join(claudeDir, 'projects', 'p'), { recursive: true });
+    const s = createSessions(new SessionIndex(claudeDir), new CodexIndex(codexDir));
+    let n = 0;
+    const stop = s.watch(() => n++);
     stop();
     await fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'b.jsonl'), '{}\n');
     await fsp.writeFile(path.join(codexDir, 'session_index.jsonl'), '{}\n');
-    await wait(700);
-    expect(n).toBe(2);
+    await wait(700); // longer than the 300 ms debounce
+    expect(n).toBe(0);
   });
 
   it('a Codex index that throws never breaks Claude: workspaces, meta and watch still answer', async () => {
@@ -74,9 +86,8 @@ describe('createSessions', () => {
     let n = 0;
     const stop = s.watch(() => n++);
     await fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'a.jsonl'), '{}\n');
-    await wait(700);
+    await vi.waitFor(() => expect(n).toBeGreaterThanOrEqual(1), { timeout: 5000 });
     stop();
-    expect(n).toBe(1);
     expect(err.mock.calls.every((c) => String(c[0]).includes('codex'))).toBe(true);
     expect(err.mock.calls.length).toBeGreaterThan(0);
   });
@@ -89,8 +100,7 @@ describe('createSessions', () => {
     let n = 0;
     const stop = s.watch(() => n++);
     await fsp.writeFile(path.join(claudeDir, 'projects', 'p', 'a.jsonl'), '{}\n');
-    await wait(700);
-    expect(n).toBe(1);
+    await vi.waitFor(() => expect(n).toBeGreaterThanOrEqual(1), { timeout: 5000 });
     stop();
     expect(fs.existsSync(missing)).toBe(false); // watching never creates the home
   });
