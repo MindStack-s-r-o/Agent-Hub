@@ -4,15 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHelperClient } from './client.js';
 import { createClaudeAgent } from './agents/claude.js';
+import { createCodexAgent, isCodexTabInput } from './agents/codex.js';
 import { createTerminals } from './terminals.js';
-import { agentInfo } from '../../src/shared/agents.js';
 import type { AgentStatus, CmdArgs } from '../../src/shared/protocol.js';
 
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
-// The client has checked that open, new and close name a known agent; Codex's chats do not run here yet.
-const codexPending = (): never => { throw new Error(`${agentInfo('codex').label} chats cannot run in this editor yet`); };
-const codex = { open: codexPending, new: codexPending, close: codexPending };
-
 const agentStatus = (id: 'claude' | 'codex', extensionId: string): AgentStatus => {
   const version = vscode.extensions.getExtension(extensionId)?.packageJSON?.version;
   return { id, version: typeof version === 'string' ? version : null, state: typeof version === 'string' ? 'ready' : 'missing' };
@@ -38,9 +34,34 @@ export function activate(context: vscode.ExtensionContext): void {
     report: (sessionId) => client.strayPanel(sessionId),
     openFile: (file, line, folder, raw, sessionId) => client.openFile(folder, file, line, raw, sessionId),
   });
-  const agentOf = (a: CmdArgs | undefined) => (a?.agent === 'codex' ? codex : claude);
-  const keepTab = (t: vscode.Tab) => claude.keepTab(t) || t.input instanceof vscode.TabInputTerminal;
-  const closeAllChats = () => claude.closeAll();
+  // Codex's chats are editor tabs of its custom editor; the client has checked that its commands carry the ids they need.
+  const codex = createCodexAgent({
+    noFolder,
+    openWith: async (uri) => { await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse(uri), 'chatgpt.conversationEditor', { preview: false }); },
+    tabs: () => allTabs().flatMap((t) => (t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor')
+      ? [{ uri: t.input.uri.toString(), close: async () => { await vscode.window.tabGroups.close(t); } }] : [])),
+    extension: () => {
+      const version = vscode.extensions.getExtension('openai.chatgpt')?.packageJSON?.version;
+      return typeof version === 'string' ? { version } : undefined;
+    },
+    client: {
+      agentLive: (...a) => client.agentLive(...a), chatStarted: (...a) => client.chatStarted(...a), agentStatus: (...a) => client.agentStatus(...a),
+      strayPanel: (...a) => client.strayPanel(...a), reloadEditor: () => client.reloadEditor(), refusedOpen: () => client.refusedOpen(),
+    },
+    claudeStatus: () => agentStatus('claude', 'anthropic.claude-code'),
+    log: (m) => console.warn('agent-hub-helper: codex: ' + m),
+  });
+  // Installed before the client connects and before Codex activates (the helper is its dependency): the patched Codex calls these hooks.
+  (globalThis as { __agentHubCodex?: unknown }).__agentHubCodex = codex.hooks;
+  const codexCmds = {
+    open: (a: CmdArgs) => codex.open(a.sessionId!, a.folder!),
+    new: (a: CmdArgs) => codex.newChat(a.folder!, a.pendingId!),
+    close: (a: CmdArgs) => codex.close(a.sessionId!),
+  };
+  const agentOf = (a: CmdArgs | undefined) => (a?.agent === 'codex' ? codexCmds : claude);
+  const keepTab = (t: vscode.Tab) => claude.keepTab(t) || t.input instanceof vscode.TabInputTerminal
+    || ((t.input instanceof vscode.TabInputCustom || t.input instanceof vscode.TabInputWebview) && isCodexTabInput(t.input));
+  const closeAllChats = async () => (await claude.closeAll()) + (await codex.closeTabs());
 
   // The editors the extension opens beside the chats (memory files, tool output, previews): with tabs hidden nothing else closes them.
   // Not awaited: a dirty editor's save prompt would block the command queue.
@@ -78,8 +99,7 @@ export function activate(context: vscode.ExtensionContext): void {
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
     },
-    // Codex's part is a placeholder until its module reports the real state.
-    agents: () => [agentStatus('claude', 'anthropic.claude-code'), agentStatus('codex', 'openai.chatgpt')],
+    agents: () => [agentStatus('claude', 'anthropic.claude-code'), codex.status()],
     onHello: () => {
       claude.helloSeen();
       if (setupDone) return;
@@ -87,8 +107,10 @@ export function activate(context: vscode.ExtensionContext): void {
       return (async () => {
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         await vscode.commands.executeCommand('workbench.action.closePanel');
+        await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
         terminals.closeAll(); // terminals revived after a reload or crash
-        await closeAllChats();
+        await claude.closeAll();
+        await codex.onHello(); // closes the restored Codex tabs and unloads the threads they loaded
       })().catch((e) => console.error('agent-hub-helper: window cleanup failed:', e));
     },
   });

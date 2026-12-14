@@ -1,7 +1,7 @@
 // No `vscode` import here so vitest can load it; extension.ts wires the handlers.
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
-import { helloMac, isUuid, MAX_CWD, MAX_RAW, MAX_THREADS, validAgentStatuses, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type AgentStatus, type CmdArgs, type Command, type HelperToHub, type HubToHelper, type LiveThread } from '../../src/shared/protocol.js';
+import { helloMac, isUuid, MAX_CWD, MAX_ERROR, MAX_RAW, MAX_THREADS, validAgentStatuses, verifyReplyMac, HELLO_TIMEOUT_MS, MAX_PAYLOAD, type AgentStatus, type CmdArgs, type Command, type HelperToHub, type HubToHelper, type LiveThread } from '../../src/shared/protocol.js';
 import type { TabInfo } from '../../src/shared/types.js';
 import { isDriveDir, isDrivePath } from './paths.js';
 import { isAgentId, type AgentId } from '../../src/shared/agents.js';
@@ -16,6 +16,17 @@ export interface HelperClientOptions {
   agents(): AgentStatus[];
   /** Called after each hello is sent (the hub sends no ack; it drops the socket if it rejects). Commands wait for the returned promise. */
   onHello?: () => void | Promise<void>;
+}
+
+// The hub drops a hello it cannot validate and the helper would reconnect forever: send what passes (errors cut, bad entries left out).
+function helloAgents(list: () => AgentStatus[]): AgentStatus[] {
+  try {
+    const cut = (list() as { error?: unknown }[]).map((a) => (typeof a?.error === 'string' && a.error.length > MAX_ERROR ? { ...a, error: a.error.slice(0, MAX_ERROR) } : a));
+    if (validAgentStatuses(cut)) return cut;
+    const ok = cut.filter((a) => validAgentStatuses([a]));
+    if (validAgentStatuses(ok)) return ok;
+  } catch { /* falls through */ }
+  return [{ id: 'claude', version: null, state: 'failed', error: 'The helper could not read the agents' }];
 }
 
 export function createHelperClient(o: HelperClientOptions): {
@@ -62,7 +73,7 @@ export function createHelperClient(o: HelperClientOptions): {
       if (!ready) {
         if (m.type !== 'challengeReply' || typeof m.nonce !== 'string' || !verifyReplyMac(token, nonce, m.mac)) return s.terminate();
         clearTimeout(handshakeTimer);
-        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), windowId: o.windowId, agents: o.agents() });
+        send({ type: 'hello', mac: helloMac(token, nonce, m.nonce), windowId: o.windowId, agents: helloAgents(o.agents) });
         ready = true;
         delay = 1000;
         setup = Promise.resolve(o.onHello?.()).catch((e) => console.error('agent-hub-helper: onHello failed:', e));

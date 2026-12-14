@@ -288,6 +288,21 @@ describe('createHelperClient', () => {
     await expect(got).resolves.toEqual(AGENTS);
   });
 
+  it('sends only agents the hub accepts in hello: an overlong error is cut, an invalid entry is left out, nothing usable falls back', async () => {
+    ({ port, token } = await server.start());
+    const hello = (agents: () => unknown) => {
+      const got = new Promise<unknown>((res) => server.once('hello', (_c, _r, a) => res(a)));
+      client(undefined, { agents: agents as never });
+      return got;
+    };
+    const cut = (await hello(() => [AGENTS[0], { id: 'codex', version: '1', state: 'failed', error: 'x'.repeat(900) }])) as { error: string }[];
+    expect(cut[1].error).toBe('x'.repeat(500));
+    for (const s of stoppers.splice(0)) s();
+    await expect(hello(() => [AGENTS[0], { id: 'codex', version: null, state: 'bogus' }])).resolves.toEqual([AGENTS[0]]);
+    for (const s of stoppers.splice(0)) s();
+    await expect(hello(() => { throw new Error('boom'); })).resolves.toEqual([{ id: 'claude', version: null, state: 'failed', error: 'The helper could not read the agents' }]);
+  });
+
   it('new for codex requires a pendingId UUID', async () => {
     ({ port, token } = await server.start());
     const h = handlers();

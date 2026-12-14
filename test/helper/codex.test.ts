@@ -1,0 +1,531 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { createCodexAgent, isCodexTabInput, PANEL_TIMEOUT_MS, REGISTER_TIMEOUT_MS, LIVE_DEBOUNCE_MS, type CodexDeps } from '../../helper/src/agents/codex.js';
+import { folderKey } from '../../src/shared/paths.js';
+import type { AgentStatus } from '../../src/shared/protocol.js';
+
+const A = String.raw`C:\work\a`;
+const B = String.raw`C:\work\b`;
+const NO = String.raw`C:\hub\empty`;
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const T1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const T2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+const T3 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+const CLAUDE: AgentStatus = { id: 'claude', version: '2.1.0', state: 'ready' };
+type Tab = { uri: string; close: Mock<() => Promise<void>> };
+const tab = (uri: string): Tab => ({ uri, close: vi.fn(async () => {}) });
+const newUri = (p: string) => `openai-codex://route/extension/panel/new?agentHubPending%3D${p}`;
+const localUri = (id: string) => `openai-codex://route/local/${id}`;
+const uri = (s: string) => ({ toString: () => s });
+const projectOf = (f: string) => ({ id: 'agent-hub-' + createHash('sha256').update(folderKey(f)).digest('hex').slice(0, 32), name: path.win32.basename(f), rootPaths: [f], createdAt: 1, updatedAt: 1 });
+
+class Mgr {
+  #n = 0;
+  next = [T1];
+  calls: string[] = [];
+  async startConversation(p: { cwd?: string }) { this.calls.push('start'); void p; return { status: 'created', conversationId: this.next.shift() ?? `ffffffff-ffff-4fff-8fff-${String(++this.#n).padStart(12, '0')}` }; }
+  async prewarmConversation() { this.calls.push('prewarm'); return { status: 'created', conversationId: T3 }; }
+  count() { return this.#n; }
+}
+// Like the extension's host: open() makes the ready result, subscribe runs the handler with open()'s result through `this`.
+const makeShared = (mgr: Mgr) => ({
+  connected: true,
+  open: () => ({ status: 'ready', manager: mgr }),
+  subscribe(cb: (r: { status: string; manager: Mgr }) => void) { cb(this.open()); return () => {}; },
+});
+
+function setup(over: Partial<CodexDeps> = {}) {
+  const client = { agentLive: vi.fn(), chatStarted: vi.fn(), agentStatus: vi.fn(), strayPanel: vi.fn(), reloadEditor: vi.fn(), refusedOpen: vi.fn() };
+  const tabs: Tab[] = [];
+  // VS Code's tab URI has the query's `=` encoded (F6, S3).
+  const openWith = vi.fn(async (u: string) => {
+    const tab = u.replace('agentHubPending=', 'agentHubPending%3D');
+    if (!tabs.some((t) => t.uri === tab)) tabs.push({ uri: tab, close: vi.fn(async () => { tabs.splice(tabs.findIndex((t) => t.uri === tab), 1); }) });
+  });
+  const log = vi.fn();
+  const d: CodexDeps = { noFolder: NO, openWith, tabs: () => tabs, extension: () => ({ version: '26.1' }), client, log, claudeStatus: () => CLAUDE, ...over };
+  const codex = createCodexAgent(d);
+  let provider: { onNotification(n: { method: string; params: unknown }): void; onFatalError(e: unknown): void; onDisconnected(): void } | undefined;
+  const loaded: string[] = [];
+  const conn = {
+    registerProvider: vi.fn((id: string, p: NonNullable<typeof provider>) => { if (provider) throw new Error('Provider already registered: ' + id); provider = p; }),
+    request: vi.fn(async (method: string) => (method === 'thread/loaded/list' ? { data: [...loaded], nextCursor: null } : {})),
+  };
+  const register = (c = conn) => codex.hooks.register({ connection: c, views: {} });
+  const notify = (method: string, params: unknown) => provider!.onNotification({ method, params });
+  const shared = new Mgr();
+  const manager = makeShared(shared);
+  // A panel the hub placed: the editor resolves its URI, the host wraps its manager.
+  const panel = (u: string) => {
+    const p = { webview: {} };
+    codex.hooks.editor(uri(u), p);
+    return p;
+  };
+  const managerOf = (p: { webview: object }) => {
+    const wrapped = codex.hooks.forPanel(p, 'appServerManagers', manager) as typeof manager;
+    let m!: Mgr;
+    wrapped.subscribe((r) => { m = r.manager; });
+    return m;
+  };
+  const advance = (ms = LIVE_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
+  return { codex, d, client, tabs, openWith, log, conn, loaded, register, notify, panel, managerOf, shared, advance, provider: () => provider! };
+}
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('new chats', () => {
+  it('newChat opens the pending URI and resolves when that panel resolves', async () => {
+    const h = setup();
+    const done = vi.fn();
+    const p = h.codex.newChat(A, P1).then(done);
+    expect(h.openWith).toHaveBeenCalledWith('openai-codex://route/extension/panel/new?agentHubPending=' + P1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(done).not.toHaveBeenCalled();
+    h.codex.hooks.editor(uri(newUri(P1)), { webview: {} });
+    await p;
+    expect(done).toHaveBeenCalled();
+  });
+
+  it('newChat throws "The chat did not take folder" after 10 s and leaves no pending', async () => {
+    const h = setup();
+    const p = h.codex.newChat(A, P1);
+    const failed = expect(p).rejects.toThrow('The chat did not take folder ' + A);
+    await vi.advanceTimersByTimeAsync(PANEL_TIMEOUT_MS);
+    await failed;
+    // a panel arriving later is no longer the hub's: it is a stray, and gets the empty folder
+    const late = { webview: {} };
+    h.codex.hooks.editor(uri(newUri(P1)), late);
+    const roots = h.codex.hooks.forPanel(late, 'workspaceRoots', { read: async () => ({ roots: [] }) }) as { read(): Promise<{ roots: string[] }> };
+    expect((await roots.read()).roots).toEqual([NO]);
+  });
+
+  it('two new panels in one folder each bind their own pendingId at startConversation, in the order the users type', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    void h.codex.newChat(A, P2);
+    const p1 = h.panel(newUri(P1));
+    const p2 = h.panel(newUri(P2));
+    const m1 = h.managerOf(p1);
+    const m2 = h.managerOf(p2);
+    h.shared.next = [T2, T1];
+    await m2.startConversation({ cwd: A });
+    await m1.startConversation({ cwd: A });
+    expect(h.client.chatStarted.mock.calls).toEqual([[{ sessionId: T2, folder: A, pendingId: P2 }], [{ sessionId: T1, folder: A, pendingId: P1 }]]);
+  });
+
+  it('never binds an ephemeral thread', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    h.notify('thread/started', { thread: { id: T1, cwd: A, ephemeral: true } });
+    await m.startConversation({ cwd: A });
+    expect(h.client.chatStarted).not.toHaveBeenCalled();
+  });
+
+  it('a prewarm binds nothing', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    await expect(m.prewarmConversation()).resolves.toMatchObject({ conversationId: T3 });
+    expect(h.client.chatStarted).not.toHaveBeenCalled();
+  });
+
+  it('a second startConversation in a bound panel reports replaces', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    h.shared.next = [T1, T2];
+    await m.startConversation({ cwd: A });
+    await m.startConversation({ cwd: A });
+    expect(h.client.chatStarted.mock.calls).toEqual([[{ sessionId: T1, folder: A, pendingId: P1 }], [{ sessionId: T2, folder: A, replaces: T1 }]]);
+  });
+
+  it('a chat opened by the hub that starts another thread reports replaces, and a cwd mismatch is logged but still binds', async () => {
+    const h = setup();
+    h.register();
+    await h.codex.open(T1, A);
+    const m = h.managerOf(h.panel(localUri(T1)));
+    h.shared.next = [T2];
+    await m.startConversation({ cwd: B });
+    expect(h.client.chatStarted.mock.calls).toEqual([[{ sessionId: T2, folder: A, replaces: T1 }]]);
+    expect(h.log.mock.calls.some(([s]) => /cwd/.test(s))).toBe(true);
+  });
+
+  it("keeps a panel's thread by panel after replaces", async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    h.shared.next = [T1, T2];
+    await m.startConversation({ cwd: A });
+    await m.startConversation({ cwd: A });
+    h.tabs.splice(0, h.tabs.length, { uri: newUri(P1), close: vi.fn(async () => {}) });
+    await h.codex.close(T1); // no longer this panel's thread
+    expect(h.tabs[0].close).not.toHaveBeenCalled();
+    await h.codex.close(T2); // the tab URI still names the pending id
+    expect(h.tabs[0].close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('C1 and strays', () => {
+  it("C1 answers the panel's folder as its one project and passes other calls through with the target as this", async () => {
+    const h = setup();
+    void h.codex.newChat(A, P1);
+    const p = h.panel(newUri(P1));
+    const proj = projectOf(A);
+    type Orig = { readLocalProjects(): Promise<unknown>; readSelection(): Promise<unknown>; count(): number; read(k: string, x?: number): Promise<unknown> };
+    class Original {
+      #n = 7;
+      async readLocalProjects() { return { other: 1 }; }
+      async readSelection() { return null; }
+      count() { return this.#n; }
+      async read(k: string, x?: number) { return { value: [k, x] }; }
+      async readRoots() { return { roots: ['elsewhere'], keep: true }; }
+    }
+    const catalog = h.codex.hooks.forPanel(p, 'projectCatalog', new Original()) as Orig;
+    await expect(catalog.readLocalProjects()).resolves.toEqual({ [proj.id]: proj });
+    await expect(catalog.readSelection()).resolves.toEqual({ type: 'local', projectId: proj.id });
+    expect(catalog.count()).toBe(7);
+    const state = h.codex.hooks.forPanel(p, 'applicationState', new Original()) as Orig;
+    await expect(state.read('local-projects')).resolves.toEqual({ value: { [proj.id]: proj } });
+    await expect(state.read('selected-project')).resolves.toEqual({ value: { type: 'local', projectId: proj.id } });
+    await expect(state.read('other', 3)).resolves.toEqual({ value: ['other', 3] });
+    const roots = h.codex.hooks.forPanel(p, 'workspaceRoots', { read: async () => ({ roots: ['elsewhere'], keep: true }) }) as { read(): Promise<unknown> };
+    await expect(roots.read()).resolves.toEqual({ roots: [A], keep: true });
+    expect(h.codex.hooks.forPanel(p, 'somethingElse', {})).toBeUndefined();
+  });
+
+  it('an opened chat answers the folder open() remembered; two panels in two folders answer their own', async () => {
+    const h = setup();
+    await h.codex.open(T1, B);
+    void h.codex.newChat(A, P1);
+    const pa = h.panel(newUri(P1));
+    const pb = h.panel(localUri(T1));
+    const read = (p: object) => (h.codex.hooks.forPanel(p, 'projectCatalog', { readLocalProjects: async () => ({}) }) as { readLocalProjects(): Promise<Record<string, { rootPaths: string[] }>> }).readLocalProjects();
+    expect(Object.values(await read(pa))[0].rootPaths).toEqual([A]);
+    expect(Object.values(await read(pb))[0].rootPaths).toEqual([B]);
+  });
+
+  it('a stray panel gets the no-folder project and is reported once, after hello only', async () => {
+    const h = setup();
+    const early = h.panel(localUri(T3));
+    h.codex.hooks.forPanel(early, 'projectCatalog', {});
+    expect(h.client.strayPanel).not.toHaveBeenCalled();
+    await h.codex.onHello();
+    const late = h.panel(localUri(T2));
+    const cat = h.codex.hooks.forPanel(late, 'projectCatalog', { readLocalProjects: async () => ({}) }) as { readLocalProjects(): Promise<Record<string, { rootPaths: string[] }>> };
+    expect(Object.values(await cat.readLocalProjects())[0].rootPaths).toEqual([NO]);
+    h.codex.hooks.forPanel(late, 'workspaceRoots', {});
+    h.codex.hooks.forPanel(late, 'applicationState', {});
+    // a panel that never went through the editor hook (a Codex side panel) is a stray too
+    h.codex.hooks.forPanel({ webview: {} }, 'projectCatalog', {});
+    h.codex.hooks.forPanel(early, 'applicationState', {}); // the early stray is still open: now reported
+    expect(h.client.strayPanel.mock.calls).toEqual([[undefined, 'codex'], [undefined, 'codex'], [undefined, 'codex']]);
+  });
+});
+
+describe('threads', () => {
+  const started = (h: ReturnType<typeof setup>, id: string, cwd = A, extra: object = {}) => h.notify('thread/started', { thread: { id, cwd, ...extra } });
+  const lastLive = (h: ReturnType<typeof setup>) => h.client.agentLive.mock.calls.at(-1)!;
+
+  it('maps thread statuses: approval → waiting, active → busy, systemError → error, idle, notLoaded → gone', async () => {
+    const h = setup();
+    h.register();
+    started(h, T1);
+    const status = async (type: string, activeFlags: string[] = []) => {
+      h.notify('thread/status/changed', { threadId: T1, status: { type, activeFlags } });
+      await h.advance();
+      return lastLive(h)[0].map((t: { status: string }) => t.status);
+    };
+    expect(await status('active', ['waitingOnApproval'])).toEqual(['waiting']);
+    expect(await status('active', ['waitingOnUserInput'])).toEqual(['waiting']);
+    expect(await status('active')).toEqual(['busy']);
+    expect(await status('systemError')).toEqual(['error']);
+    expect(await status('idle')).toEqual(['idle']);
+    expect(await status('notLoaded')).toEqual([]);
+  });
+
+  it('never lists an ephemeral thread', async () => {
+    const h = setup();
+    h.register();
+    started(h, T1, A, { ephemeral: true });
+    started(h, T2);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    await h.advance();
+    expect(lastLive(h)[0].map((t: { id: string }) => t.id)).toEqual([T2]);
+  });
+
+  it('ignores status notifications for a thread it never saw start', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    h.notify('turn/started', { threadId: T1, turn: { id: 'x' } });
+    await h.advance(1000);
+    expect(h.client.agentLive).not.toHaveBeenCalled();
+  });
+
+  it('debounces agentLive to one push per 150 ms with openPending', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    h.panel(newUri(P1));
+    started(h, T1);
+    started(h, T2, B);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    await h.advance(LIVE_DEBOUNCE_MS - 1);
+    expect(h.client.agentLive).not.toHaveBeenCalled();
+    await h.advance(1);
+    expect(h.client.agentLive.mock.calls).toEqual([[[{ id: T1, cwd: A, status: 'busy', hubPlaced: false }, { id: T2, cwd: B, status: 'idle', hubPlaced: false }], [P1]]]);
+    started(h, T3);
+    await h.advance(LIVE_DEBOUNCE_MS);
+    expect(h.client.agentLive).toHaveBeenCalledTimes(2);
+  });
+
+  it('a pending chat leaves openPending when its tab closes', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    const disposers: (() => void)[] = [];
+    const p = { webview: {}, onDidDispose: (f: () => void) => { disposers.push(f); } };
+    h.codex.hooks.editor(uri(newUri(P1)), p);
+    started(h, T1);
+    await h.advance();
+    expect(lastLive(h)[1]).toEqual([P1]);
+    disposers[0]();
+    await h.advance();
+    expect(lastLive(h)[1]).toEqual([]);
+  });
+
+  it('a thread takes its panel folder when it has no cwd of its own, and is left out with neither; hubPlaced follows the hub', async () => {
+    const h = setup();
+    h.register();
+    await h.codex.open(T1, A);
+    h.notify('thread/started', { thread: { id: T1 } });
+    h.notify('thread/started', { thread: { id: T2 } });
+    await h.advance();
+    expect(lastLive(h)[0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
+  });
+
+  it('turn/started brings a dropped thread back', async () => {
+    const h = setup();
+    h.register();
+    started(h, T1);
+    await h.codex.close(T1);
+    h.notify('turn/started', { threadId: T1, turn: { id: 'turn-1' } });
+    await h.advance();
+    expect(lastLive(h)[0].map((t: { id: string }) => t.id)).toEqual([T1]);
+  });
+});
+
+describe('stop and open', () => {
+  it('close interrupts the active turn, unsubscribes, drops the thread from the snapshot at once, and closes its tab', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.notify('turn/started', { threadId: T1, turn: { id: 'turn-1' } });
+    h.tabs.push({ uri: localUri(T1), close: vi.fn(async () => {}) }, { uri: localUri(T2), close: vi.fn(async () => {}) });
+    await expect(h.codex.close(T1)).resolves.toBe(1);
+    expect(h.conn.request.mock.calls).toEqual([['turn/interrupt', { threadId: T1, turnId: 'turn-1' }], ['thread/unsubscribe', { threadId: T1 }]]);
+    expect(h.tabs[0].close).toHaveBeenCalledTimes(1);
+    expect(h.tabs[1].close).not.toHaveBeenCalled();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } }); // still unwinding: stays out
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
+  });
+
+  it('close without an active turn only unsubscribes', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.notify('turn/started', { threadId: T1, turn: { id: 'turn-1' } });
+    h.notify('turn/completed', { threadId: T1, turn: { id: 'turn-1' } });
+    await h.codex.close(T1);
+    expect(h.conn.request.mock.calls).toEqual([['thread/unsubscribe', { threadId: T1 }]]);
+  });
+
+  it('open brings a dropped thread back and opens local/<id>, or focuses the tab already bound', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    await h.codex.close(T1);
+    await h.codex.open(T1, A);
+    expect(h.openWith).toHaveBeenLastCalledWith(localUri(T1));
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
+
+    void h.codex.newChat(B, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    h.shared.next = [T2];
+    await m.startConversation({ cwd: B });
+    await h.codex.open(T2, B);
+    expect(h.openWith).toHaveBeenLastCalledWith(newUri(P1));
+  });
+
+  it('close without a connection closes the tab only', async () => {
+    const h = setup();
+    const tab = { uri: localUri(T1), close: vi.fn(async () => {}) };
+    h.tabs.push(tab);
+    await expect(h.codex.close(T1)).resolves.toBe(1);
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(h.conn.request).not.toHaveBeenCalled();
+    await expect(h.codex.close(T2)).resolves.toBe(0);
+  });
+
+  it('registers its provider once', () => {
+    const h = setup();
+    h.register();
+    h.register();
+    expect(h.conn.registerProvider.mock.calls.map((c) => c[0])).toEqual(['agent-hub']);
+  });
+});
+
+describe('hello', () => {
+  it('onHello closes Codex tabs and unsubscribes loaded threads the hub did not place', async () => {
+    const h = setup();
+    h.register();
+    h.loaded.push(T1, T2);
+    await h.codex.open(T2, A);
+    const t = { uri: localUri(T3), close: vi.fn(async () => {}) };
+    h.tabs.length = 0;
+    h.tabs.push(t);
+    await h.codex.onHello();
+    expect(t.close).toHaveBeenCalledTimes(1);
+    expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}], ['thread/unsubscribe', { threadId: T1 }]]);
+  });
+
+  it('onHello does nothing to Codex when it never activated', async () => {
+    const h = setup();
+    await h.codex.onHello();
+    expect(h.conn.request).not.toHaveBeenCalled();
+    expect(h.openWith).not.toHaveBeenCalled();
+    expect(h.client.agentLive).not.toHaveBeenCalled();
+  });
+
+  it('closeTabs closes every Codex chat tab and counts them', async () => {
+    const h = setup();
+    const a = { uri: localUri(T1), close: vi.fn(async () => {}) };
+    const b = { uri: newUri(P1), close: vi.fn(async () => {}) };
+    h.tabs.push(a, b);
+    await expect(h.codex.closeTabs()).resolves.toBe(2);
+    expect(a.close).toHaveBeenCalled();
+    expect(b.close).toHaveBeenCalled();
+  });
+});
+
+describe('status', () => {
+  it('is missing without the extension, ready with its version otherwise', () => {
+    expect(setup({ extension: () => undefined }).codex.status()).toEqual({ id: 'codex', version: null, state: 'missing' });
+    expect(setup().codex.status()).toEqual({ id: 'codex', version: '26.1', state: 'ready' });
+  });
+
+  it('reports failed when a Codex tab resolves and no register comes within 20 s', async () => {
+    const h = setup();
+    h.panel(localUri(T1));
+    await vi.advanceTimersByTimeAsync(REGISTER_TIMEOUT_MS - 1);
+    expect(h.codex.status().state).toBe('ready');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.codex.status()).toMatchObject({ state: 'failed', error: "Codex started without the hub's hooks" });
+    expect(h.client.agentStatus).toHaveBeenLastCalledWith([CLAUDE, h.codex.status()]);
+  });
+
+  it('does not fail when register comes in time', async () => {
+    const h = setup();
+    h.panel(localUri(T1));
+    h.register();
+    await vi.advanceTimersByTimeAsync(REGISTER_TIMEOUT_MS * 2);
+    expect(h.codex.status().state).toBe('ready');
+  });
+
+  it('a fatal error marks Codex failed, empties the snapshot and pushes the status', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    await h.advance();
+    h.provider().onFatalError({ message: 'x'.repeat(900), appServerCrashContext: { phase: 'post_initialize' } });
+    const s = h.codex.status();
+    expect(s).toMatchObject({ state: 'failed', canReload: true });
+    expect(s.error).toBe('x'.repeat(500));
+    expect(h.client.agentLive.mock.calls.at(-1)).toEqual([[], []]);
+    expect(h.client.agentStatus).toHaveBeenLastCalledWith([CLAUDE, s]);
+    h.notify('thread/started', { thread: { id: T2, cwd: A } });
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)).toEqual([[], []]);
+  });
+
+  it('a crash before initialize cannot be fixed by a reload; one after can', () => {
+    const before = setup();
+    before.register();
+    before.provider().onFatalError({ message: 'no start', appServerCrashContext: { phase: 'initialize' } });
+    expect(before.codex.status()).toMatchObject({ state: 'failed', canReload: false });
+    const plain = setup();
+    plain.register();
+    plain.provider().onFatalError('boom');
+    expect(plain.codex.status()).toMatchObject({ state: 'failed', error: 'boom', canReload: false });
+  });
+
+  it('a disconnect with no fatal error marks Codex stopped', () => {
+    const h = setup();
+    h.register();
+    h.provider().onDisconnected();
+    expect(h.codex.status()).toMatchObject({ state: 'failed', error: 'Codex stopped', canReload: true });
+    expect(h.client.agentStatus).toHaveBeenCalledTimes(1);
+    const f = setup();
+    f.register();
+    f.provider().onFatalError({ message: 'bad', appServerCrashContext: { phase: 'initialize' } });
+    f.provider().onDisconnected();
+    expect(f.codex.status()).toMatchObject({ error: 'bad', canReload: false });
+  });
+});
+
+describe('C4 refuse', () => {
+  it('refuse: every editor command and new-tab navigation are refused and the hub is told; the restart asks the hub to reload', () => {
+    const h = setup();
+    const w = {};
+    expect(h.codex.hooks.refuse(w, { type: 'open-vscode-command', command: 'x', args: [] })).toBe(true);
+    expect(h.client.refusedOpen).not.toHaveBeenCalled();
+    expect(h.codex.hooks.refuse(w, { type: 'navigate-in-new-editor-tab' })).toBe(true);
+    expect(h.client.refusedOpen).toHaveBeenCalledTimes(1);
+    expect(h.client.reloadEditor).not.toHaveBeenCalled();
+    expect(h.codex.hooks.refuse(w, { type: 'codex-app-server-restart' })).toBe(true);
+    expect(h.client.reloadEditor).toHaveBeenCalledTimes(1);
+    expect(h.codex.hooks.refuse(w, { type: 'something-else' })).toBe(false);
+    expect(h.codex.hooks.refuse(w, {})).toBe(false);
+  });
+});
+
+describe('logging', () => {
+  it('never logs params or results', async () => {
+    const h = setup();
+    h.register();
+    const SECRET = 'SENTINEL-do-not-log';
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    h.shared.next = [T1];
+    await m.startConversation({ cwd: SECRET });
+    h.notify('thread/started', { thread: { id: T2, cwd: SECRET } });
+    h.notify('turn/started', { threadId: T2, turn: { id: SECRET } });
+    h.notify('thread/status/changed', { threadId: T2, status: { type: 'active', activeFlags: [SECRET] } });
+    h.conn.request.mockRejectedValueOnce(new Error(SECRET));
+    await h.codex.close(T2);
+    h.provider().onFatalError({ message: SECRET });
+    expect(h.log).toHaveBeenCalled();
+    expect(JSON.stringify(h.log.mock.calls)).not.toContain(SECRET);
+  });
+});
+
+describe('isCodexTabInput', () => {
+  it('matches chat editors and Codex panels, also with the prefix VS Code puts on webview panel types', () => {
+    expect(isCodexTabInput({ viewType: 'chatgpt.conversationEditor' })).toBe(true);
+    expect(isCodexTabInput({ viewType: 'mainThreadWebview-chatgpt.panelView' })).toBe(true);
+    expect(isCodexTabInput({ viewType: 'claudeVSCodePanel' })).toBe(false);
+    expect(isCodexTabInput({})).toBe(false);
+  });
+});
