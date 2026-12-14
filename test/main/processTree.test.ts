@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCleanEnv } from '../../src/main/cleanEnv.js';
-import { ancestors, chatBoundary, codexHolder, descendants, listProcesses, memoLast } from '../../src/main/processTree.js';
+import { ancestors, chatBoundary, codexHolder, codexHolderFinder, descendants, listProcesses, memoLast } from '../../src/main/processTree.js';
 
 describe('descendants', () => {
   it('collects the subtree, excluding root and unrelated', () => {
@@ -59,6 +59,43 @@ describe('codex.exe boundary and holders', () => {
     expect(codexHolder(noCommandLine, hub, ID)).toBeNull();
     expect(codexHolder(inCode, hub, '019b1c2d-0000-7a5b-8c6d-7e8f9a0b1c2d')).toBeNull();
     expect(codexHolder([...inTerminal, ...inCode], hub, ID)).toBe('editor'); // one editor among the holders decides
+  });
+
+  describe('codexHolderFinder', () => {
+    const [A, B, C] = ['aaaaaaaa-0000-4000-8000-000000000000', 'bbbbbbbb-0000-4000-8000-000000000000', 'cccccccc-0000-4000-8000-000000000000'];
+    const procs = [{ pid: 1, ppid: 0, name: 'pwsh.exe' }, { pid: 2, ppid: 1, name: 'codex.exe', cmd: `codex.exe resume ${A}` }];
+    let clock = 0, lists = 0, failNext = false;
+    const finder = () => {
+      clock = 0; lists = 0; failNext = false;
+      return codexHolderFinder(async () => { lists++; if (failNext) { failNext = false; throw new Error('powershell timed out'); } return { procs, hubPids: new Set<number>() }; }, 5000, () => clock);
+    };
+
+    it('lists processes once for the asks of one restore pass, then again after the window', async () => {
+      const find = finder();
+      expect(await Promise.all([find(B), find(C), find(B)])).toEqual([null, null, null]);
+      expect(lists).toBe(1);
+      clock = 4000;
+      await find(C);
+      expect(lists).toBe(1);
+      clock = 6000;
+      await find(C);
+      expect(lists).toBe(2);
+    });
+
+    it('looks again after it found a holder, since the user closes it and selects again', async () => {
+      const find = finder();
+      expect(await find(A)).toBe('other');
+      expect(await find(A)).toBe('other');
+      expect(lists).toBe(2);
+    });
+
+    it('does not keep a failed listing', async () => {
+      const find = finder();
+      failNext = true;
+      await expect(find(B)).rejects.toThrow('powershell timed out');
+      expect(await find(B)).toBeNull();
+      expect(lists).toBe(2);
+    });
   });
 });
 

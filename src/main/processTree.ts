@@ -54,6 +54,28 @@ export function descendants(procs: Proc[], rootPid: number, stopBelow?: (p: Proc
  */
 export const chatBoundary = (p: Proc): boolean => /^(claude|codex|electron|mindstack agent hub)\.exe$/i.test(p.name);
 
+/**
+ * codexHolder over one process listing shared by asks within `ttlMs` (a restore pass asks once per Codex chat, a listing takes
+ * ~1.3 s). A holder is never kept: the user closes it and selects again, and that ask must look again. A failed listing is not kept.
+ */
+export function codexHolderFinder(
+  list: () => Promise<{ procs: Proc[]; hubPids: Set<number> }>, ttlMs = 5000, now: () => number = Date.now,
+): (sessionId: string) => Promise<'editor' | 'other' | null> {
+  let last: { at: number; listing: ReturnType<typeof list> } | undefined;
+  return async (sessionId) => {
+    if (!last || now() - last.at > ttlMs) {
+      const entry = { at: now(), listing: list() };
+      entry.listing.catch(() => { if (last === entry) last = undefined; });
+      last = entry;
+    }
+    const entry = last;
+    const { procs, hubPids } = await entry.listing;
+    const holder = codexHolder(procs, hubPids, sessionId);
+    if (holder && last === entry) last = undefined;
+    return holder;
+  };
+}
+
 /** The chain of parents above `pid`, nearest first. A pid reused by Windows can make a cycle: each process is listed once. */
 export function ancestors(procs: Proc[], pid: number): Proc[] {
   const byPid = new Map(procs.map((p) => [p.pid, p]));

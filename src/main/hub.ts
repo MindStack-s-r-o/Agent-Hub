@@ -75,7 +75,8 @@ const ARCHIVE_ASK: StopAsk = {
   alsoLeft: 'A chat this panel showed before is still working. Archiving this chat stops it too.',
   buttons: ['Archive', 'Cancel'],
 };
-// H4: a Codex rollout whose last turn is open and was written this recently is probably still being worked on elsewhere.
+// H4: a Codex rollout whose last turn is open and was written this recently is probably still being worked on elsewhere,
+// unless the hub had the chat itself within this long.
 const CODEX_RECENT_MS = 2 * 60_000;
 const OPEN_ELSEWHERE = 'This chat is open elsewhere. Close it there, then select it again.';
 const RUNNING_ELSEWHERE = 'This chat is also running elsewhere; opening it here too may conflict.';
@@ -139,6 +140,7 @@ export class Hub extends EventEmitter {
   private promoted: string | null = null; // the chat New session last put on screen, until the screen moves elsewhere
   private codexLive = new Map<string, LiveStatus>(); // the helper's last agentLive: the Codex chats running in the editor (cleared when it goes)
   private codexSeen = new Set<string>(); // every Codex id in any agentLive, or stopped by the hub, in this run (the writer-lock check reads it)
+  private codexHad = new Map<string, number>(); // Codex id -> when the hub last had it: in a snapshot, opened or stopped (H4 waits CODEX_RECENT_MS after)
   private reloadOffered = false; // Codex's "Reload Editor" notice is shown once per hub session
 
   constructor(private d: HubDeps) { super(); }
@@ -323,6 +325,8 @@ export class Hub extends EventEmitter {
     // The hub's own app-server keeps the lock for a while after a Stop (F31): never probe a chat it has had.
     if (!this.codexSeen.has(id) && this.d.codexLock(id) === 'held') return 'refuse';
     if (restoring || s.open) return null;
+    // A chat the hub had a moment ago may still be written by its own app-server: that is no one elsewhere.
+    if (this.d.now() - (this.codexHad.get(id) ?? -Infinity) <= CODEX_RECENT_MS) return null;
     const m = await this.d.index.meta(id, s.cwd, s.agent) as CodexMeta | null;
     if (m?.lastTurn !== 'open') return null;
     const written = statSync(m.file, { throwIfNoEntry: false })?.mtimeMs;
@@ -366,7 +370,11 @@ export class Hub extends EventEmitter {
   private async openInPanel(c: HelperConn, args: CmdArgs): Promise<OpenResult | undefined> {
     const id = args.sessionId!;
     this.ownOpens.add(id);
-    try { return (await c.call('open', args)) as OpenResult | undefined; } finally {
+    try {
+      const opened = (await c.call('open', args)) as OpenResult | undefined;
+      if (args.agent === 'codex') this.codexHad.set(id, this.d.now()); // its app-server may write it from now on
+      return opened;
+    } finally {
       this.ownOpens.delete(id);
       this.recentOpens.set(id, this.d.now());
     }
@@ -521,7 +529,7 @@ export class Hub extends EventEmitter {
   /** The helper's snapshot of the Codex chats running in the editor, and the pending ids whose tab is open. */
   onAgentLive(threads: LiveThread[], openPending: string[]): void {
     this.codexLive = new Map(threads.map((t) => [t.id, t.status]));
-    for (const t of threads) this.codexSeen.add(t.id);
+    for (const t of threads) { this.codexSeen.add(t.id); this.codexHad.set(t.id, this.d.now()); }
     this.dropPlacedPending(openPending);
     this.refreshSoon();
   }
@@ -676,7 +684,7 @@ export class Hub extends EventEmitter {
   /** The part of stop() for a chat running in the hub editor: a left chat ends alone, else its panel closes. */
   private async stopLive(sessionId: string, folder: string, agent: AgentId): Promise<void> {
     this.stopping.add(sessionId);
-    if (agent === 'codex') this.codexSeen.add(sessionId);
+    if (agent === 'codex') { this.codexSeen.add(sessionId); this.codexHad.set(sessionId, this.d.now()); }
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {

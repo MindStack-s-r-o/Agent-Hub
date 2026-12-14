@@ -2498,6 +2498,16 @@ describe('Codex chats', () => {
       expect(openedIds()).toEqual([C1, C1, C1]);
     });
 
+    it('does not warn for an open turn written 30 s ago in a chat the hub itself just stopped', async () => {
+      addCodex(C1);
+      await rollout('open', 30_000);
+      await live(codexLive(C1));
+      await hub.close(C1);
+      await live(); // out of the snapshot, but its own app-server may still be writing
+      expect(await hub.selectSession(C1)).toBe('opened');
+      expect(d.notes).toEqual([]);
+    });
+
     it('restore skips a Codex chat held by an editor, silently', async () => {
       addCodex(C1); addCodex(C2);
       state.update(C1, { open: true }); state.update(C2, { open: true });
