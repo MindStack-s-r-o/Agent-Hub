@@ -514,7 +514,8 @@ dialog: they differ per agent and the agent's own chat sets them.
   Claude: its row shows "Unknown agent" (a plain ring, greyed), selecting it only says the agent is not supported, restore
   skips it, it never shows the attention flag (the saved flag is kept for a later version), and the hub sends the
   helper no command for it; Archive and Detach still work. A saved Codex chat is refused the same way while Codex is
-  missing or failed ("Codex could not start: <reason>"). An id already saved under one agent is not added under another, and Attach adds nothing from a batch
+  missing ("Codex is not part of this build") or failed ("Codex could not start: <reason>", with no ": <reason>" when none is
+  given). An id already saved under one agent is not added under another, and Attach adds nothing from a batch
   in which one id is. Every helper `open`, `new` and `close` names the chat's agent (D15). **Why:** before this, an
   unknown agent read as Claude, so a Codex id would have been handed to Claude's extension; what that shows is
   untested. **Cost:** a chat
@@ -610,9 +611,10 @@ a confusing failure, with D17's two texts. A chat in the helper's snapshot is th
   (`readFileSync`): Windows refuses with `EBUSY` while Codex holds it, so the lock is held and the chat is refused as for an
   editor; a file that reads is the leftover of a killed holder and is ignored; none is nothing. The read opens the file
   for reading with sharing, so Codex is never blocked, and the hub never takes, creates, writes, deletes or renames a lock
-  (D10). A chat that has been in the hub's snapshot, or that the hub stopped, in this run is never probed: its own app-server keeps the lock for about 60 s after Stop.
+  (D10). A chat that has been in the hub's snapshot, or that the hub stopped, in this run is never probed: its own app-server keeps the lock for about 60 s after Stop. So is a chat open at Quit whose lock is not held when the hub starts (read before the editor boots): the editor's restored tab locks it a moment later, and that lock is the hub's own.
 - **An open turn written moments ago** (the rollout's last turn open, written within 2 minutes, and the hub did not have the
-  chat in that time) warns as "other": something outside the hub is probably still working on it.
+  chat in that time) warns as "other": something outside the hub is probably still working on it. Only for a row that is not
+  open: a chat that was open at Quit and is reopened at start, or one still marked open, never takes this guess.
 - **Restore at start** skips a chat in the editor or lock-held case without a word (its row stays closed) and opens one that
   only a terminal runs, with no warning and no open-turn guess.
 - **No "open both here and elsewhere" message afterwards** for Codex: Codex's own refusal shows in the panel instead.

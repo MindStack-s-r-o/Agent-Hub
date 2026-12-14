@@ -201,12 +201,11 @@ Only the seams Codex needs, each a small per-agent branch, not a framework **(ca
 
 - **`Sessions` facade** (main) over `SessionIndex` and `CodexIndex`: `meta(id, cwd, agent)` routes by agent (call
   sites hub.ts:121, the worktree lookup, and main.ts's pre-hub list all have `HubSession.agent`); `scanAll`,
-  `recentWorkspaces` and `watch` merge both. `HubDeps.index` becomes this facade. Not built (M3).
+  `recentWorkspaces` and `watch` merge both. `HubDeps.index` is this facade (`src/main/sessions.ts`, `createSessions`). Built (M3).
 - **Per-agent `attachable`** in `ipcInput.ts` (`ATTACHABLE`, with `attachList`). Built (M1).
-- **Per-agent helper dispatch**: built only as far as `CmdArgs.agent` and `claudeOnly` (M0). Still to do (M3):
-  `helper/src/agents/claude.ts` (today's `openClaude`, `isClaudeTab`, `DIFF_SCHEMES`,
-  the `__agentHubPanel` close path, moved, not rewritten) and `helper/src/agents/codex.ts`. `extension.ts` dispatches
-  `open`, `new` and `close` on `args.agent`; `keepTab` and `onHello` loop over both.
+- **Per-agent helper dispatch**: `CmdArgs.agent` and `claudeOnly` (M0); built in M3: `helper/src/agents/claude.ts` (`openClaude`,
+  `isClaudeTab`, `DIFF_SCHEMES`, the `__agentHubPanel` close path, moved, not rewritten) and `helper/src/agents/codex.ts`.
+  `extension.ts` dispatches `open`, `new` and `close` on `args.agent`; `keepTab` and `onHello` cover both.
 - **Capture filtered by agent** (below; built in M0). `chatState`, `track`, `restore`, `freeze`, the attention flag and
   the renderer stay as they are.
 
@@ -509,8 +508,8 @@ counterpart. Without the hub, a pick of a thread already open in a hub tab whose
 
 `AGENTS` keeps the static identity (`id`, `label`, vendor `note`). Whether an agent can be started becomes a status:
 
-- Every build bundles Codex **(owner, Q1; D42)**, so "Coming soon" and `AgentInfo.available` go once M3 lands; until
-  then the card reads "Coming soon" as today. Whether Codex can start is the helper's status below, not the build.
+- Every build bundles Codex **(owner, Q1; D42)**, so "Coming soon" and `AgentInfo.available` went with M3: the card
+  follows the helper's status below (`cardNote`), not the build.
 - The helper's `hello` reports each agent: `{id, version|null, state: 'missing'|'starting'|'ready'|'failed', error?}`
   (`vscode.extensions.getExtension`, activation result, the tap-silent check). It pushes `agentStatus` when it changes.
 - Main builds `AgentView {id, label, note, status}` for the dialog (main.ts:207 sends `[...AGENTS]` today).
@@ -897,7 +896,7 @@ Run `npm run test:changed -- main` from PowerShell while working; before the PR,
 - *(built)* `test/main/ipcInput.test.ts`: per-agent `attachable`; `{items, failed}`; Codex never scanned while not
   available.
 - `test/shared/agents.test.ts`: `startableAgent(id, status)` across ready, starting, missing, failed and unknown; the
-  "Coming soon" pin becomes status-driven.
+  "Coming soon" pin became status-driven (built in M3).
 - *(built)* `test/main/state.test.ts`: an unknown agent is kept, not rewritten.
 - `test/main/processTree.test.ts`: `codex.exe` is a boundary; owner kind by ancestors (Code.exe, Cursor.exe → editor;
   pwsh → other).

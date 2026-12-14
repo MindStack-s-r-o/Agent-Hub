@@ -342,8 +342,10 @@ X22. **On bump.** Branch in new chat on a reply: the branch opens as a hub chat 
      tab stays. Note what "View all" in the Recent chats menu shows inside a panel and that its rows behave as in X19 to X21.
      If the folder of a branch is unknown the hub says "That chat could not be opened: its folder is unknown."
 
-X23. Restart with a Codex tab open (D45). Quit with a Codex chat showing, then start the hub. Codex works at once (the helper
-     activated first, so `register` arrived): the chat reopens and answers. The editor's Developer Tools console (Ctrl+Shift+I
+X23. Restart with a Codex tab open (D45). Quit with a Claude chat and a Codex chat open, the Codex one showing, then start
+     the hub. Codex works at once (the helper activated first, so `register` arrived): both chats reopen, the Codex one ends
+     on screen, and it answers; no "open elsewhere" notice appears, and selecting the Codex chat within a minute of the start
+     opens it (the editor's restored tab locked it, which the hub must not take for another process). The editor's Developer Tools console (Ctrl+Shift+I
      on the editor) shows no "Codex started without the hub's hooks". Note how long the restored tab's Codex start delays the
      chat.
 
