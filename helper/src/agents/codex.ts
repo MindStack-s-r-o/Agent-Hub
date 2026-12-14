@@ -169,7 +169,7 @@ export function createCodexAgent(d: CodexDeps) {
 
   // C1: each panel sees its folder as the one local project and root.
   const fakes: Record<string, Record<string, (f: string, orig: (...a: unknown[]) => unknown, ...a: unknown[]) => unknown>> = {
-    workspaceRoots: { read: async (f, orig) => ({ ...(await orig() as object), roots: [f] }) },
+    workspaceRoots: { read: async (f, orig, ...a) => ({ ...(await orig(...a) as object), roots: [f] }) },
     projectCatalog: {
       readLocalProjects: async (f) => { const p = projectOf(f); return { [p.id]: p }; },
       readSelection: async (f) => ({ type: 'local', projectId: projectOf(f).id }),
@@ -199,8 +199,14 @@ export function createCodexAgent(d: CodexDeps) {
     const own = [...panels.values()].map((p) => p.uri);
     return d.tabs().find((t) => (uri ? t.uri === uri : t.uri.toLowerCase().includes('/local/' + id) && !own.includes(t.uri)));
   };
+  // The connection answers with the whole JSON-RPC response, `{ id, result }` or `{ id, error }`; undefined means the request failed.
   const request = async (method: string, params: unknown): Promise<unknown> => {
-    try { return await conn!.request(method, params); } catch { d.log(method + ' failed'); return undefined; }
+    try {
+      const res = await conn!.request(method, params) as { result?: unknown; error?: unknown } | undefined;
+      if (res && !res.error) return res.result ?? {};
+    } catch { /* logged below */ }
+    d.log(method + ' failed');
+    return undefined;
   };
 
   const provider: Provider = {
@@ -256,7 +262,8 @@ export function createCodexAgent(d: CodexDeps) {
       },
       forPanel(t: { webview?: object }, name: string, original: object): object | undefined {
         const webview = t.webview ?? t;
-        stray(panelOf(webview));
+        const seen = panels.get(webview);
+        if (seen) stray(seen); // a panel the editor hook never saw (Diff, Plan, Settings) is not a chat: never a stray
         if (name === 'appServerManagers') return managers(webview, original);
         return name in fakes ? projectView(webview, name, original) : undefined;
       },
@@ -315,9 +322,8 @@ export function createCodexAgent(d: CodexDeps) {
       let did = 0;
       if (conn) {
         const turnId = turns.get(sessionId);
-        if (turnId) { await request('turn/interrupt', { threadId: sessionId, turnId }); did = 1; }
-        await request('thread/unsubscribe', { threadId: sessionId });
-        did = 1;
+        if (turnId && await request('turn/interrupt', { threadId: sessionId, turnId }) !== undefined) did = 1;
+        if (await request('thread/unsubscribe', { threadId: sessionId }) !== undefined) did = 1;
         dropped.add(sessionId);
         pushLive();
       }

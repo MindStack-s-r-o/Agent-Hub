@@ -51,7 +51,8 @@ function setup(over: Partial<CodexDeps> = {}) {
   const loaded: string[] = [];
   const conn = {
     registerProvider: vi.fn((id: string, p: NonNullable<typeof provider>) => { if (provider) throw new Error('Provider already registered: ' + id); provider = p; }),
-    request: vi.fn(async (method: string) => (method === 'thread/loaded/list' ? { data: [...loaded], nextCursor: null } : {})),
+    // The real connection resolves with the whole JSON-RPC response.
+    request: vi.fn(async (method: string): Promise<unknown> => ({ id: 1, result: method === 'thread/loaded/list' ? { data: [...loaded], nextCursor: null } : {} })),
   };
   const register = (c = conn) => codex.hooks.register({ connection: c, views: {} });
   const notify = (method: string, params: unknown) => provider!.onNotification({ method, params });
@@ -197,8 +198,9 @@ describe('C1 and strays', () => {
     await expect(state.read('local-projects')).resolves.toEqual({ value: { [proj.id]: proj } });
     await expect(state.read('selected-project')).resolves.toEqual({ value: { type: 'local', projectId: proj.id } });
     await expect(state.read('other', 3)).resolves.toEqual({ value: ['other', 3] });
-    const roots = h.codex.hooks.forPanel(p, 'workspaceRoots', { read: async () => ({ roots: ['elsewhere'], keep: true }) }) as { read(): Promise<unknown> };
-    await expect(roots.read()).resolves.toEqual({ roots: [A], keep: true });
+    // like the extension's: read(r, n) hands n on, and the roots read destructures it
+    const roots = h.codex.hooks.forPanel(p, 'workspaceRoots', { read: async (_r: unknown, { canonicalizeRoots }: { canonicalizeRoots: boolean }) => ({ roots: ['elsewhere'], keep: canonicalizeRoots }) }) as { read(r: unknown, n: { canonicalizeRoots: boolean }): Promise<unknown> };
+    await expect(roots.read(undefined, { canonicalizeRoots: true })).resolves.toEqual({ roots: [A], keep: true });
     expect(h.codex.hooks.forPanel(p, 'somethingElse', {})).toBeUndefined();
   });
 
@@ -224,10 +226,13 @@ describe('C1 and strays', () => {
     expect(Object.values(await cat.readLocalProjects())[0].rootPaths).toEqual([NO]);
     h.codex.hooks.forPanel(late, 'workspaceRoots', {});
     h.codex.hooks.forPanel(late, 'applicationState', {});
-    // a panel that never went through the editor hook (a Codex side panel) is a stray too
-    h.codex.hooks.forPanel({ webview: {} }, 'projectCatalog', {});
+    // a panel the editor hook never saw (Codex's Diff, Plan, Settings) is not a chat: not reported, and it still gets the empty folder
+    const side = { webview: {} };
+    h.codex.hooks.forPanel(side, 'projectCatalog', {});
+    const sideRoots = h.codex.hooks.forPanel(side, 'workspaceRoots', { read: async () => ({ roots: [] }) }) as { read(): Promise<{ roots: string[] }> };
+    expect((await sideRoots.read()).roots).toEqual([NO]);
     h.codex.hooks.forPanel(early, 'applicationState', {}); // the early stray is still open: now reported
-    expect(h.client.strayPanel.mock.calls).toEqual([[undefined, 'codex'], [undefined, 'codex'], [undefined, 'codex']]);
+    expect(h.client.strayPanel.mock.calls).toEqual([[undefined, 'codex'], [undefined, 'codex']]);
   });
 });
 
@@ -341,6 +346,17 @@ describe('stop and open', () => {
     expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
   });
 
+  it('close notices a request answered with a JSON-RPC error: it does not count it, logs the method, and still drops and closes the tab', async () => {
+    const h = setup();
+    h.register();
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.conn.request.mockResolvedValue({ id: 1, error: { code: -32000, message: 'SENTINEL-error-body' } });
+    await expect(h.codex.close(T1)).resolves.toBe(0);
+    expect(h.log).toHaveBeenCalledWith('thread/unsubscribe failed');
+    expect(JSON.stringify(h.log.mock.calls)).not.toContain('SENTINEL');
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
+  });
+
   it('close without an active turn only unsubscribes', async () => {
     const h = setup();
     h.register();
@@ -399,6 +415,14 @@ describe('hello', () => {
     await h.codex.onHello();
     expect(t.close).toHaveBeenCalledTimes(1);
     expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}], ['thread/unsubscribe', { threadId: T1 }]]);
+  });
+
+  it('onHello survives a list answered with an error', async () => {
+    const h = setup();
+    h.register();
+    h.conn.request.mockResolvedValue({ id: 1, error: { code: -32000, message: 'no' } });
+    await h.codex.onHello();
+    expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}]]);
   });
 
   it('onHello does nothing to Codex when it never activated', async () => {
