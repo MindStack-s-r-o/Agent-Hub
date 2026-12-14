@@ -112,6 +112,8 @@ describe('HelperServer', () => {
     server.on('strayPanel', () => events.push('stray'));
     server.on('tabsChanged', () => events.push('tabs'));
     server.on('openFile', () => events.push('open'));
+    server.on('panelSession', () => events.push('panel'));
+    server.on('openChat', () => events.push('chat'));
     const h1 = onceHello();
     const ws1 = await connect('w1');
     await h1;
@@ -121,6 +123,8 @@ describe('HelperServer', () => {
     ws1.send(JSON.stringify({ type: 'strayPanel' }));
     ws1.send(JSON.stringify({ type: 'tabsChanged', tabs: [] }));
     ws1.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts' }));
+    ws1.send(JSON.stringify({ type: 'panelSession', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', leftAlive: false }));
+    ws1.send(JSON.stringify({ type: 'openChat', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4' }));
     await new Promise((r) => setTimeout(r, 50));
     expect(events).toEqual([]);
     ws2.send(JSON.stringify({ type: 'strayPanel' }));
@@ -365,6 +369,35 @@ describe('HelperServer', () => {
       ws.send(JSON.stringify({ type: 'openFile', folder: 'C:\\r', path: 'C:\\r\\a.ts', ...bad }));
       await closed(ws);
     }
+  });
+
+  it('emits panelSession and openChat', async () => {
+    const ws = await connect();
+    await onceHello();
+    const sid = '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4';
+    const sid2 = '11111111-1111-4111-8111-111111111111';
+    const next = (ev: string) => new Promise<unknown[]>((res) => server.once(ev, (...a) => res(a)));
+    let got = next('panelSession');
+    ws.send(JSON.stringify({ type: 'panelSession', sessionId: sid, leftAlive: false }));
+    expect(await got).toEqual([sid, undefined, false]);
+    got = next('panelSession');
+    ws.send(JSON.stringify({ type: 'panelSession', sessionId: sid, left: sid2, leftAlive: true }));
+    expect(await got).toEqual([sid, sid2, true]);
+    got = next('openChat');
+    ws.send(JSON.stringify({ type: 'openChat', sessionId: sid }));
+    expect(await got).toEqual([sid]);
+  });
+
+  it.each([
+    { type: 'panelSession', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', leftAlive: 'yes' },
+    { type: 'panelSession', sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', left: 'nope', leftAlive: true },
+    { type: 'panelSession', sessionId: 'x', leftAlive: false },
+    { type: 'openChat', sessionId: 'nope' },
+  ])('closes on a malformed %j', async (bad) => {
+    const ws = await connect();
+    await onceHello();
+    ws.send(JSON.stringify(bad));
+    await closed(ws);
   });
 
   it('start() twice throws', async () => {

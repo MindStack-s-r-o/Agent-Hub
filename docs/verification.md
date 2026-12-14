@@ -59,7 +59,7 @@ Setup for the whole run:
 
 ## No way inside the editor opens a chat
 
-10. In the chat panel: the New session and Session history buttons are not there; the message actions
+10. In the chat panel: the New session button is not there (Session history is, D46: checks 34 to 41); the message actions
     menu has no Fork items; typing `/` lists no New session, Resume session or Open Claude in Terminal.
     A chat in a git worktree shows no "This session is in worktree" banner.
     Ctrl+N and Ctrl+Shift+T do nothing, and Ctrl+Shift+Esc opens no Claude panel or editor action
@@ -67,6 +67,40 @@ Setup for the whole run:
     with focus inside the chat. AltGr combinations still type characters. The command palette is off (check 20). The sidebar, secondary sidebar
     and the Sessions view do not exist; the editor-title buttons are gone. "Rewind code to here" and
     `/clear` still work. **On bump.**
+
+## Session history and panel switches (D46)
+
+These checks were added later, so they are numbered after the last existing check (33).
+
+Checks 34 to 41 were not run in the app when written: they confirm what was read from the bundle.
+
+34. A hub chat whose folder is a clone of the cloud session's repo: Session history > Cloud > pick a session. The panel
+    shows the copy; the hub lists it, highlights it, its title is right; the previous chat's row turns Stopped once idle;
+    no second panel after Reload Editor or a hub restart.
+
+35. The same with a local pick, then switch back (Session history, the first chat); then Stop each chat in turn: only
+    that chat ends (Task Manager: only its `claude.exe`).
+
+36. Leave a chat while it is working: it finishes its turn and then ends, with no "Needs you" mark. Select it in the hub's
+    list while it still works: the notice "That chat is still finishing its turn in its panel. Select it again when it is
+    done." shows, no extra panel stays open, and the screen shows the chat the panel shows. Repeat with two left chats in
+    one panel (leave a draft in the middle one): the screen still shows the chat the panel shows.
+
+37. Pick a chat that is open in another hub panel from Session history: the hub selects it.
+
+38. Opening the Cloud tab adds no row (compare `~\.claude\sessions` before and after: the cloud reader processes must not
+    appear as chats; if they do, filter them in capture).
+
+39. "Different repository" > Open folder does nothing visible; Continue here works. A cloud session with a branch runs
+    `git checkout` in the chat's folder: other hub chats in that folder share that checkout.
+
+40. `/clear` and the chat's "Clear session" both move the screen to the new chat; `/clear` also hands the terminal over;
+    New session still binds its row. New session, then a history pick before typing, shows the picked chat. `/clear`, then
+    a history pick, shows the picked chat. Select a stopped chat and click New session at once, and click New session while
+    the hub is still restoring chats: the screen shows the new chat each time.
+
+41. Which look the hub's panels run (`data-look` on the panel body): the extension's switch-back rules differ by look.
+    **On bump.**
 
 ## Reload, quit, start
 

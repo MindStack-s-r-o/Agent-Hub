@@ -3,12 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
-import { CHAT_SELECTORS, chatCss, checkSelectors, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs } from '../../scripts/patches.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { CHAT_SELECTORS, chatCss, checkSelectors, END_LEFT_INS, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs, REQUIRED_SELECTORS } from '../../scripts/patches.mjs';
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
-const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'handler:open_in_editor', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme'];
+const ALL_MISSING = ['dictation', 'streaming', 'folder', 'handler:new_conversation_tab', 'open-file', 'programmatic-sessions', 'session-panel', 'diff-scheme', 'panel-session', 'end-chat', 'open-chat', 'folder-dialog:open_folder', 'folder-dialog:open_folder_in_new_window'];
 const patched = (src: string) => {
   const r = patchExtensionJs(src);
   if (!r.ok) throw new Error(`missing ${r.missing.join()}`);
@@ -73,20 +73,59 @@ describe('patchExtensionJs', () => {
     expect(patchExtensionJs(FIXTURE.replace('resolveTeleportedCopy(e){', 'resolve(e){'))).toEqual({ ok: false, missing: ['session-panel'] });
   });
 
-  it('handler patch makes both requests return at once', () => {
+  it('handler patch makes the new-tab request return at once', () => {
     const out = patched(FIXTURE);
     expect(out).toContain('type==="new_conversation_tab"){return{type:"new_conversation_tab_response"};if(');
-    expect(out).toContain('type==="open_in_editor"){return{type:"open_in_editor_response"};if(');
-    const twice = `${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`;
-    expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['handler:open_in_editor'] });
+    const twice = `${FIXTURE}\nelse if(e.request.type==="new_conversation_tab"){x}`;
+    expect(patchExtensionJs(twice)).toEqual({ ok: false, missing: ['handler:new_conversation_tab'] });
+  });
+
+  it('open-chat patch fails when the id branch is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubOpenChat\?\./g)).toHaveLength(1);
+    expect(patched(FIXTURE)).toContain('else if(e.request.type==="open_in_editor"&&e.request.sessionId===void 0&&!e.request.newSessionGroupId)return{type:"open_in_editor_response"};else if(e.request.type==="open_in_editor"){if(e.request.sessionId!==void 0)try{');
+    expect(patchExtensionJs(FIXTURE.replace('return await Zo("claude-vscode.sessionsView.newSession"),', 'return await Zo("other"),'))).toEqual({ ok: false, missing: ['open-chat'] });
+    expect(patchExtensionJs(FIXTURE.replace('else if(e.request.type==="open_in_editor"){', 'else if(e.request.type==="other"){'))).toEqual({ ok: false, missing: ['open-chat'] });
+    expect(patchExtensionJs(`${FIXTURE}\nelse if(e.request.type==="open_in_editor"){x}`)).toEqual({ ok: false, missing: ['open-chat'] });
+  });
+
+  it('hands a chat open elsewhere to the hub', async () => {
+    const line = patched(FIXTURE).split('\n').find((l) => l.includes('type==="open_in_editor"'))!;
+    const run = async (request: unknown, g: Record<string, unknown> = {}) => {
+      const handed: unknown[] = [], newSession: unknown[] = [], errors: unknown[] = [];
+      const ctx = { __agentHubCopy: (s: string) => `copy-${s}`, __agentHubOpenChat: (s: string) => handed.push(s), Zo: (c: string) => newSession.push(c), console: { error: (e: unknown) => errors.push(e) }, ...g };
+      const handle = vm.runInNewContext(`(async(e)=>{if(0){}${line}})`, ctx);
+      return { response: await handle({ request }), handed, newSession, errors };
+    };
+    // The teleported copy's id is handed over, and the request is answered without opening a tab.
+    expect(await run({ type: 'open_in_editor', sessionId: 'old' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: ['copy-old'], newSession: [] });
+    // No copy lookup, no hook: the id itself is handed over, or nothing happens, and the request is still answered.
+    expect((await run({ type: 'open_in_editor', sessionId: 'S' }, { __agentHubCopy: undefined })).handed).toEqual(['S']);
+    const noHook = await run({ type: 'open_in_editor', sessionId: 'S' }, { __agentHubOpenChat: undefined });
+    expect(noHook.response).toEqual({ type: 'open_in_editor_response' });
+    // A throwing hook never reaches the extension.
+    const boom = vm.runInNewContext(`(async(e)=>{if(0){}${line}})`, { __agentHubOpenChat: () => { throw new Error('hub'); }, console: { error: () => undefined } });
+    await expect(boom({ request: { type: 'open_in_editor', sessionId: 'S' } })).resolves.toEqual({ type: 'open_in_editor_response' });
+    // A request with no chat is answered and nothing runs: the extension's sessions view is not opened in the hub.
+    expect(await run({ type: 'open_in_editor' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: [] });
+    expect(await run({ type: 'open_in_editor', newSessionGroupId: 'g' })).toMatchObject({ response: { type: 'open_in_editor_response' }, handed: [], newSession: [] });
+  });
+
+  it('folder dialogs answer at once and the originals are gone', () => {
+    const out = patched(FIXTURE);
+    expect(out).toContain('case"open_folder":return{type:"open_folder_response",opened:!1};');
+    expect(out).toContain('case"open_folder_in_new_window":return{type:"open_folder_in_new_window_response"};');
+    expect(out).not.toContain('openFolderPicker');
+    expect(out).not.toContain('openFolderInNewWindow');
+    expect(patchExtensionJs(FIXTURE.replace('case"open_folder":', 'case"open_other":'))).toEqual({ ok: false, missing: ['folder-dialog:open_folder'] });
+    const twice = 'case"open_folder_in_new_window":return await this.openFolderInNewWindow(e.request.folderPath),{type:"open_folder_in_new_window_response"};';
+    expect(patchExtensionJs(`${FIXTURE}\n${twice}`)).toEqual({ ok: false, missing: ['folder-dialog:open_folder_in_new_window'] });
   });
 
   it('open-file patch hands only the open_file request to the hub', () => {
     const out = patched(FIXTURE);
     expect(out).toContain('else this.openFile(s,r,{cwd:c,workedOn:i,agentHub:!0});return{type:"open_file_response"}');
-    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,(c=>c.length===1?c[0]?.sessionId:void 0)([...this.channels?.values?.()??[]]));return}let l;try{l=this.panelTab');
+    expect(out).toContain('if(n?.agentHub){globalThis.__agentHubOpenFile?.(o,t?.startLine,this.cwd,e,globalThis.__agentHubPanelLast?.get(this.panelTab));return}let l;try{l=this.panelTab');
     expect(out.match(/__agentHubOpenFile/g)).toHaveLength(1);
-    expect(patchExtensionJs(FIXTURE.replace('channels=new Map', 'chans=new Map'))).toEqual({ ok: false, missing: ['open-file'] });
     const call = 'else this.openFile(s,r,{cwd:c,workedOn:i});return{type:"open_file_response"}';
     expect(patchExtensionJs(`${FIXTURE}\n${call}`)).toEqual({ ok: false, missing: ['open-file'] });
     expect(patchExtensionJs(FIXTURE.replace('let l;try{l=this.panelTab?.viewColumn}catch{}', ''))).toEqual({ ok: false, missing: ['open-file'] });
@@ -95,25 +134,158 @@ describe('patchExtensionJs', () => {
 
   it('patched openFile calls the hub only when the open_file marker is passed', async () => {
     const def = patched(FIXTURE).split('\n').find((l) => l.startsWith('async openFile('))!;
-    const run = async (opts: unknown, channels: unknown = new Map([['c1', { sessionId: 'S1' }]])) => {
+    const panelTab = {};
+    const run = async (opts: unknown, last: unknown = new WeakMap([[panelTab, 'S2']])) => {
       const handed: unknown[][] = [], shown: unknown[] = [];
       const ctx = {
-        globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a) },
+        globalThis: { __agentHubOpenFile: (...a: unknown[]) => handed.push(a), __agentHubPanelLast: last },
         un: { resolve: (p: string) => `C:\\r\\${p}` }, Ps: { statSync: () => ({ isDirectory: () => false }) },
         J: { Uri: { file: (p: string) => p }, window: { showTextDocument: (s: unknown) => shown.push(s) } },
       };
-      const self = vm.runInNewContext(`({cwd:'C:\\\\r',panelTab:{viewColumn:1},${def}})`, ctx);
-      self.channels = channels;
+      const self = vm.runInNewContext(`({cwd:'C:\\\\r',${def}})`, ctx);
+      self.panelTab = panelTab;
       await self.openFile('a.ts', { startLine: 5 }, opts);
       return { handed, shown };
     };
-    // The resolved path, the line, the chat's folder, the link as sent, and the panel's session.
-    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', 'S1']], shown: [] });
+    // The resolved path, the line, the chat's folder, the link as sent, and the chat the panel last reported.
+    expect(await run({ agentHub: true })).toEqual({ handed: [['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', 'S2']], shown: [] });
     expect(await run({ pinned: true })).toEqual({ handed: [], shown: ['C:\\r\\a.ts'] });
-    // No session unless the panel holds exactly one chat; no channels at all (renamed) still opens.
-    const two = new Map([['c1', { sessionId: 'S1' }], ['c2', { sessionId: 'S2' }]]);
-    for (const ch of [new Map(), two, new Map([['c1', {}]]), null])
-      expect((await run({ agentHub: true }, ch)).handed).toEqual([['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', undefined]]);
+    // No map yet, or only another panel reported: no session, the click still opens.
+    for (const last of [null, new WeakMap([[{}, 'S3']])])
+      expect((await run({ agentHub: true }, last)).handed).toEqual([['C:\\r\\a.ts', 5, 'C:\\r', 'a.ts', undefined]]);
+  });
+
+  it('panel-session patch fails when its anchor is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubPanelSession\?\./g)).toHaveLength(1);
+    expect(patchExtensionJs(FIXTURE.replace('panelLastReportedSession.set(e,y);', 'other.set(e,y);'))).toEqual({ ok: false, missing: ['panel-session'] });
+    const report = 'this.panelLastReportedSession.set(e,y);';
+    expect(patchExtensionJs(FIXTURE.replace(report, report + report))).toEqual({ ok: false, missing: ['panel-session'] });
+  });
+
+  const uuid = (c: string) => [8, 4, 4, 4, 12].map((n) => c.repeat(n)).join('-');
+  const [A, B, C] = [uuid('a'), uuid('b'), uuid('c')];
+
+  it('panel-session hook fires once per change and keeps the left chat across a farewell', () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const calls: unknown[][] = [], errors: unknown[][] = [];
+    const alive = new Set<string>();
+    const g: Record<string, unknown> = { __agentHubPanelSession: (...a: unknown[]) => calls.push(a), console: { error: (...a: unknown[]) => errors.push(a) } };
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    const p = {};
+    q.panelComms.set(p, { hasChannelOnSession: (id: string) => alive.has(id) });
+    q.report(p, A);
+    q.report(p, A);
+    q.farewell(p); // the extension forgets the panel's chat; the hook's own map must not
+    alive.add(A);
+    q.report(p, B);
+    q.report(p, B);
+    q.report(p, C);
+    expect(calls).toEqual([[A, undefined, false], [B, A, true], [C, B, false]]);
+    g.__agentHubPanelSession = () => { throw new Error('hook'); };
+    expect(() => q.report(p, uuid('d'))).not.toThrow(); // a failing hook never reaches the extension
+    expect(errors).toHaveLength(1);
+  });
+
+  it('skips a non-UUID panel key and reports the switch from the last chat', () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const calls: unknown[][] = [];
+    const g = { __agentHubPanelSession: (...a: unknown[]) => calls.push(a) };
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    const p = {};
+    q.panelComms.set(p, { hasChannelOnSession: (id: string) => id === A });
+    q.report(p, A);
+    q.report(p, `remote:${uuid('e')}`); // a cloud chat is keyed by a remote: id; the hub cannot take it
+    q.report(p, B);
+    expect(calls).toEqual([[A, undefined, false], [B, A, true]]);
+  });
+
+  it('end-chat patch fails when its anchor is missing or appears twice', () => {
+    expect(patched(FIXTURE).match(/__agentHubEndChat=/g)).toHaveLength(1);
+    expect(patchExtensionJs(FIXTURE.replace('panelComms=new Map;', 'comms=new Map;'))).toEqual({ ok: false, missing: ['end-chat'] });
+    expect(patchExtensionJs(`${FIXTURE}\nclass R{panelComms=new Map;}`)).toEqual({ ok: false, missing: ['end-chat'] });
+  });
+
+  // A panel's comms with the chats it holds; closing a chat drops its channel, as the extension does.
+  const comms = (...ids: string[]) => {
+    const channels = new Map(ids.map((sessionId, i) => [`ch${i}`, { sessionId }]));
+    const pendingChannels = new Map<string, { sessionId: string }>();
+    const closed: unknown[][] = [];
+    const held = (id: string) => [...channels.values(), ...pendingChannels.values()].some((c) => c.sessionId === id);
+    return { channels, pendingChannels, closed, hasChannelOnSession: held, closeChannel: async (h: string, tell: boolean) => { closed.push([h, tell]); channels.delete(h); pendingChannels.delete(h); } };
+  };
+  const endChatWorld = () => {
+    const cls = patched(FIXTURE).split('\n').find((l) => l.startsWith('class Q{'))!;
+    const g: Record<string, any> = {};
+    const q = vm.runInNewContext(`${cls};new Q()`, g);
+    q.sessionPanels = new Map();
+    q.resolveTeleportedCopy = (s: string) => (s === 'old' ? 'new' : s);
+    return { g, q };
+  };
+
+  it('ends a left chat and tells the page', async () => {
+    const { g, q } = endChatWorld();
+    const p = {}, c = comms(A);
+    q.panelComms.set(p, c);
+    expect(await g.__agentHubEndChat(A)).toBe('ended');
+    expect(c.closed).toEqual([['ch0', true]]);
+    expect(c.hasChannelOnSession(A)).toBe(false);
+  });
+
+  it('ends a left chat whose only channel is still pending', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms();
+    c.pendingChannels.set('pend', { sessionId: A });
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(A)).toBe('ended');
+    expect(c.closed).toEqual([['pend', true]]);
+  });
+
+  it("refuses the panel's current chat", async () => {
+    const { g, q } = endChatWorld();
+    const [p1, p2] = [{}, {}], [c1, c2] = [comms(A), comms(B)];
+    q.panelComms.set(p1, c1);
+    q.panelComms.set(p2, c2);
+    q.sessionPanels.set(A, p1); // the panel shows it now
+    q.report(p2, B); // the panel last reported it
+    expect(await g.__agentHubEndChat(A)).toBe('current');
+    expect(await g.__agentHubEndChat(B)).toBe('current');
+    expect([c1.closed, c2.closed]).toEqual([[], []]);
+  });
+
+  it('answers none for a chat no panel holds', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms(A);
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(B)).toBe('none');
+    expect(c.closed).toEqual([]);
+  });
+
+  it('answers current when the chat is still held after closing', async () => {
+    const { g, q } = endChatWorld();
+    const c = comms(A);
+    c.closeChannel = async () => undefined;
+    q.panelComms.set({}, c);
+    expect(await g.__agentHubEndChat(A)).toBe('current');
+  });
+
+  it('says when a chat is held in another panel', () => {
+    const { g, q } = endChatWorld();
+    const [p1, p2] = [{}, {}];
+    q.panelComms.set(p1, comms());
+    q.panelComms.set(p2, comms(A));
+    expect(g.__agentHubHeldElsewhere(A)).toBe(false); // no panel is registered for it
+    q.sessionPanels.set(A, p1); // registered to a panel that lacks it while another holds it
+    expect(g.__agentHubHeldElsewhere(A)).toBe(true);
+    q.sessionPanels.set(A, p2); // registered to the panel that holds it
+    expect(g.__agentHubHeldElsewhere(A)).toBe(false);
+    q.sessionPanels.set(B, p1); // registered, but no panel holds it
+    expect(g.__agentHubHeldElsewhere(B)).toBe(false);
+  });
+
+  it('resolves a teleported copy of a chat id', () => {
+    const { g } = endChatWorld();
+    expect(g.__agentHubCopy('old')).toBe('new');
+    expect(g.__agentHubCopy('other')).toBe('other');
   });
 });
 
@@ -191,7 +363,8 @@ const WEB =
   'x.registerAction({id:"export"},"Context",()=>{jt(!0)}),t.commandRegistry.registerAction({id:h6,label:"Open Claude in Terminal",description:"Open a new Claude instance in the Terminal",trailingComponent:d(xB,{size:24})},"Customize",()=>{t.openClaudeInTerminal(void 0,void 0,"bottom")}),t.commandRegistry.registerAction({id:Gs.btw,label:"/btw"},"Slash Commands",()=>{rv(e)})' +
   ';children:[d("button",{className:Is.popupOption,onClick:K,children:d("span",{className:Is.optionText,children:"Fork session from here"})}),F&&g(D,{children:[d("button",{className:Is.popupOption,onClick:U,children:d("span",{className:Is.optionText,children:"Rewind code to here"})}),d("button",{className:Is.popupOption,onClick:V,children:d("span",{className:Is.optionText,children:"Fork session and rewind code"})})]}),iW&&w()?d(iW.MenuKeys,{arrows:!0}):null]}' +
   ';d(oot,{ariaLabel:"Session history",iconSize:20}),d(Tr,{ariaLabel:"New session",iconSize:20})' +
-  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]';
+  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]' +
+  ';let s;Ze(()=>{let h=this.activeSession.value,g=s;if(s=h,g!==h)hn(()=>g?.endStartAtKey());if(h===void 0||g===void 0||g===h)return;hn(()=>{})});';
 
 describe('patchWebviewJs', () => {
   it('drops the two fork buttons and the slash-menu new-chat entries, and keeps "Rewind code to here"', () => {
@@ -214,9 +387,103 @@ describe('patchWebviewJs', () => {
   });
 
   it('names every anchor that is missing or appears twice', () => {
-    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
-    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner'] });
+    const all = ['fork', 'fork+rewind', 'slash-new-session', 'slash-resume', 'slash-terminal', 'worktree-banner', 'end-left-chat'];
+    expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: all });
+    expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: all });
     expect(patchWebviewJs(WEB.replace('Fork session and rewind code', 'Other'))).toEqual({ ok: false, missing: ['fork+rewind'] });
+    expect(patchWebviewJs(WEB.replace('let s;Ze(', 'let s;Zf('))).toEqual({ ok: false, missing: ['end-left-chat'] });
+  });
+
+  it('inserts the left-chat effect once, before the activeSession effect', () => {
+    const r = patchWebviewJs(WEB);
+    if (!r.ok) throw new Error(r.missing.join());
+    expect(r.out.split(END_LEFT_INS)).toHaveLength(2);
+    expect(r.out).toContain(`${END_LEFT_INS}let s;Ze(()=>{let h=this.activeSession.value,g=s;`);
+  });
+
+  // The inserted effect run on a fake panel: Ze and hn run their callback at once, timers are queued by hand.
+  const leftWorld = () => {
+    const timers: [() => void, number][] = [], errors: unknown[][] = [], ended: any[] = [];
+    let current: any;
+    const session = () => {
+      const k: any = { channel: 'ch', working: false };
+      k.claudeChannelIdSignal = { get value() { return k.channel; }, peek: () => k.channel };
+      k.holdsWorkInProcess = () => k.working;
+      k.endIdleProcess = vi.fn(async (pred: () => boolean) => { if (pred()) { ended.push(k); k.channel = undefined; } });
+      return k;
+    };
+    const ctx = { activeSession: { get value() { return current; }, peek: () => current }, sessions: { value: [] as any[] } };
+    const g = { Ze: (f: () => void) => f(), hn: (f: () => void) => f(), setTimeout: (f: () => void, ms: number) => timers.push([f, ms]), console: { error: (...a: unknown[]) => errors.push(a) } };
+    const run = () => vm.runInNewContext(`(function(){${END_LEFT_INS}})`, g).call(ctx);
+    const settle = () => new Promise((r) => setImmediate(r));
+    return { ctx, run, settle, session, timers, errors, ended, show: (k: any) => { current = k; } };
+  };
+
+  it('ends an idle left chat', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(w.ended).toEqual([a]); // the shown chat stays
+    expect(b.endIdleProcess).not.toHaveBeenCalled();
+    expect(a.ahEnding).toBe(false);
+    expect(w.timers).toEqual([]);
+  });
+
+  it('leaves a working left chat alone', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.working = true;
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).not.toHaveBeenCalled();
+  });
+
+  it('does not end a chat that became active again', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async (pred: () => boolean) => { w.show(a); if (pred()) w.ended.push(a); }); // the panel returns to it while the page asks the host
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(1);
+    expect(w.ended).toEqual([]);
+    expect(w.timers).toEqual([]); // no retry for the active chat
+    expect(a.ahEnding).toBe(false);
+  });
+
+  it('retries a left chat the host still sees busy at most 5 times, then lets a later change try again', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async () => undefined); // the host answers busy: nothing ends
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    w.run(); // a second effect run while the first is retrying does not start another
+    await w.settle();
+    while (w.timers.length) { w.timers.shift()![0](); await w.settle(); }
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(5);
+    expect(a.ahEnding).toBe(false);
+    w.run();
+    await w.settle();
+    expect(a.endIdleProcess).toHaveBeenCalledTimes(6);
+  });
+
+  it('retries after 3000 ms and logs a failed end', async () => {
+    const w = leftWorld();
+    const [a, b] = [w.session(), w.session()];
+    a.endIdleProcess = vi.fn(async () => { throw new Error('host'); });
+    w.ctx.sessions.value = [a, b];
+    w.show(b);
+    w.run();
+    await w.settle();
+    expect(w.errors).toHaveLength(1);
+    expect(w.timers.map(([, ms]) => ms)).toEqual([3000]);
   });
 });
 
@@ -227,9 +494,15 @@ describe('chat selectors', () => {
     expect(css).toContain('display:none!important');
   });
 
+  it('hides only the New session button; the history button stays', () => {
+    expect(CHAT_SELECTORS).toEqual(['button[aria-label="New session"]']);
+    expect(chatCss(CHAT_SELECTORS)).not.toContain('Session history');
+    expect(REQUIRED_SELECTORS).toEqual(['button[aria-label="Session history"]']);
+  });
+
   it('reports selectors that no longer occur in the chat UI script', () => {
     expect(checkSelectors(WEB, CHAT_SELECTORS)).toEqual([]);
-    expect(checkSelectors(WEB.replace('ariaLabel:"Session history"', 'ariaLabel:"History"'), CHAT_SELECTORS)).toEqual(['button[aria-label="Session history"]']);
+    expect(checkSelectors(WEB.replace('ariaLabel:"New session"', 'ariaLabel:"New"'), CHAT_SELECTORS)).toEqual(['button[aria-label="New session"]']);
     expect(checkSelectors('', CHAT_SELECTORS)).toEqual(CHAT_SELECTORS);
   });
 });
@@ -281,6 +554,16 @@ describe('patchClaudeExtension', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('throws when the Session history button is no longer in the webview', async () => {
+    const dir = unpacked();
+    try {
+      writeFileSync(path.join(dir, 'webview', 'index.js'), WEB.replace('ariaLabel:"Session history"', 'ariaLabel:"History"'));
+      await expect(patchClaudeExtension(dir, { checkScript: () => undefined })).rejects.toThrow(/Required chat buttons not found.*Session history/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // The pinned VSIX as `npm run vendor` downloads it, named after vendor.json's URL.
@@ -293,11 +576,18 @@ describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
       execFileSync('C:\\Windows\\System32\\tar.exe', ['-xf', path.resolve(VSIX), '-C', dir, 'extension/extension.js', 'extension/package.json', 'extension/webview/index.js']);
       const read = (f: string) => readFileSync(path.join(dir, 'extension', f), 'utf8');
       expect(() => new vm.Script(patched(read('extension.js')), { filename: 'extension.js' })).not.toThrow(); // the splice leaves valid JavaScript
-      expect(patchWebviewJs(read('webview/index.js')).ok).toBe(true);
+      const web = patchWebviewJs(read('webview/index.js'));
+      expect(web.ok).toBe(true);
+      if (web.ok) {
+        const file = path.join(dir, 'extension', 'webview', 'patched.mjs');
+        writeFileSync(file, web.out);
+        execFileSync(process.execPath, ['--check', file]); // the webview is an ES module
+      }
       const pkg = JSON.parse(read('package.json'));
       expect(`${pkg.publisher}.${pkg.name}-${pkg.version}-win32-x64`.toLowerCase()).toBe(CLAUDE_PIN.dir); // the folder vendor.json names
       expect(() => patchPackageJson(pkg)).not.toThrow();
       expect(checkSelectors(read('webview/index.js'), CHAT_SELECTORS)).toEqual([]);
+      expect(checkSelectors(read('webview/index.js'), REQUIRED_SELECTORS)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

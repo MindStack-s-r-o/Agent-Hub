@@ -18,6 +18,7 @@ export interface HelperClientOptions {
 
 export function createHelperClient(o: HelperClientOptions): {
   stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
+  panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void; openChat(sessionId: unknown): void;
 } {
   let stopped = false;
   let delay = 1000;
@@ -96,7 +97,7 @@ export function createHelperClient(o: HelperClientOptions): {
       if (typeof m.cmd !== 'string' || !Object.hasOwn(o.handlers, m.cmd)) return { ok: false, error: `unknown command: ${String(m.cmd)}` };
       const a = m.args;
       const bad = (what: string) => ({ ok: false, error: `${m.cmd}: ${what}` }) as const;
-      if (['open', 'close', 'terminal', 'closeTerminal', 'restartTerminal'].includes(m.cmd) && !isUuid(a?.sessionId)) return bad('sessionId must be a UUID');
+      if (['open', 'close', 'terminal', 'closeTerminal', 'restartTerminal', 'endChat'].includes(m.cmd) && !isUuid(a?.sessionId)) return bad('sessionId must be a UUID');
       if (m.cmd === 'showTerminal' && a?.sessionId !== undefined && !isUuid(a.sessionId)) return bad('sessionId must be a UUID');
       if (m.cmd === 'restartTerminal' && !isUuid(a?.from)) return bad('from must be a UUID');
       if ((m.cmd === 'showTerminal' || m.cmd === 'restartTerminal') && typeof a?.visible !== 'boolean') return bad('visible must be a boolean');
@@ -136,6 +137,21 @@ export function createHelperClient(o: HelperClientOptions): {
       const r = typeof raw === 'string' && raw && raw.length <= MAX_RAW ? { raw } : {};
       const s = isUuid(sessionId) ? { sessionId } : {};
       ws.send(JSON.stringify({ type: 'openFile', folder, path: file, ...l, ...r, ...s } satisfies HelperToHub));
+    },
+    // A bad value is refused whole, never trimmed: dropping a bad `left` would read as a new panel to the hub.
+    panelSession(sessionId, left, leftAlive) {
+      if (!isUuid(sessionId) || !(left === undefined || isUuid(left)) || typeof leftAlive !== 'boolean' || !ready || ws?.readyState !== WebSocket.OPEN) {
+        console.warn('agent-hub-helper: panel report not sent', { sessionId, left, leftAlive, connected: ready });
+        return;
+      }
+      ws.send(JSON.stringify({ type: 'panelSession', sessionId, ...(left === undefined ? {} : { left }), leftAlive } satisfies HelperToHub));
+    },
+    openChat(sessionId) {
+      if (!isUuid(sessionId) || !ready || ws?.readyState !== WebSocket.OPEN) {
+        console.warn('agent-hub-helper: chat open not sent', { sessionId, connected: ready });
+        return;
+      }
+      ws.send(JSON.stringify({ type: 'openChat', sessionId } satisfies HelperToHub));
     },
   };
 }

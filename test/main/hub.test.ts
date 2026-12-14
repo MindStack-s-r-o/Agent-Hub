@@ -26,18 +26,21 @@ const CWD = 'C:\\Repos\\Demo';
 type Call = [string, unknown];
 let termList: TerminalInfo[]; // what the helper answers to `terminals`
 let failCmd: string | undefined; // a helper command that throws
+let endChatAnswer: string | undefined; // what the helper answers to `endChat`
+let openAnswer: unknown; // what the helper answers to `open`
 const conn = () => {
   const c = { windowId: 'w', calls: [] as Call[],
     call: vi.fn(async (cmd: string, args?: unknown, _timeout?: number) => {
       c.calls.push([cmd, args]);
       if (failCmd === cmd) throw new Error(`${cmd} failed`);
-      return cmd === 'terminals' ? termList : undefined;
+      return cmd === 'terminals' ? termList : cmd === 'endChat' ? endChatAnswer : cmd === 'open' ? openAnswer : undefined;
     }), close() {} };
   return c;
 };
 // The editor commands only: the chat terminal's own helper calls have their tests in 'chat terminal'.
 const TERMINAL_CMDS = new Set(['terminal', 'showTerminal', 'closeTerminal', 'closeAllTerminals', 'restartTerminal', 'terminals']);
 const editorCalls = () => embedded!.calls.filter((c) => !TERMINAL_CMDS.has(c[0]));
+const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 const run = (pid: number, sessionId: string, cwd: string, status = 'idle', entrypoint: string | null = 'claude-vscode'): RunningSession =>
   ({ pid, sessionId, cwd, entrypoint, status, updatedAt: 0 });
 
@@ -59,7 +62,7 @@ beforeEach(async () => {
   state.addSession({ sessionId: S, cwd: CWD, origin: 'attached', agent: 'claude' });
   codexStarts.on = false;
   embedded = conn();
-  termList = []; failCmd = undefined; panelShown = null; editorFocused = 0;
+  termList = []; failCmd = undefined; panelShown = null; editorFocused = 0; endChatAnswer = 'ended'; openAnswer = undefined;
   nowMs = 1000; registry = []; focusedFlag = true;
   const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [];
   fileOpens = [];
@@ -360,7 +363,6 @@ describe('selectSession', () => {
 
 describe('after Reload editor', () => {
   const S3 = '33333333-3333-4333-8333-333333333333';
-  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('reopens every chat that was running, the one on screen last, without flags', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
@@ -624,7 +626,6 @@ describe('attention', () => {
 
 describe('quit and restore', () => {
   const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id)!;
-  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('restores open chats, lastShown last, flags the ones that were working, and leaves archived ones archived and stopped', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
@@ -1251,7 +1252,7 @@ describe('close with its own question', () => {
     registry = [run(10, S, CWD, 'busy')];
     const confirm = vi.fn(async () => 1);
     d.ui.confirm = confirm;
-    expect(await hub.close(S, { chat: 'Custom?', terminal: 'T?', both: 'B?', buttons: ['Yes', 'No'] })).toBe('cancelled');
+    expect(await hub.close(S, { chat: 'Custom?', terminal: 'T?', both: 'B?', alsoLeft: 'L?', buttons: ['Yes', 'No'] })).toBe('cancelled');
     expect(confirm).toHaveBeenCalledWith('Custom?', ['Yes', 'No']);
   });
 });
@@ -1476,6 +1477,492 @@ describe('chat terminal', () => {
       await expect(hub.refresh()).resolves.toBeUndefined();
       await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       warn.mockRestore();
+    });
+  });
+
+  describe('panel switch', () => {
+    const S3 = '33333333-3333-4333-8333-333333333333', S4 = '44444444-4444-4444-8444-444444444444';
+    const NOTICE = 'That chat is still finishing its turn in its panel. Select it again when it is done.';
+    const leftOf = () => (hub as unknown as { left: Map<string, string> }).left;
+    const showing = () => hub.view().showing;
+    const saved = (id: string) => state.state.sessions.find((s) => s.sessionId === id);
+    // Waits for whatever the editor queue holds now (a show queued by a capture).
+    const settle = () => (hub as unknown as { serial(k: string, f: () => Promise<void>): Promise<void> }).serial('embedded', async () => {});
+    // S on screen on pid 10, S2 live on pid 11 (adopted by the capture).
+    const twoLive = async () => { await onScreen(); registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh(); embedded!.calls.length = 0; };
+    beforeEach(() => { d.hubPids = async () => new Set([10, 11, 12]); });
+
+    it('moves the screen to a known chat the panel switched to, and marks the left chat', async () => {
+      await onScreen();
+      panelShown = false;
+      registry = [run(10, S, CWD), run(11, S2, CWD)]; await hub.refresh();
+      embedded!.calls.length = 0;
+      await hub.panelSession(S2, S, true);
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((hub as unknown as { panelHidden: Set<string> }).panelHidden.has(S)).toBe(true);
+      expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true });
+      expect(sent('open')).toEqual([]); // the panel already shows it
+      registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD)]; await hub.refresh();
+      expect(saved(S)!.open).toBe(false);
+      registry = [run(11, S2, CWD)]; await hub.refresh(); // it finished its turn and ended
+      expect(saved(S)!.attention).not.toBe(true);
+      expect(saved(S)!.open).toBe(false);
+      expect(leftOf().has(S)).toBe(false); // forgotten once gone
+    });
+
+    it('shows a new chat once capture adopts it', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      expect(showing()).toEqual({ sessionId: S });
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+      expect(leftOf().get(S)).toBe(S3);
+    });
+
+    it('show-when-arrives is keyed by id', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      registry = [run(10, S, CWD), run(12, S4, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+      registry = [run(10, S, CWD), run(12, S4, CWD), run(11, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+    });
+
+    it('a panel that moves back before its new chat registered keeps the screen', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.panelSession(S, S3, true); // S picked again before S3 registered
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a panel that moves on before its new chat registered shows the chat it moved on to', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.panelSession(S4, S3, true);
+      registry = [run(10, S, CWD), run(11, S3, CWD), run(12, S4, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+    });
+
+    it('selecting a chat cancels a show still waiting for its chat', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      await hub.selectSession(S);
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a show queued behind an open that switched the panel back does not fire', async () => {
+      await twoLive();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const real = embedded!.call.getMockImplementation()!;
+      embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'open') await gate; return real(cmd, args, t); });
+      const selecting = hub.selectSession(S);
+      await vi.waitFor(() => expect(embedded!.call.mock.calls.some((c) => c[0] === 'open')).toBe(true));
+      const switching = hub.panelSession(S2, S, true); // its show waits behind the open
+      await hub.panelSession(S, S2, true); // the open switches the panel back: its own report
+      release();
+      await selecting; await switching;
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it('a left chat is saved as not open at once, before any capture', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      const disk = await StateStore.load(path.join(dir, 'state.json'));
+      expect(disk.state.sessions.find((s) => s.sessionId === S)!.open).toBe(false);
+    });
+
+    it('a pick from a New session chat whose id capture has not bound yet shows the pick and drops the row', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, S3, false); // S3: the blank chat's id, not captured yet
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+      registry = [run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S2 });
+    });
+
+    it('a pick of a new chat from a New session chat whose id capture has not bound yet: the row never binds the blank chat', async () => {
+      await hub.newSession(CWD);
+      await hub.panelSession(S4, S3, false); // S3: the blank chat's id; S4: a chat the hub does not hold yet
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+      registry = [run(11, S3, CWD), run(12, S4, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+    });
+
+    it("a new panel's first report after the hub's own open returned leaves a New session row on screen", async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S2); // a new panel: its webview reports S2 only once it has booted
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, undefined, false);
+      expect(showing().pendingId).toBeDefined();
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1);
+    });
+
+    it("after a while the hub's own open no longer explains a new panel's report", async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S2);
+      await hub.newSession(CWD);
+      nowMs += 30_000;
+      await hub.panelSession(S2, undefined, false); // a history pick of S2 from the blank chat
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+    });
+
+    it('switching back saves the chat as open again, before any capture', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      await hub.panelSession(S, S2, true);
+      const disk = await StateStore.load(path.join(dir, 'state.json'));
+      expect(disk.state.sessions.find((s) => s.sessionId === S)!.open).toBe(true);
+      expect(disk.state.sessions.find((s) => s.sessionId === S2)!.open).toBe(false);
+    });
+
+    it('show-when-arrives expires', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, true);
+      nowMs += 10 * 60_000;
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+    });
+
+    it.each([true, false])('leaves /clear to cleared(): the terminal is still handed over (leftAlive %s)', async (alive) => {
+      await onScreen();
+      await hub.panelSession(S3, S, alive);
+      registry = [run(10, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(sent('restartTerminal')).toEqual([{ from: S, sessionId: S3, visible: true }]));
+      expect(showing()).toEqual({ sessionId: S3 });
+      expect(leftOf().has(S)).toBe(false);
+    });
+
+    it('a history pick right after /clear moves the screen', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, false); // /clear reports before the capture sees the same process
+      registry = [run(10, S3, CWD)]; await hub.refresh();
+      expect(showing()).toEqual({ sessionId: S3 });
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.panelSession(S4, S3, true);
+      await settle();
+      expect(showing()).toEqual({ sessionId: S4 });
+    });
+
+    it('/clear carries the left chain', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      registry = [run(10, S, CWD), run(11, S3, CWD)]; await hub.refresh(); // /clear in S2
+      expect([...leftOf()]).toEqual([[S, S3]]);
+    });
+
+    it('a new session row still binds', async () => {
+      await hub.newSession(CWD);
+      await hub.panelSession(S3, undefined, false);
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1); // the row stays until capture binds it
+      registry = [run(11, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+      expect((await hub.list()).filter((i) => i.sessionId === S3)).toHaveLength(1);
+      expect((hub as unknown as { showWhenArrives: unknown }).showWhenArrives).toBeNull();
+      expect(saved(S3)!.origin).toBe('created');
+      expect((await hub.list()).some((i) => i.pendingId)).toBe(false);
+    });
+
+    it('a new session row on screen goes at once when the panel picks a chat the hub holds', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.newSession(CWD);
+      await hub.panelSession(S2, undefined, false);
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+    });
+
+    it('a new session row that does not bind the picked chat goes once that chat is shown', async () => {
+      await hub.newSession(CWD);
+      await hub.panelSession(S4, undefined, false);
+      expect((await hub.list()).filter((i) => i.pendingId)).toHaveLength(1);
+      registry = [run(12, S4, 'D:\\Other')]; await hub.refresh(); // another folder: the row cannot bind it
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+      expect((await hub.list()).filter((i) => i.pendingId)).toEqual([]);
+    });
+
+    it.each([[S3], [undefined]])('a history pick from a fresh New session shows the picked chat (left %s)', async (left) => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.newSession(CWD);
+      registry = [run(11, S3, CWD)]; await hub.refresh(); // bound: New session put S3 on screen
+      expect(showing()).toEqual({ sessionId: S3 });
+      await hub.panelSession(S3, undefined, false); // the new panel's own first report moves nothing
+      expect(showing()).toEqual({ sessionId: S3 });
+      await hub.panelSession(S2, left, false);
+      expect(showing()).toEqual({ sessionId: S2 });
+    });
+
+    it('a history pick of a chat the hub does not hold yet, from a fresh New session, shows it once captured', async () => {
+      await hub.newSession(CWD);
+      registry = [run(11, S3, CWD)]; await hub.refresh();
+      await hub.panelSession(S4, S3, false);
+      registry = [run(11, S3, CWD), run(12, S4, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S4 }));
+    });
+
+    it('Clear session to a new process shows the new chat', async () => {
+      await onScreen();
+      await hub.panelSession(S3, S, false);
+      expect(leftOf().size).toBe(0);
+      registry = [run(11, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+    });
+
+    it('ignores a report whose left chat the hub does not hold', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S4, true); // S4: never in the hub
+      await hub.panelSession(S3, S4, true);
+      expect(leftOf().size).toBe(0);
+      registry =[run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh(); await settle();
+      expect(showing()).toEqual({ sessionId: S });
+      expect(leftOf().size).toBe(0);
+    });
+
+    it('brings back an archived or detached chat the panel switched to', async () => {
+      d.hubPids = async () => new Set([10, 11, 12, 13]);
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      state.update(S2, { archived: true });
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect(saved(S2)!.archived).toBe(false);
+      // Detached, its panel on screen: shown once captured.
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.detach(S3);
+      await hub.panelSession(S3, S2, true);
+      registry = [run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
+      await vi.waitFor(() => expect(showing()).toEqual({ sessionId: S3 }));
+      expect(saved(S3)).toBeDefined();
+      // Detached, its panel not on screen: un-detached and adopted, the screen stays.
+      state.addSession({ sessionId: S4, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.detach(S4);
+      await hub.panelSession(S4, S, true);
+      registry = [run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD), run(13, S4, CWD)]; await hub.refresh(); await settle();
+      expect(saved(S4)).toBeDefined();
+      expect(showing()).toEqual({ sessionId: S3 });
+    });
+
+    it('switching back clears the left mark', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      await hub.panelSession(S, S2, true);
+      expect(showing()).toEqual({ sessionId: S });
+      expect(leftOf().has(S)).toBe(false);
+      expect(leftOf().get(S2)).toBe(S);
+      await hub.panelSession(S2, S, true);
+      await hub.panelSession(S, S2, false);
+      expect(leftOf().has(S)).toBe(false);
+      expect(leftOf().has(S2)).toBe(false);
+    });
+
+    it("a report during the hub's own open leaves the screen to selectSession", async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      const real = embedded!.call.getMockImplementation()!;
+      embedded!.call.mockImplementationOnce(async (cmd: string, args?: unknown, t?: number) => {
+        if (cmd === 'open') await hub.panelSession(S, S2, true); // the panel switched back while the open runs
+        return real(cmd, args, t);
+      });
+      embedded!.calls.length = 0;
+      expect(await hub.selectSession(S)).toBe('opened');
+      expect(showing()).toEqual({ sessionId: S });
+      expect(leftOf().has(S)).toBe(false);
+      expect(leftOf().get(S2)).toBe(S);
+      expect(sent('endChat')).toEqual([]);
+      expect(sent('close')).toEqual([]);
+    });
+
+    it('a left chat the extension will not switch back stays left and the panel that left it comes forward', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.selectSession(S3); // another chat on screen
+      embedded!.calls.length = 0;
+      openAnswer = { held: true };
+      expect(await hub.selectSession(S)).toBe('refused');
+      const moves = editorCalls().filter((c) => c[0] === 'open' || c[0] === 'close').map((c) => [c[0], (c[1] as { sessionId: string }).sessionId]);
+      expect(moves).toEqual([['open', S], ['close', S], ['open', S2]]); // the held-elsewhere panel closed, then S2's panel to the front
+      expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S, folder: CWD }]);
+      await settle();
+      expect(showing()).toEqual({ sessionId: S2 });
+      expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true });
+      expect(leftOf().get(S)).toBe(S2);
+      expect(d.notes).toContain(NOTICE);
+    });
+
+    it('a refused switch-back brings forward the chat the panel shows now, at the end of its chain', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      state.addSession({ sessionId: S3, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.panelSession(S3, S2, true); // S2 stays alive in the panel (a draft keeps it)
+      await settle();
+      embedded!.calls.length = 0;
+      openAnswer = { held: true };
+      expect(await hub.selectSession(S)).toBe('refused');
+      expect(openedIds()).toEqual([S, S3]);
+      await settle();
+      expect(showing()).toEqual({ sessionId: S3 });
+    });
+
+    it('restore and Reload do not reopen a left chat', async () => {
+      await twoLive();
+      await hub.panelSession(S2, S, true);
+      await hub.refresh();
+      expect(saved(S)!.open).toBe(false);
+      embedded!.calls.length = 0;
+      expect(await hub.reloadEditor()).toBe('reloaded');
+      await hub.reopenShowing();
+      expect(openedIds()).toEqual([S2]);
+      embedded!.calls.length = 0;
+      await new Hub(d).restore();
+      expect(openedIds()).toEqual([S2]);
+    });
+
+    it('openChat selects a held chat and ignores an unknown one', async () => {
+      state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
+      await hub.openChat(S2);
+      expect(openedIds()).toEqual([S2]);
+      expect(showing()).toEqual({ sessionId: S2 });
+      embedded!.calls.length = 0;
+      await hub.openChat(S4);
+      expect(embedded!.calls).toEqual([]);
+    });
+
+    describe('stopping', () => {
+      const ALSO = 'A chat this panel showed before is still working. Stopping this chat ends it too.';
+      const CHAT = 'This chat is still working. Stopping it ends what it is doing.';
+      const TERM = "This chat's terminal is still running a command. Stopping the chat ends it.";
+      const stoppingSet = () => (hub as unknown as { stopping: Set<string> }).stopping;
+      let asked: string[]; let answer: number;
+      beforeEach(() => { asked = []; answer = 0; d.ui.confirm = async (m) => { asked.push(m); return answer; }; });
+      // S left running in the panel that now shows S2 (on screen).
+      const leftS = async () => { await twoLive(); await hub.panelSession(S2, S, true); embedded!.calls.length = 0; };
+
+      it('stops a left chat through endChat, leaving the panel, the screen and nothing else', async () => {
+        await leftS();
+        termList = [{ sessionId: S, busy: false }];
+        expect(await hub.close(S)).toBe('closed');
+        expect(editorCalls()).toEqual([['endChat', { sessionId: S }]]);
+        expect(sent('closeTerminal')).toEqual([{ sessionId: S }]);
+        expect(showing()).toEqual({ sessionId: S2 });
+        expect(sent('showTerminal').at(-1)).toEqual({ sessionId: S2, visible: true }); // the chat on screen keeps its terminal
+        expect(d.hidden).toBe(0);
+        expect(asked).toEqual([]);
+      });
+
+      it('a left chat reads Stopping… while endChat runs', async () => {
+        await leftS();
+        let release!: () => void;
+        const gate = new Promise<void>((r) => { release = r; });
+        const real = embedded!.call.getMockImplementation()!;
+        embedded!.call.mockImplementation(async (cmd: string, args?: unknown, t?: number) => { if (cmd === 'endChat') await gate; return real(cmd, args, t); });
+        const closing = hub.close(S);
+        await vi.waitFor(() => expect(hub.view().stopping).toEqual([S]));
+        release();
+        expect(await closing).toBe('closed');
+        expect(hub.view().stopping).toEqual([]);
+      });
+
+      it('stopping a left chat with nothing on screen hides the editor again', async () => {
+        await leftS();
+        registry = [run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
+        await hub.selectSession(S3); // a panel of its own
+        expect(await hub.close(S3)).toBe('closed');
+        expect(showing()).toEqual({});
+        const hidden = d.hidden;
+        expect(await hub.close(S)).toBe('closed');
+        expect(sent('endChat')).toEqual([{ sessionId: S }]);
+        expect(d.hidden).toBe(hidden + 1);
+      });
+
+      it('falls back to close when the chat became current again', async () => {
+        await leftS();
+        endChatAnswer = 'current';
+        expect(await hub.close(S)).toBe('closed');
+        expect(editorCalls()).toEqual([['endChat', { sessionId: S }], ['close', { agent: 'claude', sessionId: S, folder: CWD }]]);
+      });
+
+      it('archive and detach of a left chat use endChat too', async () => {
+        await leftS();
+        expect(await hub.archive(S)).toBe('archived');
+        expect(saved(S)!.archived).toBe(true);
+        expect(sent('endChat')).toEqual([{ sessionId: S }]);
+        expect(sent('close')).toEqual([]);
+        embedded!.calls.length = 0;
+        await hub.detach(S);
+        expect(saved(S)).toBeUndefined();
+        expect(sent('endChat')).toEqual([{ sessionId: S }]);
+        expect(sent('close')).toEqual([]);
+        expect(showing()).toEqual({ sessionId: S2 });
+      });
+
+      it.each([
+        ['S2 idle', 'idle', false, ALSO],
+        ['S2 busy', 'busy', false, `${CHAT} ${ALSO}`],
+        ["S2's terminal busy", 'idle', true, `${TERM} ${ALSO}`],
+      ])('stopping the chat on screen names a working left chat (%s)', async (_name, status, termBusy, text) => {
+        await leftS();
+        registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD, status)]; await hub.refresh();
+        termList = [{ sessionId: S2, busy: termBusy }];
+        embedded!.calls.length = 0;
+        answer = 1;
+        expect(await hub.close(S2)).toBe('cancelled');
+        expect(asked).toEqual([text]);
+        expect(embedded!.calls.filter((c) => c[0] !== 'terminals')).toEqual([]);
+        answer = 0;
+        expect(await hub.close(S2)).toBe('closed');
+        expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S2, folder: CWD }]); // the panel goes, with S in it
+        expect(stoppingSet().has(S)).toBe(true); // its end is no news
+      });
+
+      it('archiving the chat on screen names a working left chat', async () => {
+        await leftS();
+        registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD)]; await hub.refresh();
+        answer = 1;
+        expect(await hub.archive(S2)).toBe('cancelled');
+        expect(asked).toEqual(['A chat this panel showed before is still working. Archiving this chat stops it too.']);
+      });
+
+      it('names a working chat further back in the panel', async () => {
+        await leftS();
+        registry = [run(10, S, CWD), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
+        await hub.panelSession(S3, S2, true); // S -> S2 -> S3
+        registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD), run(12, S3, CWD)]; await hub.refresh();
+        embedded!.calls.length = 0;
+        answer = 1;
+        expect(await hub.close(S3)).toBe('cancelled');
+        expect(asked).toEqual([ALSO]);
+        // S2, in the middle, ends by itself: S is still in S3's panel.
+        registry = [run(10, S, CWD, 'busy'), run(12, S3, CWD)]; await hub.refresh();
+        asked.length = 0; answer = 0;
+        expect(await hub.close(S3)).toBe('closed');
+        expect(asked).toEqual([ALSO]);
+        expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S3, folder: CWD }]);
+        expect(stoppingSet().has(S)).toBe(true);
+      });
+
+      it('a left chat that never went idle can still be stopped', async () => {
+        await leftS();
+        registry = [run(10, S, CWD, 'busy'), run(11, S2, CWD)]; await hub.refresh();
+        embedded!.calls.length = 0;
+        expect(await hub.close(S)).toBe('closed');
+        expect(asked).toEqual([CHAT]);
+        expect(editorCalls()).toEqual([['endChat', { sessionId: S }]]);
+        expect(showing()).toEqual({ sessionId: S2 });
+      });
+
+      it('after /clear, stopping the cleared chat still names the working left chat', async () => {
+        await leftS();
+        registry = [run(10, S, CWD, 'busy'), run(11, S3, CWD)]; await hub.refresh(); // /clear in S2
+        await settle();
+        embedded!.calls.length = 0;
+        expect(await hub.close(S3)).toBe('closed');
+        expect(asked).toEqual([ALSO]);
+        expect(sent('close')).toEqual([{ agent: 'claude', sessionId: S3, folder: CWD }]);
+      });
     });
   });
 
