@@ -27,7 +27,8 @@ import { SIDEBAR, TOP, clampZoom, sideWidth, zoomFactor, type Rect } from './lay
 import { Messages, type MessageAction } from './messages.js';
 import { OverlayManager, type OverlayView } from './overlay.js';
 import { claudeDir, codexHome, hubDataDir } from './paths.js';
-import { chatBoundary, descendants, listProcesses, memoLast } from './processTree.js';
+import { chatBoundary, codexHolder, descendants, listProcesses, memoLast } from './processTree.js';
+import { codexLockState } from './codexLock.js';
 import { ServeWeb, pickPort, redactToken } from './serveWeb.js';
 import { createSessions } from './sessions.js';
 import { SessionIndex } from './sessionIndex.js';
@@ -608,6 +609,9 @@ async function start(): Promise<void> {
 
   const h = new Hub({
     state, index: sessions, helpers: helperServer, agentStatus, views: vm, hubPids,
+    // A fresh listing per ask (it runs only for a Codex chat the user selects or restore reopens), never the registry's memo.
+    codexHolder: async (id) => { const procs = await listProcesses(env, 15_000); return codexHolder(procs, sw.pid === undefined ? new Set() : descendants(procs, sw.pid, chatBoundary), id); },
+    codexLock: (id) => codexLockState(codexIndex.dir(), id),
     openFolder: code && ((f) => code.openFolder(f)),
     openFile: code && ((f, file, line) => code.openFileAt(f, file, line)),
     ui: { notify: (level: MessageLevel, text: string, actions?: MessageAction[]) => messages.show(level, redactToken(text), actions), confirm },

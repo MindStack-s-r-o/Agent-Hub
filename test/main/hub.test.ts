@@ -79,6 +79,7 @@ beforeEach(async () => {
     openFolder: async (f) => { opened.push(f); },
     openFile: async (f, file, line) => { fileOpens.push([f, file, line]); },
     hubPids: async () => new Set([10]),
+    codexHolder: async () => null, codexLock: () => 'absent',
     ui: { notify: (level, text, actions) => { notes.push(text); levels.push(level); acts.push(actions); }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50, focused: () => focusedFlag,
     opened, notes, levels, acts, shown: 0, revealed: 0, hidden: 0, reloaded: 0,
@@ -2417,6 +2418,121 @@ describe('Codex chats', () => {
     expect(await hub.busySessions()).toEqual([S, C2]);
     hub.helperGone();
     expect(await hub.busySessions()).toEqual([S]);
+  });
+
+  describe('handover', () => {
+    const REFUSE = 'This chat is open elsewhere. Close it there, then select it again.';
+    const WARN = 'This chat is also running elsewhere; opening it here too may conflict.';
+    const holds = (h: 'editor' | 'other' | null) => { d.codexHolder = vi.fn(async () => h); };
+    const lock = (l: 'held' | 'stale' | 'absent') => { d.codexLock = vi.fn(() => l); };
+    // A rollout with a last turn state, written `ageMs` before the hub's clock.
+    const rollout = async (lastTurn: string, ageMs: number) => {
+      const file = path.join(dir, 'rollout.jsonl');
+      await fs.writeFile(file, '{}\n');
+      nowMs = (await fs.stat(file)).mtimeMs + ageMs;
+      d.index = { ...d.index, meta: async () => ({ sessionId: C1, agent: 'codex', file, cwd: CWD, title: null, entrypoint: null, lastActivity: 0, apiError: false, lastTurn }) as unknown as SessionMeta };
+    };
+
+    it('reopens at start every Codex chat that was open at Quit, though their lock files remain', async () => {
+      addCodex(C1); addCodex(C2);
+      state.update(C1, { open: true }); state.update(C2, { open: true });
+      lock('stale'); // the file a quit leaves behind for every loaded thread
+      await hub.restore();
+      expect(openedIds()).toEqual([C1, C2]);
+      expect(d.notes).toEqual([]);
+    });
+
+    it('opens a chat stopped a moment ago without a lock check', async () => {
+      addCodex(C1);
+      await live(codexLive(C1));
+      await hub.close(C1);
+      await live(); // gone from the snapshot, but its app-server still holds the lock for a while
+      lock('held');
+      expect(await hub.selectSession(C1)).toBe('opened');
+      expect(d.codexLock).not.toHaveBeenCalled();
+      expect(d.notes).toEqual([]);
+    });
+
+    it('refuses a Codex chat whose lock is held by someone else', async () => {
+      addCodex(C1);
+      holds(null); lock('held');
+      expect(await hub.selectSession(C1)).toBe('refused');
+      expect(d.notes).toEqual([REFUSE]);
+      expect(openedIds()).toEqual([]);
+    });
+
+    it('refuses a Codex chat open in an editor', async () => {
+      addCodex(C1);
+      holds('editor'); lock('absent');
+      expect(await hub.selectSession(C1)).toBe('refused');
+      expect(d.notes).toEqual([REFUSE]);
+      expect(openedIds()).toEqual([]);
+    });
+
+    it('warns and opens a Codex chat held by a terminal', async () => {
+      addCodex(C1);
+      holds('other'); lock('held'); // a pid names it, so the held lock does not refuse
+      expect(await hub.selectSession(C1)).toBe('opened');
+      expect(d.notes).toEqual([WARN]);
+      expect(openedIds()).toEqual([C1]);
+    });
+
+    it('warns for an open turn written in the last 2 minutes by someone else', async () => {
+      addCodex(C1);
+      await rollout('open', 60_000);
+      expect(await hub.selectSession(C1)).toBe('opened');
+      expect(d.notes).toEqual([WARN]);
+      expect(openedIds()).toEqual([C1]);
+    });
+
+    it('does not warn when the turn is finished, the file is older than 2 minutes, or the hub had the chat open', async () => {
+      addCodex(C1);
+      await rollout('complete', 60_000);
+      await hub.selectSession(C1);
+      await rollout('open', 3 * 60_000);
+      await hub.selectSession(C1);
+      await rollout('open', 60_000);
+      state.update(C1, { open: true });
+      await hub.selectSession(C1);
+      expect(d.notes).toEqual([]);
+      expect(openedIds()).toEqual([C1, C1, C1]);
+    });
+
+    it('restore skips a Codex chat held by an editor, silently', async () => {
+      addCodex(C1); addCodex(C2);
+      state.update(C1, { open: true }); state.update(C2, { open: true });
+      d.codexHolder = async (id) => (id === C1 ? 'editor' : null);
+      await hub.restore();
+      expect(openedIds()).toEqual([C2]);
+      expect(sess(C1)!.open).toBe(false);
+      expect(d.notes).toEqual([]);
+    });
+
+    it('restore skips a Codex chat whose lock is held and names no process, and never takes the open-turn guess', async () => {
+      addCodex(C1); addCodex(C2);
+      state.update(C1, { open: true }); state.update(C2, { open: true });
+      d.codexLock = (id) => (id === C1 ? 'held' : 'stale');
+      await rollout('open', 1000);
+      await hub.restore();
+      expect(openedIds()).toEqual([C2]);
+      expect(d.notes).toEqual([]);
+    });
+
+    it('a chat in the snapshot opens without a holder check', async () => {
+      addCodex(C1);
+      await live(codexLive(C1));
+      holds('editor'); lock('held');
+      expect(await hub.selectSession(C1)).toBe('opened');
+      expect(d.codexHolder).not.toHaveBeenCalled();
+      expect(d.codexLock).not.toHaveBeenCalled();
+      expect(d.notes).toEqual([]);
+    });
+
+    it('a failed process listing does not stop the chat from opening', async () => {
+      addCodex(C1);
+      d.codexHolder = async () => { throw new Error('powershell timed out'); };
+      expect(await hub.selectSession(C1)).toBe('opened');
+    });
   });
 
   it('restore reopens an open Codex chat with open agent codex', async () => {

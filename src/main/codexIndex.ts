@@ -22,7 +22,8 @@ export class CodexIndex {
   /** `home` may be a function: the clean environment it comes from is built on first use, not at startup. */
   constructor(private home: string | (() => string)) {}
 
-  private dir(): string {
+  /** The Codex home, resolved once: the lock probe reads from the same folder. */
+  dir(): string {
     return (this.resolved ??= typeof this.home === 'string' ? this.home : this.home());
   }
 

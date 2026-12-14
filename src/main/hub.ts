@@ -13,6 +13,8 @@ import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { Sessions } from './sessions.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
+import type { CodexMeta } from './codexRollout.js';
+import type { CodexLock } from './codexLock.js';
 import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
 export interface HubDeps {
@@ -33,6 +35,10 @@ export interface HubDeps {
   openFile: ((folder: string, file: string, line?: number) => Promise<void>) | null;
   /** Which of these registry entries run in the hub editor. */
   hubPids(running: RunningSession[]): Promise<Set<number>>;
+  /** Who outside the hub runs this Codex chat (a `codex resume` naming its id): one in an editor, another process, or nobody found. */
+  codexHolder(sessionId: string): Promise<'editor' | 'other' | null>;
+  /** Codex's writer lock for the chat: held now, left behind by a killed holder, or absent (a read-only probe, see codexLock.ts). */
+  codexLock(sessionId: string): CodexLock;
   ui: { notify(level: MessageLevel, text: string, actions?: MessageAction[]): void; confirm(msg: string, buttons: string[]): Promise<number> };
   now(): number; embeddedHelperTimeoutMs: number;
   /** Whether the hub window has OS focus: a chat on screen in an unfocused window still counts as unseen. */
@@ -69,6 +75,10 @@ const ARCHIVE_ASK: StopAsk = {
   alsoLeft: 'A chat this panel showed before is still working. Archiving this chat stops it too.',
   buttons: ['Archive', 'Cancel'],
 };
+// H4: a Codex rollout whose last turn is open and was written this recently is probably still being worked on elsewhere.
+const CODEX_RECENT_MS = 2 * 60_000;
+const OPEN_ELSEWHERE = 'This chat is open elsewhere. Close it there, then select it again.';
+const RUNNING_ELSEWHERE = 'This chat is also running elsewhere; opening it here too may conflict.';
 // Helper calls about terminals must answer quickly: they never hold up what the user clicked.
 const TERMINAL_TIMEOUT_MS = 2000;
 
@@ -211,6 +221,7 @@ export class Hub extends EventEmitter {
         const hubPids = running.length ? await this.d.hubPids(running) : new Set<number>();
         // Open in VS Code by now: opening it here too would make two editors write one chat.
         if (running.some((r) => !hubPids.has(r.pid) && r.entrypoint === 'claude-vscode')) { s.open = false; return; }
+        if (agent === 'codex' && await this.codexElsewhere(s, true) === 'refuse') { s.open = false; return; }
         this.stopping.delete(sessionId);
         // restore runs before the helper's first hello, when every agent still counts as starting: ask again once it is connected.
         const opened = await this.inEmbedded(async (c) => {
@@ -262,8 +273,12 @@ export class Hub extends EventEmitter {
       // Not running anywhere (the usual case): skip the process listing.
       const hubPids = running.some((r) => r.sessionId === sessionId) ? await this.d.hubPids(running) : new Set<number>();
       const there = running.filter((r) => r.sessionId === sessionId && !hubPids.has(r.pid));
-      if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('warning', 'This chat is open elsewhere. Close it there, then select it again.'); return 'refused'; }
-      if (there.length) this.d.ui.notify('warning', 'This chat is also running elsewhere; opening it here too may conflict.');
+      if (there.some((r) => r.entrypoint === 'claude-vscode')) { this.d.ui.notify('warning', OPEN_ELSEWHERE); return 'refused'; }
+      if (there.length) this.d.ui.notify('warning', RUNNING_ELSEWHERE);
+      // Codex refuses a second writer itself (H5), so there is no dual-open warning afterwards: only these checks, before opening.
+      const codex = agent === 'codex' ? await this.codexElsewhere(s, false) : null;
+      if (codex === 'refuse') { this.d.ui.notify('warning', OPEN_ELSEWHERE); return 'refused'; }
+      if (codex === 'warn') this.d.ui.notify('warning', RUNNING_ELSEWHERE);
       // An archived chat never opens as archived: opening it unarchives it.
       if (this.session(sessionId).archived) await this.setArchived(sessionId, false);
       this.stopping.delete(sessionId); // opened again: a new process whose end of work is news
@@ -291,6 +306,27 @@ export class Hub extends EventEmitter {
     }).finally(() => {
       if (this.openSeq === token) { this.opening = null; this.emit('changed'); }
     });
+  }
+
+  /**
+   * Whether another process holds this Codex chat: 'refuse' (an editor's, or its writer lock is held and no process names it),
+   * 'warn' (a terminal's, or an open turn written moments ago), else null. A chat in the editor's snapshot is the hub's own (H1).
+   * Restore (`restoring`) never takes the H4 guess: the hub had the chat open.
+   */
+  private async codexElsewhere(s: HubSession, restoring: boolean): Promise<'refuse' | 'warn' | null> {
+    const id = s.sessionId;
+    if (this.codexLive.has(id)) return null;
+    // A failed listing is no proof of a holder: Codex refuses a second writer itself.
+    const holder = await this.d.codexHolder(id).catch(() => null);
+    if (holder === 'editor') return 'refuse';
+    if (holder === 'other') return restoring ? null : 'warn';
+    // The hub's own app-server keeps the lock for a while after a Stop (F31): never probe a chat it has had.
+    if (!this.codexSeen.has(id) && this.d.codexLock(id) === 'held') return 'refuse';
+    if (restoring || s.open) return null;
+    const m = await this.d.index.meta(id, s.cwd, s.agent) as CodexMeta | null;
+    if (m?.lastTurn !== 'open') return null;
+    const written = statSync(m.file, { throwIfNoEntry: false })?.mtimeMs;
+    return written !== undefined && this.d.now() - written <= CODEX_RECENT_MS ? 'warn' : null;
   }
 
   /** Starts a chat in `folder` on `agent`, which must be startable. */
