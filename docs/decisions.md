@@ -116,14 +116,45 @@ and `sdk-cli` are unverified, and Attach hides `sdk-cli` chats (`ipcInput.ts`) u
 
 ### D24. No way to open or start a chat inside the editor — owner
 The hub opens chats; a chat opened from inside the window would lack a folder (D23) or be unknown to the
-hub. Switched off in the pinned extension at build time: "New session" and "Session history" buttons
-(CSS), both "Fork" items, the slash commands New session, Resume session and Open Claude in Terminal, the
+hub. Switched off in the pinned extension at build time: the "New session" button
+(CSS; "Session history" is shown again, D46), both "Fork" items, the slash commands New session, Resume session and Open Claude in Terminal, the
 worktree banner (its "Open worktree" asks for a new editor window, which the hub blocks; Open in VS Code opens the
 chat's worktree, D34), the
 sidebar, secondary sidebar and Sessions views, the editor-title buttons, the keybindings that open or start a chat (Alt+K,
-new conversation, reopen), the walkthroughs, and the palette entries; the handlers for `new_conversation_tab`
-and `open_in_editor` do nothing. "Rewind code to here" and `/clear` stay. A panel that still appears
+new conversation, reopen), the walkthroughs, and the palette entries; the handler for `new_conversation_tab`
+does nothing; `open_in_editor` with a chat hands that chat to the hub, and without one does nothing (D46). "Rewind code to
+here" and `/clear` stay. A panel that still appears
 without the hub asking is reported (`strayPanel`).
+
+### D46. Session history in the chat; the hub follows panel switches — owner
+Amends D24: the chat's **Session history** button is visible again (`/resume` stays dropped, New session stays hidden).
+Its Cloud tab resumes a claude.ai cloud session into the chat's panel (the extension saves a local copy and shows it),
+and its Local tab switches the panel to another chat of the same folder. A patched `setupPanel` report callback tells the
+hub which chat each panel now shows and which it left (`__agentHubPanelSession`; UUID ids only: a cloud chat keyed
+`remote:<id>` inside the extension is skipped, so the next report carries the last real chat as the one left). **One live
+chat per panel:** the hub moves the screen to the new chat when the panel on screen switched, and the chat left behind is
+marked *left* (in memory): it ends once idle (the webview's own `endIdleProcess`, retried while the host still sees it
+busy; a draft in its prompt box keeps it alive), gets no "Needs you" mark and is not reopened by restore or Reload. Stop,
+Archive and Detach of a left chat end only that chat (`__agentHubEndChat`, which refuses the chat the panel shows now),
+with the same "Stopping…" mark and confirm as any Stop; of the chat on screen they close the panel, which ends the left
+chats in it too, and the confirm names a working one. Selecting a left chat in the list switches its panel back; when the
+extension refuses (that chat's turn still runs), it opens a "held elsewhere" panel: the hub closes that panel, opens the
+chat the panel now shows (bringing its panel forward) and says "That chat is still finishing its turn in its panel.
+Select it again when it is done." A chat open in another panel that is picked from history (`open_in_editor` with its
+id) is selected in the hub (`__agentHubOpenChat`); `open_in_editor` without one does nothing. The "Different repository"
+dialog's Open folder (`open_folder`, `open_folder_in_new_window`) answers "nothing opened". `/clear`, Clear session and
+New session keep working: `cleared()` still hands the terminal over when the same process gets a new id, and a pending
+New session row still binds an unknown chat picked from history through capture ("show it when it arrives" is only the
+fallback). A detached chat picked from history comes back into the hub.
+**Why:** the owner wants to resume cloud sessions inside the hub, and the extension offers that only in its Session
+history list; a pick there switches the panel in place, which the hub did not notice.
+**Rejected:** several live chats per panel (the hub would need a panel-to-chats model, and Stop, terminals, attention and
+restore would all be reworked, for the gain of a chat working unseen); inferring the switch from the process registry
+(a new process in the same folder looks like a New session and names no panel).
+**Cost:** patches into extension internals (minified names, `panelComms`, `panelLastReportedSession`, the webview's
+session effect); a pin bump may need them re-fitted, and the build fails when an anchor no longer matches. A cloud
+session with a branch runs `git checkout` in the chat's folder, which other hub chats in that folder share. A cancelled
+teleport can leave a local copy on disk. Not run in the app yet: verification.md checks 34 to 41.
 
 ### D25. "Open Folder in VS Code" only opens the folder; VS Code is optional — owner
 The menu item runs `code <folder>` (no shell, clean environment) and does nothing else: no extension of

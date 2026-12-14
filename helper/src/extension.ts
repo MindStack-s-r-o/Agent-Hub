@@ -33,6 +33,8 @@ export function activate(context: vscode.ExtensionContext): void {
     claudeDir: path.join(os.homedir(), '.claude'),
     report: (sessionId) => client.strayPanel(sessionId),
     openFile: (file, line, folder, raw, sessionId) => client.openFile(folder, file, line, raw, sessionId),
+    panelSession: (sessionId, left, leftAlive) => client.panelSession(sessionId, left, leftAlive),
+    openChat: (sessionId) => client.openChat(sessionId),
   });
   // Codex's chats are editor tabs of its custom editor; the client has checked that its commands carry the ids they need.
   const codex = createCodexAgent({
@@ -98,6 +100,7 @@ export function activate(context: vscode.ExtensionContext): void {
       closeAllTerminals: async () => terminals.closeAll(),
       restartTerminal: async (a) => terminals.restart(a!.from!, a!.sessionId!, a!.visible!),
       terminals: async () => terminals.list(),
+      endChat: async (a) => claude.endChat(a!.sessionId!), // Claude only: only its panels switch chats
     },
     agents: () => [agentStatus('claude', 'anthropic.claude-code'), codex.status()],
     onHello: () => {

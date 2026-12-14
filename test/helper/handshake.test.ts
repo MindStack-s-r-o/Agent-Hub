@@ -33,6 +33,7 @@ const handlers = () => ({
   closeAllTerminals: vi.fn(async () => undefined),
   restartTerminal: vi.fn(async () => undefined),
   terminals: vi.fn(async () => [{ sessionId: '28a0d11a-6fc3-471e-8e4d-133d4bca2dd4', busy: false }]),
+  endChat: vi.fn(async () => 'ended'),
 });
 const AGENTS = [{ id: 'claude', version: '2.1.0', state: 'ready' }, { id: 'codex', version: null, state: 'missing' }] as const;
 function client(h = handlers(), extra: Partial<Parameters<typeof createHelperClient>[0]> = {}) {
@@ -381,6 +382,53 @@ describe('createHelperClient', () => {
     c.strayPanel(UUID, 'codex');
     await expect(got).resolves.toEqual([UUID, 'codex']);
     warn.mockRestore();
+  });
+
+  it('endChat requires a UUID', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    await expect(conn.call('endChat', { sessionId: 'bad' })).rejects.toThrow(/sessionId must be a UUID/);
+    await expect(conn.call('endChat', {})).rejects.toThrow(/sessionId must be a UUID/);
+    expect(h.endChat).not.toHaveBeenCalled();
+    await expect(conn.call('endChat', { sessionId: UUID })).resolves.toBe('ended');
+    expect(h.endChat).toHaveBeenCalledWith({ sessionId: UUID });
+  });
+
+  it('forwards panel reports, refusing a bad id, a bad left or a non-boolean', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const UUID2 = '11111111-1111-4111-8111-111111111111';
+    const next = () => new Promise<unknown[]>((res) => server.once('panelSession', (...a) => res(a)));
+    const got = next();
+    // A report the hub would reject is dropped whole (a bad `left` never becomes undefined: that reads as a new panel).
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    c.panelSession('x', undefined, false);
+    c.panelSession(UUID, 'nope', true);
+    c.panelSession(UUID, undefined, 'yes');
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+    c.panelSession(UUID, UUID2, true);
+    await expect(got).resolves.toEqual([UUID, UUID2, true]);
+    const fresh = next();
+    c.panelSession(UUID, undefined, false);
+    await expect(fresh).resolves.toEqual([UUID, undefined, false]);
+  });
+
+  it('forwards openChat, refusing a non-UUID', async () => {
+    ({ port, token } = await server.start());
+    const hello = onceHello();
+    const { c } = client();
+    await hello;
+    const got = new Promise<unknown[]>((res) => server.once('openChat', (...a) => res(a)));
+    c.openChat('not-a-uuid');
+    c.openChat(undefined);
+    c.openChat(UUID);
+    await expect(got).resolves.toEqual([UUID]);
   });
 
   /** Fake hub: runs onConnect for each connection; resolves once the helper has closed it. */

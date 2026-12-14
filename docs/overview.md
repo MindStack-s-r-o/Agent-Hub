@@ -76,7 +76,8 @@ opened in the hub (and the other way round the hub warns): see decisions.md D17.
 
 - Not a public product yet (no installer, no Marketplace publishing) — personal tool first.
 - Not account-aware: chats run under whatever the Claude CLI is signed in to (`/login` switches).
-- Not a history browser: the list holds only chats started in the hub or attached by you.
+- Not a history browser: the list holds only chats started in the hub or attached by you. The chat's own Session history
+  list (its folder's chats and cloud sessions) is there, and a chat picked from it joins the list (D46).
 - Never writes to `~\.claude` or the Codex home (`~\.codex`), never patches or reconfigures your normal VS Code (no
   extension of ours is installed there).
 

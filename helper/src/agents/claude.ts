@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import fs from 'node:fs';
 import type { TabInfo } from '../../../src/shared/types.js';
-import type { CmdArgs } from '../../../src/shared/protocol.js';
+import type { CmdArgs, EndChatResult, OpenResult } from '../../../src/shared/protocol.js';
 import { createFolderHook } from '../folders.js';
 
 const HEAD_BYTES = 16 * 1024;
@@ -29,6 +29,10 @@ export function createClaudeAgent(d: {
   report(sessionId?: string): void;
   /** The patched open_file request hands file links here (file, line, the chat's folder, raw link, session id). */
   openFile(file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown): void;
+  /** The patched extension reports a panel's chat switch (the chat it left, whether that still runs). */
+  panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void;
+  /** The patched extension reports a pick of a chat that is open in another panel. */
+  openChat(sessionId: unknown): void;
 }) {
   // Hook the patched Claude extension calls (via globalThis) for each panel it creates, to learn the chat's folder.
   const hook = createFolderHook({
@@ -40,14 +44,26 @@ export function createClaudeAgent(d: {
   });
   (globalThis as { __agentHubCwd?: unknown }).__agentHubCwd = hook.cwdFor;
   (globalThis as { __agentHubOpenFile?: unknown }).__agentHubOpenFile = d.openFile;
+  // The patched extension calls these for panel chat switches and picks of a chat open elsewhere; it must never see a throw.
+  const g = globalThis as { __agentHubPanelSession?: unknown; __agentHubOpenChat?: unknown; __agentHubEndChat?: (s: string) => Promise<EndChatResult>; __agentHubHeldElsewhere?: (s: string) => boolean };
+  g.__agentHubPanelSession = (sessionId: unknown, left: unknown, leftAlive: unknown) => {
+    try { d.panelSession(sessionId, left, leftAlive); } catch (e) { console.warn('agent-hub-helper: panel report failed:', e); }
+  };
+  g.__agentHubOpenChat = (sessionId: unknown) => {
+    try { d.openChat(sessionId); } catch (e) { console.warn('agent-hub-helper: chat open failed:', e); }
+  };
 
   const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter(isTab);
 
   return {
-    async open(a: CmdArgs): Promise<void> {
+    async open(a: CmdArgs): Promise<OpenResult> {
       if (a?.sessionId && a.folder) hook.remember(a.sessionId, a.folder);
       await openClaude(a?.sessionId);
+      // The extension reveals a panel that already shows the chat instead of opening a second one: the hub must know.
+      return { held: !!a?.sessionId && g.__agentHubHeldElsewhere?.(a.sessionId) === true };
     },
+    // 'current' without the patch: the hub then falls back to `close`, which disposes the whole panel.
+    endChat: async (sessionId: string): Promise<EndChatResult> => g.__agentHubEndChat ? g.__agentHubEndChat(sessionId) : 'current',
     async new(a: CmdArgs): Promise<void> {
       if (!a?.folder) throw new Error('new: folder is required');
       await hook.openNew(a.folder, () => openClaude(undefined));
