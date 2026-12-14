@@ -20,8 +20,9 @@ const DIFF_SCHEMES = ['_claude_vscode_fs_right', '_claude_fs_right'];
 // Close Open Files keeps chats and pending permission diffs (closing one rejects the edit; answered, it closes itself).
 const keepTab = (t: vscode.Tab) => isTab(t)
   || (t.input instanceof vscode.TabInputTextDiff && DIFF_SCHEMES.includes(t.input.modified.scheme));
-const openClaude = (sessionId: string | undefined) =>
-  vscode.commands.executeCommand('claude-vscode.editor.open', sessionId, undefined, undefined, undefined, undefined, { programmatic: 'pin-to-panel' });
+// The third argument is the column: without one Claude starts (and locks) a group of its own when no group holds only its tabs.
+const openClaude = (sessionId: string | undefined, column: number | undefined) =>
+  vscode.commands.executeCommand('claude-vscode.editor.open', sessionId, undefined, column, undefined, undefined, { programmatic: 'pin-to-panel' });
 
 export function createClaudeAgent(d: {
   noFolder: string;
@@ -29,6 +30,8 @@ export function createClaudeAgent(d: {
   report(sessionId?: string): void;
   /** The patched open_file request hands file links here (file, line, the chat's folder, raw link, session id). */
   openFile(file: unknown, line: unknown, folder: unknown, raw: unknown, sessionId: unknown): void;
+  /** The group that holds the chats (of either agent), if any. */
+  chatColumn(): number | undefined;
   /** The patched extension reports a panel's chat switch (the chat it left, whether that still runs). */
   panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void;
   /** The patched extension reports a pick of a chat that is open in another panel. */
@@ -58,7 +61,7 @@ export function createClaudeAgent(d: {
   return {
     async open(a: CmdArgs): Promise<OpenResult> {
       if (a?.sessionId && a.folder) hook.remember(a.sessionId, a.folder);
-      await openClaude(a?.sessionId);
+      await openClaude(a?.sessionId, d.chatColumn());
       // The extension reveals a panel that already shows the chat instead of opening a second one: the hub must know.
       return { held: !!a?.sessionId && g.__agentHubHeldElsewhere?.(a.sessionId) === true };
     },
@@ -66,7 +69,7 @@ export function createClaudeAgent(d: {
     endChat: async (sessionId: string): Promise<EndChatResult> => g.__agentHubEndChat ? g.__agentHubEndChat(sessionId) : 'current',
     async new(a: CmdArgs): Promise<void> {
       if (!a?.folder) throw new Error('new: folder is required');
-      await hook.openNew(a.folder, () => openClaude(undefined));
+      await hook.openNew(a.folder, () => openClaude(undefined, d.chatColumn()));
     },
     // Closes the chat's own panel (the session-panel patch), which ends its claude.exe like the tab's x.
     // Fallback when Claude has no panel bound to the id: open it, then close the focused column's tab.
@@ -77,7 +80,7 @@ export function createClaudeAgent(d: {
       const panelOf = (globalThis as { __agentHubPanel?: (s: string) => { dispose(): void } | undefined }).__agentHubPanel;
       let panel = panelOf?.(sessionId);
       if (!panel) {
-        await openClaude(sessionId);
+        await openClaude(sessionId, d.chatColumn());
         panel = panelOf?.(sessionId);
       }
       if (panel) {

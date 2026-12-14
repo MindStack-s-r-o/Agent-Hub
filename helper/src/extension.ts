@@ -29,8 +29,12 @@ export function activate(context: vscode.ExtensionContext): void {
     return;
   }
 
+  // One group holds every chat, so the hub shows one at a time: Claude would split one off beside a Codex tab, Codex opens in the active group.
+  const isChatTab = (t: vscode.Tab) => claude.isTab(t) || (t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor'));
+  const chatColumn = () => vscode.window.tabGroups.all.find((g) => g.tabs.some(isChatTab))?.viewColumn;
   const claude = createClaudeAgent({
     noFolder,
+    chatColumn,
     claudeDir: path.join(os.homedir(), '.claude'),
     report: (sessionId) => client.strayPanel(sessionId),
     openFile: (file, line, folder, raw, sessionId) => client.openFile(folder, file, line, raw, sessionId),
@@ -40,7 +44,10 @@ export function activate(context: vscode.ExtensionContext): void {
   // Codex's chats are editor tabs of its custom editor; the client has checked that its commands carry the ids they need.
   const codex = createCodexAgent({
     noFolder,
-    openWith: async (uri) => { await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse(uri), 'chatgpt.conversationEditor', { preview: false }); },
+    openWith: async (uri) => {
+      const viewColumn = chatColumn();
+      await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse(uri), 'chatgpt.conversationEditor', { preview: false, ...(viewColumn ? { viewColumn } : {}) });
+    },
     tabs: () => allTabs().flatMap((t) => (t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor')
       ? [{ uri: t.input.uri.toString(), close: async () => { await vscode.window.tabGroups.close(t); } }] : [])),
     extension: () => {
