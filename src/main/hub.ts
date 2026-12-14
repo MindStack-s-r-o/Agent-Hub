@@ -139,7 +139,7 @@ export class Hub extends EventEmitter {
   private recentOpens = new Map<string, number>(); // chat -> when the hub's open of it returned, until its panel's first report
   private promoted: string | null = null; // the chat New session last put on screen, until the screen moves elsewhere
   private codexLive = new Map<string, LiveStatus>(); // the helper's last agentLive: the Codex chats running in the editor (cleared when it goes)
-  private codexSeen = new Set<string>(); // every Codex id in any agentLive, or stopped by the hub, in this run (the writer-lock check reads it)
+  private codexSeen = new Set<string>(); // every Codex id in any agentLive, stopped by the hub, or open at Quit with no foreign lock, in this run (the writer-lock check reads it)
   private codexHad = new Map<string, number>(); // Codex id -> when the hub last had it: in a snapshot, opened or stopped (H4 waits CODEX_RECENT_MS after)
   private reloadOffered = false; // Codex's "Reload Editor" notice is shown once per hub session
 
@@ -191,6 +191,8 @@ export class Hub extends EventEmitter {
   restore(): Promise<void> {
     const open = this.d.state.state.sessions.filter((s) => s.open);
     for (const s of open) if (s.working && this.agentOf(s)) s.attention = true;
+    // Before the editor boots, so before its restored tab locks the thread (F31): a lock held now is someone else's, one held later is the hub's own.
+    for (const s of open) if (s.agent === 'codex' && this.d.codexLock(s.sessionId) !== 'held') this.codexSeen.add(s.sessionId);
     return this.reopenAll(lastOf(open.map((s) => s.sessionId), this.d.state.state.lastShown));
   }
 
@@ -450,7 +452,6 @@ export class Hub extends EventEmitter {
   async openChat(sessionId: string, agent?: 'codex', folder?: string): Promise<void> {
     if (agent === undefined) { if (this.holds(sessionId)) await this.selectSession(sessionId); return; }
     if (!this.holds(sessionId)) {
-      this.detached.delete(sessionId); // the user picked it on purpose: a detach no longer keeps it out
       const meta = await this.d.index.meta(sessionId, folder ?? '', 'codex') as CodexMeta | null; // null: a branch whose rollout is not written yet
       const cwd = folder ?? meta?.cwd;
       if (!cwd || !/^[A-Za-z]:[\\/]/.test(cwd)) return this.d.ui.notify('info', 'That chat could not be opened: its folder is unknown.');

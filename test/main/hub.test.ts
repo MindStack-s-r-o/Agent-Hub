@@ -2528,6 +2528,22 @@ describe('Codex chats', () => {
       expect(d.notes).toEqual([]);
     });
 
+    it('restore reopens the Codex chat shown at Quit, though the editor locked it after the first reopen, and a select right after does not refuse', async () => {
+      addCodex(C1);
+      state.update(S, { open: true }); state.update(C1, { open: true });
+      state.state.lastShown = C1;
+      // The editor's own restored tab resumes the thread while the Claude chat reopens: its app-server then holds the lock.
+      d.codexLock = vi.fn(() => (openedIds().length ? 'held' : 'absent'));
+      await hub.restore();
+      expect(openedIds()).toEqual([S, C1]);
+      expect(sess(C1)!.open).toBe(true);
+      expect(d.notes).toEqual([]);
+      embedded!.calls.length = 0;
+      expect(await hub.selectSession(C1)).toBe('opened'); // within the lock's ~60 s, before any snapshot names it
+      expect(openedIds()).toEqual([C1]);
+      expect(d.notes).toEqual([]);
+    });
+
     it('a chat in the snapshot opens without a holder check', async () => {
       addCodex(C1);
       await live(codexLive(C1));
@@ -2615,6 +2631,16 @@ describe('Codex chats', () => {
       expect(d.notes).toEqual(Array(2).fill('That chat could not be opened: its folder is unknown.'));
       expect(sess(C4)).toBeUndefined();
       expect(editorCalls()).toEqual([]);
+    });
+
+    it('Cancel on a detached full-access chat leaves it detached', async () => {
+      addCodex(C4);
+      await hub.detach(C4);
+      metaIs(meta({ fullAccess: true }));
+      d.ui.confirm = async () => 1;
+      await hub.openChat(C4, 'codex');
+      await hub.onChatStarted({ sessionId: C4, folder: OTHER }); // a detached id is adopted by nothing
+      expect(sess(C4)).toBeUndefined();
     });
 
     it('openChat adds a branch with no rollout yet in the folder the helper gave', async () => {
