@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import { CHAT_SELECTORS, chatCss, checkSelectors, END_LEFT_INS, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs, REQUIRED_LABELS } from '../../scripts/patches.mjs';
+import { CHAT_SELECTORS, chatCss, checkSelectors, END_LEFT_INS, PATCH_FILES, patchClaudeExtension, patcher, patchExtensionJs, patchPackageJson, patchWebviewJs, REQUIRED_SELECTORS } from '../../scripts/patches.mjs';
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 const FIXTURE = readFileSync('test/fixtures/claude-min-snippet.js', 'utf8');
@@ -497,7 +497,7 @@ describe('chat selectors', () => {
   it('hides only the New session button; the history button stays', () => {
     expect(CHAT_SELECTORS).toEqual(['button[aria-label="New session"]']);
     expect(chatCss(CHAT_SELECTORS)).not.toContain('Session history');
-    expect(REQUIRED_LABELS).toEqual(['Session history']);
+    expect(REQUIRED_SELECTORS).toEqual(['button[aria-label="Session history"]']);
   });
 
   it('reports selectors that no longer occur in the chat UI script', () => {
@@ -559,7 +559,7 @@ describe('patchClaudeExtension', () => {
     const dir = unpacked();
     try {
       writeFileSync(path.join(dir, 'webview', 'index.js'), WEB.replace('ariaLabel:"Session history"', 'ariaLabel:"History"'));
-      await expect(patchClaudeExtension(dir, { checkScript: () => undefined })).rejects.toThrow(/Session history/);
+      await expect(patchClaudeExtension(dir, { checkScript: () => undefined })).rejects.toThrow(/Required chat buttons not found.*Session history/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -587,7 +587,7 @@ describe.skipIf(!existsSync(VSIX))('pinned extension', () => {
       expect(`${pkg.publisher}.${pkg.name}-${pkg.version}-win32-x64`.toLowerCase()).toBe(CLAUDE_PIN.dir); // the folder vendor.json names
       expect(() => patchPackageJson(pkg)).not.toThrow();
       expect(checkSelectors(read('webview/index.js'), CHAT_SELECTORS)).toEqual([]);
-      expect(checkSelectors(read('webview/index.js'), REQUIRED_LABELS.map((l) => `button[aria-label="${l}"]`))).toEqual([]);
+      expect(checkSelectors(read('webview/index.js'), REQUIRED_SELECTORS)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

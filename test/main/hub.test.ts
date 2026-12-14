@@ -40,6 +40,7 @@ const conn = () => {
 // The editor commands only: the chat terminal's own helper calls have their tests in 'chat terminal'.
 const TERMINAL_CMDS = new Set(['terminal', 'showTerminal', 'closeTerminal', 'closeAllTerminals', 'restartTerminal', 'terminals']);
 const editorCalls = () => embedded!.calls.filter((c) => !TERMINAL_CMDS.has(c[0]));
+const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 const run = (pid: number, sessionId: string, cwd: string, status = 'idle', entrypoint: string | null = 'claude-vscode'): RunningSession =>
   ({ pid, sessionId, cwd, entrypoint, status, updatedAt: 0 });
 
@@ -362,7 +363,6 @@ describe('selectSession', () => {
 
 describe('after Reload editor', () => {
   const S3 = '33333333-3333-4333-8333-333333333333';
-  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('reopens every chat that was running, the one on screen last, without flags', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
@@ -626,7 +626,6 @@ describe('attention', () => {
 
 describe('quit and restore', () => {
   const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id)!;
-  const openedIds = () => editorCalls().filter((c) => c[0] === 'open').map((c) => (c[1] as { sessionId: string }).sessionId);
 
   it('restores open chats, lastShown last, flags the ones that were working, and leaves archived ones archived and stopped', async () => {
     state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
@@ -1487,7 +1486,6 @@ describe('chat terminal', () => {
     const leftOf = () => (hub as unknown as { left: Map<string, string> }).left;
     const showing = () => hub.view().showing;
     const saved = (id: string) => state.state.sessions.find((s) => s.sessionId === id);
-    const opens = () => sent('open').map((a) => (a as { sessionId: string }).sessionId);
     // Waits for whatever the editor queue holds now (a show queued by a capture).
     const settle = () => (hub as unknown as { serial(k: string, f: () => Promise<void>): Promise<void> }).serial('embedded', async () => {});
     // S on screen on pid 10, S2 live on pid 11 (adopted by the capture).
@@ -1792,16 +1790,16 @@ describe('chat terminal', () => {
       embedded!.calls.length = 0;
       expect(await hub.reloadEditor()).toBe('reloaded');
       await hub.reopenShowing();
-      expect(opens()).toEqual([S2]);
+      expect(openedIds()).toEqual([S2]);
       embedded!.calls.length = 0;
       await new Hub(d).restore();
-      expect(opens()).toEqual([S2]);
+      expect(openedIds()).toEqual([S2]);
     });
 
     it('openChat selects a held chat and ignores an unknown one', async () => {
       state.addSession({ sessionId: S2, cwd: CWD, origin: 'attached', agent: 'claude' });
       await hub.openChat(S2);
-      expect(opens()).toEqual([S2]);
+      expect(openedIds()).toEqual([S2]);
       expect(showing()).toEqual({ sessionId: S2 });
       embedded!.calls.length = 0;
       await hub.openChat(S4);

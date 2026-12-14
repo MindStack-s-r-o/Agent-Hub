@@ -78,7 +78,7 @@ export const PATCH_FILES = [fileURLToPath(import.meta.url)];
 export const CHAT_SELECTORS = ['button[aria-label="New session"]'];
 
 /** Buttons the hub leaves visible and relies on (Session history lists chats and the hub follows the panel switch); the build fails when one is gone. */
-export const REQUIRED_LABELS = ['Session history'];
+export const REQUIRED_SELECTORS = ['button[aria-label="Session history"]'];
 
 const count = (src, needle) => src.split(needle).length - 1;
 
@@ -298,8 +298,8 @@ export async function patchClaudeExtension(dir, { checkScript = (js) => new vm.S
   if (!webPatched.ok) throw new Error(`Chat UI patch did not fit: ${webPatched.missing.join(', ')}`);
   const missingSelectors = checkSelectors(webJs, CHAT_SELECTORS);
   if (missingSelectors.length) throw new Error(`Chat selectors not found in webview/index.js: ${missingSelectors.join(', ')}`);
-  const missingLabels = REQUIRED_LABELS.filter((l) => checkSelectors(webJs, [`button[aria-label="${l}"]`]).length);
-  if (missingLabels.length) throw new Error(`Required chat labels not found in webview/index.js: ${missingLabels.join(', ')}`);
+  const missingRequired = checkSelectors(webJs, REQUIRED_SELECTORS);
+  if (missingRequired.length) throw new Error(`Required chat buttons not found in webview/index.js: ${missingRequired.join(', ')}`);
   await fs.writeFile(path.join(webDir, 'index.js'), webPatched.out);
   for (const css of CHAT_CSS_FILES) await fs.appendFile(path.join(webDir, css), chatCss(CHAT_SELECTORS));
 
