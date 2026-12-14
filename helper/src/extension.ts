@@ -30,7 +30,8 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   // One group holds every chat, so the hub shows one at a time: Claude would split one off beside a Codex tab, Codex opens in the active group.
-  const isChatTab = (t: vscode.Tab) => claude.isTab(t) || (t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor'));
+  const isCodexChat = (t: vscode.Tab): t is vscode.Tab & { input: vscode.TabInputCustom } => t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor');
+  const isChatTab = (t: vscode.Tab) => claude.isTab(t) || isCodexChat(t);
   const chatColumn = () => vscode.window.tabGroups.all.find((g) => g.tabs.some(isChatTab))?.viewColumn;
   const claude = createClaudeAgent({
     noFolder,
@@ -48,8 +49,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const viewColumn = chatColumn();
       await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse(uri), 'chatgpt.conversationEditor', { preview: false, ...(viewColumn ? { viewColumn } : {}) });
     },
-    tabs: () => allTabs().flatMap((t) => (t.input instanceof vscode.TabInputCustom && t.input.viewType.includes('chatgpt.conversationEditor')
-      ? [{ uri: t.input.uri.toString(), close: async () => { await vscode.window.tabGroups.close(t); } }] : [])),
+    tabs: () => allTabs().filter(isCodexChat).map((t) => ({ uri: t.input.uri.toString(), close: async () => { await vscode.window.tabGroups.close(t); } })),
     extension: () => {
       const version = vscode.extensions.getExtension('openai.chatgpt')?.packageJSON?.version;
       return typeof version === 'string' ? { version } : undefined;

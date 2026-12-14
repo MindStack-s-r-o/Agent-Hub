@@ -15,7 +15,8 @@ const PROVIDER_ID = 'agent-hub';
 const PENDING_URI = 'openai-codex://route/extension/panel/new?agentHubPending=';
 const LOCAL_URI = 'openai-codex://route/local/';
 const MAX_LOADED_PAGES = 20;
-const BRANCHES = ['forkConversationFromLatest', 'forkConversationFromTurn'];
+// The manager calls the helper watches: what each one's answer means for the panel.
+const WATCHED = new Map([['startConversation', 'bind'], ['prewarmConversation', 'prewarm'], ['forkConversationFromLatest', 'branch'], ['forkConversationFromTurn', 'branch']]);
 /** The webview's go-to-thread path: the thread id, then at most a query or fragment. */
 const LOCAL_PATH = /^\/local\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i;
 
@@ -118,10 +119,11 @@ export function createCodexAgent(d: CodexDeps) {
   // A raw thread/unsubscribe leaves Codex's cache saying the thread is resumed: a tab opened on it later never resumes it, and
   // once the app-server unloads the thread (about a minute on) that tab cannot send. Codex's own discard interrupts, unsubscribes
   // and forgets the thread, so the next tab resumes it. The raw request stays for a host without it.
-  const discards = () => typeof views?.hostedManager?.manager?.discardConversationFromCache === 'function';
+  const discarder = () => (typeof views?.hostedManager?.manager?.discardConversationFromCache === 'function' ? views.hostedManager.manager : undefined);
   async function release(id: string): Promise<boolean> {
-    if (discards()) {
-      try { await views!.hostedManager.manager.discardConversationFromCache(id); return true; } catch { d.log('discard failed'); }
+    const m = discarder();
+    if (m) {
+      try { await m.discardConversationFromCache(id); return true; } catch { d.log('discard failed'); }
     }
     return await request('thread/unsubscribe', { threadId: id }) !== undefined;
   }
@@ -176,11 +178,12 @@ export function createCodexAgent(d: CodexDeps) {
       get(target, prop) {
         const v = Reflect.get(target, prop); // the target as `this`: getters read private fields
         if (typeof v !== 'function') return v;
-        if (prop !== 'startConversation' && prop !== 'prewarmConversation' && !BRANCHES.includes(prop as string)) return v.bind(target);
+        const kind = typeof prop === 'string' ? WATCHED.get(prop) : undefined;
+        if (!kind) return v.bind(target);
         return async (params: Any | undefined, ...rest: unknown[]) => {
           const res = await v.call(target, params, ...rest);
-          if (prop === 'startConversation') guard('bind', () => bind(webview, params, res));
-          else if (prop !== 'prewarmConversation') guard('branch', () => branched(webview, res));
+          if (kind === 'bind') guard('bind', () => bind(webview, params, res));
+          else if (kind === 'branch') guard('branch', () => branched(webview, res));
           else if (typeof params?.cwd === 'string' && folderKey(params.cwd) !== folderKey(folderOf(webview))) d.log('cwd differs from the panel folder');
           return res;
         };
@@ -264,15 +267,16 @@ export function createCodexAgent(d: CodexDeps) {
         } else if (method === 'thread/closed') {
           threads.delete(id);
           turns.delete(id);
-        } else if (!threads.has(id)) {
-          // A tab resumed a thread Codex unloaded (a reopen after Stop races the unload): list it again.
-          const s = method === 'thread/status/changed' && panelOfThread(id) ? statusOf(p?.status) : undefined;
-          if (!s || s === 'gone') return; // a thread it never saw start
-          threads.set(id, { status: s });
         } else if (method === 'thread/status/changed') {
           const s = statusOf(p?.status);
           if (!s) return;
-          if (s === 'gone') { threads.delete(id); turns.delete(id); } else threads.get(id)!.status = s;
+          if (!threads.has(id)) {
+            // A tab resumed a thread Codex unloaded (a reopen after Stop races the unload): list it again.
+            if (s === 'gone' || !panelOfThread(id)) return; // else a thread it never saw start
+            threads.set(id, { status: s });
+          } else if (s === 'gone') { threads.delete(id); turns.delete(id); } else threads.get(id)!.status = s;
+        } else if (!threads.has(id)) {
+          return; // a thread it never saw start
         } else if (method === 'turn/started') {
           if (typeof p?.turn?.id === 'string') turns.set(id, p.turn.id);
           dropped.delete(id);
@@ -398,7 +402,7 @@ export function createCodexAgent(d: CodexDeps) {
     async close(sessionId: string): Promise<number> {
       let did = 0;
       const closeTab = async () => { const tab = tabFor(sessionId); if (tab) { await tab.close(); did = 1; } };
-      const viaCodex = conn !== undefined && discards();
+      const viaCodex = conn !== undefined && discarder() !== undefined;
       if (viaCodex) await closeTab(); // first: no view watches its conversation go
       if (conn) {
         // Also with the discard: Codex interrupts only a turn its cache still sees, and a failed discard interrupts nothing.
