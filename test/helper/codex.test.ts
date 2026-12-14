@@ -318,6 +318,33 @@ describe('threads', () => {
     expect(lastLive(h)[0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
   });
 
+  it('a row opened by the hub whose panel is disposed before the thread ever loaded leaves the snapshot', async () => {
+    const h = setup();
+    h.register();
+    const disposers: (() => void)[] = [];
+    const p = { webview: {}, onDidDispose: (f: () => void) => { disposers.push(f); } };
+    await h.codex.open(T1, A);
+    h.codex.hooks.editor(uri(localUri(T1)), p);
+    await h.advance();
+    expect(lastLive(h)[0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
+    disposers[0]();
+    await h.advance();
+    expect(lastLive(h)[0]).toEqual([]);
+  });
+
+  it('a row whose thread did load stays in the snapshot when its panel is disposed', async () => {
+    const h = setup();
+    h.register();
+    const disposers: (() => void)[] = [];
+    const p = { webview: {}, onDidDispose: (f: () => void) => { disposers.push(f); } };
+    await h.codex.open(T1, A);
+    h.codex.hooks.editor(uri(localUri(T1)), p);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'idle' } });
+    disposers[0]();
+    await h.advance();
+    expect(lastLive(h)[0].map((t: { id: string }) => t.id)).toEqual([T1]);
+  });
+
   it('turn/started brings a dropped thread back', async () => {
     const h = setup();
     h.register();
@@ -413,6 +440,7 @@ describe('hello', () => {
     h.tabs.length = 0;
     h.tabs.push(t);
     await h.codex.onHello();
+    await h.advance(0); // the loaded-thread cleanup runs after onHello returns
     expect(t.close).toHaveBeenCalledTimes(1);
     expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}], ['thread/unsubscribe', { threadId: T1 }]]);
   });
@@ -422,7 +450,40 @@ describe('hello', () => {
     h.register();
     h.conn.request.mockResolvedValue({ id: 1, error: { code: -32000, message: 'no' } });
     await h.codex.onHello();
+    await h.advance(0);
     expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}]]);
+  });
+
+  it('onHello returns once the tabs are closed, even when thread/loaded/list never answers', async () => {
+    const h = setup();
+    h.register();
+    const t = tab(localUri(T3));
+    h.tabs.push(t);
+    h.conn.request.mockImplementation(() => new Promise(() => { /* the app-server hangs */ }));
+    const done = vi.fn();
+    void h.codex.onHello().then(done);
+    await h.advance(0);
+    expect(done).toHaveBeenCalled();
+    expect(t.close).toHaveBeenCalled();
+    expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}]]);
+  });
+
+  it('the cleanup after onHello returned still unsubscribes what the list names, one thread at a time', async () => {
+    const h = setup();
+    h.register();
+    h.loaded.push(T1, T2);
+    let release!: () => void;
+    h.conn.request.mockImplementation(async (method: string) => {
+      if (method === 'thread/loaded/list') return { id: 1, result: { data: [T1, T2], nextCursor: null } };
+      if (method === 'thread/unsubscribe' && !release) await new Promise<void>((r) => { release = r; });
+      return { id: 1, result: {} };
+    });
+    await h.codex.onHello();
+    await h.advance(0);
+    expect(h.conn.request.mock.calls.map((c) => c[0])).toEqual(['thread/loaded/list', 'thread/unsubscribe']);
+    release();
+    await h.advance(0);
+    expect(h.conn.request.mock.calls.map((c) => (c[1] as { threadId?: string }).threadId)).toEqual([undefined, T1, T2]);
   });
 
   it('onHello does nothing to Codex when it never activated', async () => {
@@ -541,6 +602,14 @@ describe('C4 refuse', () => {
       expect(nav(h, { path: `/local/${T1.toUpperCase()}#frag` })).toBe(true);
       expect(h.client.openChat).toHaveBeenLastCalledWith(T1, 'codex', undefined);
       expect(h.client.refusedOpen).not.toHaveBeenCalled();
+    });
+
+    it.each([['a UNC path', String.raw`\\server\share`], ['a POSIX path', '/home/x'], ['one over MAX_CWD', 'C:/' + 'x'.repeat(1030)]])('a thread with %s goes without a folder, so the hub answers with its notice', async (_what, cwd) => {
+      const h = setup();
+      h.register();
+      h.notify('thread/started', { thread: { id: T2, cwd } });
+      expect(nav(h, { path: `/local/${T2}` })).toBe(true);
+      expect(h.client.openChat).toHaveBeenCalledWith(T2, 'codex', undefined);
     });
 
     it("a branch's navigate carries the cwd its thread/started reported", async () => {

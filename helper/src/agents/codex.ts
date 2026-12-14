@@ -2,8 +2,9 @@
 // Never log a request, a result or a notification's params (they carry paths, prompts and account replies): names, ids, counts only.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { isUuid, MAX_ERROR, type AgentStatus, type LiveStatus, type LiveThread } from '../../../src/shared/protocol.js';
+import { isUuid, MAX_CWD, MAX_ERROR, type AgentStatus, type LiveStatus, type LiveThread } from '../../../src/shared/protocol.js';
 import { folderKey } from '../../../src/shared/paths.js';
+import { isDrivePath } from '../paths.js';
 import type { createHelperClient } from '../client.js';
 
 export const PANEL_TIMEOUT_MS = 10_000;
@@ -71,6 +72,7 @@ export function createCodexAgent(d: CodexDeps) {
   const turns = new Map<string, string>();
   const ephemeral = new Set<string>();
   const dropped = new Set<string>(); // stopped: out of every snapshot until open() or a new turn
+  const placeholders = new Set<string>(); // open() rows whose thread has not reported yet: left out once their panel is gone
 
   const guard = (what: string, f: () => void) => { try { f(); } catch { d.log(what + ' failed'); } };
   const pushStatus = () => guard('agentStatus', () => d.client.agentStatus([d.claudeStatus(), status()]));
@@ -217,6 +219,7 @@ export function createCodexAgent(d: CodexDeps) {
         const p = params as Any | undefined;
         const id: unknown = p?.threadId ?? p?.thread?.id;
         if (typeof id !== 'string') return;
+        placeholders.delete(id); // Codex knows the thread
         if (method === 'thread/started') {
           if (p?.thread?.ephemeral === true) { ephemeral.add(id); threads.delete(id); return; }
           const prev = threads.get(id);
@@ -253,6 +256,25 @@ export function createCodexAgent(d: CodexDeps) {
     return tabs.length;
   }
 
+  // The threads the editor's restored tabs loaded: not the hub's, so unloaded (a thread the hub opened since is skipped, checked per id).
+  async function unloadStale(): Promise<void> {
+    let cursor: string | null | undefined;
+    let n = 0;
+    for (let page = 0; page < MAX_LOADED_PAGES; page++) {
+      const r = await request('thread/loaded/list', cursor ? { cursor } : {}) as { data?: unknown; nextCursor?: unknown } | undefined;
+      for (const id of Array.isArray(r?.data) ? r.data : []) {
+        if (typeof id !== 'string' || hubPlaced(id)) continue;
+        await request('thread/unsubscribe', { threadId: id });
+        dropped.add(id);
+        n++;
+      }
+      cursor = typeof r?.nextCursor === 'string' ? r.nextCursor : undefined;
+      if (!cursor) break;
+    }
+    d.log(`onHello unsubscribed ${n} threads`);
+    if (n) scheduleLive();
+  }
+
   return {
     hooks: {
       register({ connection }: { connection: Connection; views: unknown }): void {
@@ -285,7 +307,12 @@ export function createCodexAgent(d: CodexDeps) {
         } else if (isUuid(localId) && opened.has(localId)) {
           Object.assign(p, { kind: 'local', folder: opened.get(localId), threadId: localId });
         }
-        panel.onDidDispose?.(() => { if (panels.get(webview) === p) { panels.delete(webview); scheduleLive(); } });
+        panel.onDidDispose?.(() => {
+          if (panels.get(webview) !== p) return;
+          panels.delete(webview);
+          if (p.threadId && placeholders.has(p.threadId) && !panelOfThread(p.threadId)) { threads.delete(p.threadId); placeholders.delete(p.threadId); }
+          scheduleLive();
+        });
         stray(p);
         scheduleLive();
         if (!conn && !failure) registerTimer ??= setTimeout(() => { if (!conn) fail("Codex started without the hub's hooks", false); }, REGISTER_TIMEOUT_MS);
@@ -296,7 +323,8 @@ export function createCodexAgent(d: CodexDeps) {
           // Recent chats, a branch and the fork offer all land here: the hub opens the thread (D47); the current tab stays whatever `replaceCurrentEditor` says.
           const id = typeof m.path === 'string' ? LOCAL_PATH.exec(m.path)?.[1]?.toLowerCase() : undefined;
           if (id === undefined) { d.log('refused ' + m.type); guard('refusedOpen', () => d.client.refusedOpen()); return true; }
-          const folder = threads.get(id)?.cwd ?? opened.get(id);
+          const known = threads.get(id)?.cwd ?? opened.get(id);
+          const folder = isDrivePath(known) && known.length <= MAX_CWD ? known : undefined; // the client drops a whole openChat the hub would reject
           d.log(`${m.type} to a thread, folder ${folder ? 'known' : 'unknown'}`);
           guard('openChat', () => d.client.openChat(id, 'codex', folder));
         }
@@ -322,7 +350,7 @@ export function createCodexAgent(d: CodexDeps) {
     async open(sessionId: string, folder: string): Promise<void> {
       opened.set(sessionId, folder);
       dropped.delete(sessionId);
-      if (!threads.has(sessionId)) threads.set(sessionId, { status: 'idle' });
+      if (!threads.has(sessionId)) { threads.set(sessionId, { status: 'idle' }); placeholders.add(sessionId); }
       scheduleLive();
       await d.openWith(tabFor(sessionId)?.uri ?? LOCAL_URI + sessionId);
     },
@@ -344,25 +372,11 @@ export function createCodexAgent(d: CodexDeps) {
     closeTabs,
 
     // Restored tabs and the threads they loaded are not the hub's: clear them (spec step 8). Never activates Codex.
+    // Only the tabs are awaited: the client holds every command until this returns and the app-server's requests have no time limit.
     async onHello(): Promise<void> {
       await closeTabs();
       hello = true;
-      if (!conn) return;
-      let cursor: string | null | undefined;
-      let n = 0;
-      for (let page = 0; page < MAX_LOADED_PAGES; page++) {
-        const r = await request('thread/loaded/list', cursor ? { cursor } : {}) as { data?: unknown; nextCursor?: unknown } | undefined;
-        for (const id of Array.isArray(r?.data) ? r.data : []) {
-          if (typeof id !== 'string' || hubPlaced(id)) continue;
-          await request('thread/unsubscribe', { threadId: id });
-          dropped.add(id);
-          n++;
-        }
-        cursor = typeof r?.nextCursor === 'string' ? r.nextCursor : undefined;
-        if (!cursor) break;
-      }
-      d.log(`onHello unsubscribed ${n} threads`);
-      if (n) scheduleLive();
+      if (conn) void unloadStale().catch(() => d.log('onHello cleanup failed'));
     },
 
     status,

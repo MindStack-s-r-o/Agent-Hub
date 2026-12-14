@@ -6,6 +6,7 @@ import { createHelperClient } from './client.js';
 import { createClaudeAgent } from './agents/claude.js';
 import { createCodexAgent, isCodexTabInput } from './agents/codex.js';
 import { createTerminals } from './terminals.js';
+import { settleEach } from './settle.js';
 import type { AgentStatus, CmdArgs } from '../../src/shared/protocol.js';
 
 const allTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs);
@@ -112,8 +113,8 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.commands.executeCommand('workbench.action.closePanel');
         await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
         terminals.closeAll(); // terminals revived after a reload or crash
-        await claude.closeAll();
-        await codex.onHello(); // closes the restored Codex tabs and unloads the threads they loaded
+        // Each on its own: Claude's failure must not skip Codex's tabs (its thread cleanup then runs in the background).
+        await settleEach([() => claude.closeAll(), () => codex.onHello()], (e) => console.error('agent-hub-helper: window cleanup step failed:', e));
       })().catch((e) => console.error('agent-hub-helper: window cleanup failed:', e));
     },
   });
