@@ -572,7 +572,8 @@ async function start(): Promise<void> {
   if (quitting) return;
   // The server runs the extensions where vendor/ put them (the install folder; the repo in development) and writes its
   // extensions.json there. An update replaces the whole folder, so that file never outlives a version.
-  const extensionsDir = path.join(vendorDir, 'extensions');
+  // The end-to-end test runs its own folder (the helper and a fake Codex); never in an installed app.
+  const extensionsDir = (!app.isPackaged && process.env.AGENT_HUB_E2E_EXTENSIONS) || path.join(vendorDir, 'extensions');
   const logFile = path.join(dataDir, 'serve.log');
   // The extension host inherits the server's environment: that is how the bridge learns where the hub listens (no file).
   // AGENT_HUB_NO_FOLDER: the empty folder the patched extension gives chats the hub did not place; the bridge refuses to run without it.
