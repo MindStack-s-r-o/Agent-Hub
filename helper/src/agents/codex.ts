@@ -401,8 +401,9 @@ export function createCodexAgent(d: CodexDeps) {
       const viaCodex = conn !== undefined && discards();
       if (viaCodex) await closeTab(); // first: no view watches its conversation go
       if (conn) {
+        // Also with the discard: Codex interrupts only a turn its cache still sees, and a failed discard interrupts nothing.
         const turnId = turns.get(sessionId);
-        if (!viaCodex && turnId && await request('turn/interrupt', { threadId: sessionId, turnId }) !== undefined) did = 1;
+        if (turnId && await request('turn/interrupt', { threadId: sessionId, turnId }) !== undefined) did = 1;
         if (await release(sessionId)) did = 1;
         dropped.add(sessionId);
         pushLive();

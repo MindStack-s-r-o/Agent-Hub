@@ -2337,13 +2337,16 @@ describe('Codex chats', () => {
   });
 
   it('chatStarted with branchOf adds the branch in its folder and puts it on screen when the chat it left was there', async () => {
-    addCodex(C1, 'C:\Repos\Other');
-    await live(codexLive(C1, 'idle', 'C:\Repos\Other'));
+    addCodex(C1, 'C:\\Repos\\Other');
+    await live(codexLive(C1, 'idle', 'C:\\Repos\\Other'));
     expect(await hub.selectSession(C1)).toBe('opened');
-    await hub.onChatStarted({ sessionId: C2, folder: 'C:\Repos\Other', branchOf: C1 });
-    expect(sess(C2)).toMatchObject({ cwd: 'C:\Repos\Other', origin: 'created', agent: 'codex' });
+    embedded!.calls.length = 0;
+    await hub.onChatStarted({ sessionId: C2, folder: 'C:\\Repos\\Other', branchOf: C1 });
+    expect(sess(C2)).toMatchObject({ cwd: 'C:\\Repos\\Other', origin: 'created', agent: 'codex' });
     expect(sess(C1)).toBeDefined();
-    expect(hub.view().showing).toEqual({ sessionId: C2 });
+    await vi.waitFor(() => expect(hub.view().showing).toEqual({ sessionId: C2 }));
+    expect(state.state.lastShown).toBe(C2); // a restart brings the branch back on screen, not the chat it left
+    expect(embedded!.calls.filter((c) => c[0] === 'showTerminal')).toEqual([['showTerminal', { sessionId: C2, visible: true }]]);
     await hub.onChatStarted({ sessionId: C3, folder: CWD, branchOf: C1 }); // its tab is not on screen: the screen stays
     expect(sess(C3)).toMatchObject({ cwd: CWD });
     expect(hub.view().showing).toEqual({ sessionId: C2 });

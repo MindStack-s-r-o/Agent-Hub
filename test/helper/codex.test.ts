@@ -418,7 +418,7 @@ describe('stop and open', () => {
     expect(h.openWith).toHaveBeenLastCalledWith(newUri(P1));
   });
 
-  it("close goes through Codex's own discard when the host offers it: the tab closes first, then the thread is released", async () => {
+  it("close goes through Codex's own discard when the host offers it: the tab closes first, a running turn is interrupted, then the thread is released", async () => {
     const h = setup();
     h.register(h.conn, h.codexViews);
     h.notify('thread/started', { thread: { id: T1, cwd: A } });
@@ -427,19 +427,21 @@ describe('stop and open', () => {
     const t = { uri: localUri(T1), close: vi.fn(async () => { order.push('tab'); }) };
     h.tabs.push(t);
     h.discard.mockImplementation(async (id: string) => { order.push('discard ' + id); });
+    h.conn.request.mockImplementation(async (m: string) => { order.push(m); return { id: 1, result: {} }; });
     await expect(h.codex.close(T1)).resolves.toBe(1);
-    expect(order).toEqual(['tab', 'discard ' + T1]);
-    expect(h.conn.request).not.toHaveBeenCalled(); // Codex interrupts and unsubscribes itself, and forgets the thread
+    // Codex interrupts only a turn its cache still sees, so the helper interrupts the one it knows; Codex unsubscribes and forgets.
+    expect(order).toEqual(['tab', 'turn/interrupt', 'discard ' + T1]);
     expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
   });
 
-  it('close falls back to the requests when the discard fails, and logs no error body', async () => {
+  it('close falls back to the requests when the discard fails, still interrupting a running turn, and logs no error body', async () => {
     const h = setup();
     h.register(h.conn, h.codexViews);
     h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.notify('turn/started', { threadId: T1, turn: { id: 'turn-1' } });
     h.discard.mockRejectedValue(new Error('SENTINEL-discard'));
     await expect(h.codex.close(T1)).resolves.toBe(1);
-    expect(h.conn.request.mock.calls).toEqual([['thread/unsubscribe', { threadId: T1 }]]);
+    expect(h.conn.request.mock.calls).toEqual([['turn/interrupt', { threadId: T1, turnId: 'turn-1' }], ['thread/unsubscribe', { threadId: T1 }]]);
     expect(h.log).toHaveBeenCalledWith('discard failed');
     expect(JSON.stringify(h.log.mock.calls)).not.toContain('SENTINEL');
   });

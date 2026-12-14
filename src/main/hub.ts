@@ -572,9 +572,9 @@ export class Hub extends EventEmitter {
     } else if (!this.holds(sessionId)) {
       this.d.state.addSession({ sessionId, cwd: folder, origin: 'created', agent: 'codex' }); // the helper reports hub panels only
     }
-    // Branch in new chat: the tab that showed `branchOf` shows the branch now, and the screen follows it.
-    if (branchOf !== undefined && this.showing.sessionId === branchOf && this.holds(sessionId)) { this.showing = { sessionId }; this.emit('changed'); }
     await this.commit();
+    // Branch in new chat: the tab that showed `branchOf` shows the branch now, and the screen follows it (if it showed that chat).
+    if (branchOf !== undefined && this.holds(sessionId)) await this.showHeld(sessionId, { sessionId: branchOf });
   }
 
   /** The editor's helper went or was replaced: no Codex chat runs in it any more, and a new helper closes every Codex tab. */
