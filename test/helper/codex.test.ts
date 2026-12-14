@@ -483,7 +483,7 @@ describe('hello', () => {
     expect(h.conn.request.mock.calls.map((c) => c[0])).toEqual(['thread/loaded/list', 'thread/unsubscribe']);
     release();
     await h.advance(0);
-    expect(h.conn.request.mock.calls.map((c) => (c[1] as { threadId?: string }).threadId)).toEqual([undefined, T1, T2]);
+    expect(h.conn.request.mock.calls.map((c) => (c as unknown as [string, { threadId?: string }?])[1]?.threadId)).toEqual([undefined, T1, T2]);
   });
 
   it('onHello does nothing to Codex when it never activated', async () => {
