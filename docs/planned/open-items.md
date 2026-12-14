@@ -74,9 +74,7 @@ which an automated run doesn't have:
 ## Planned
 
 - **Codex sessions** (design: `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`, milestones M0–M5).
-  - **Release held until M3 ships** (owner, 2026-12-14): the installer already carries Codex (D42, about 500 MB), so no
-    release is made until Codex chats are in it. Bump `version` in `package.json` with M3, not before.
-  - **Release notes of the version that enables Codex** (the Release workflow's description is GitHub's list of merged pull
+  - **Release notes of 0.1.12, the version that enables Codex** (the release held since 0.1.11, owner 2026-12-14) (the Release workflow's description is GitHub's list of merged pull
     requests under an install header, `.github/workflows/release.yml`; this repository has no CHANGELOG or release-notes
     file, so add the line to that draft before publishing): "An older hub reading the same state.json sends Codex chats to
     Claude." (spec, "Availability", older hubs).
