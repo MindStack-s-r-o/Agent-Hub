@@ -39,6 +39,21 @@ Update** or the next time you quit.
 To uninstall: Windows Settings → Apps → **MindStack Agent Hub**. Your hub data in `%APPDATA%\Agent Hub` stays;
 delete it by hand if you want. Your chats in `~\.claude` and `~\.codex` are never touched.
 
+## Using it
+
+- **New Session** (Ctrl+N): pick a workspace folder and an agent, **Claude Code** or **Codex**. An agent that can't
+  start says why on its card. Model, effort and permissions are set in the chat itself.
+- **Attach Existing Chats**: pick chats you already have, from VS Code or the CLI, to add them to the list.
+- Each row shows its chat's state: Working, Needs you, Idle, Error or Stopped. Click a row to switch; the other chats
+  keep running. A row's menu has **Stop** (ends what the chat is doing; it reopens when you select it), **Archive**,
+  **Detach** (out of the hub, still on disk) and **Open Terminal** (Ctrl+`, in the chat's folder).
+- Chats open when you quit reopen at the next start, with the one you were on in front.
+- Inside a chat, the agent's own chat history works: a chat you pick there opens as a hub chat. In Codex, **Branch in new
+  chat** gives the branch its own row, and the chat it came from reads Stopped. Codex's own **New chat** button is hidden:
+  start chats with New Session, so the hub knows their folder.
+- If Codex isn't signed in yet, its chat asks you to sign in. Codex may also ask to finish its Windows sandbox setup once
+  (see [Known limitations](#known-limitations)).
+
 ## How it works
 
 The hub runs the bundled, version-locked VSCodium web server (with the Claude and Codex extensions) on `127.0.0.1` and
