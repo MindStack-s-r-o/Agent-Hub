@@ -490,7 +490,8 @@ counterpart. Without the hub, a pick of a thread already open in a hub tab whose
   1. C3, through the connection the activation splice registered: `connection.request("turn/interrupt", {threadId,
      turnId})` if a turn is active (`turnId` from `turn/started`), then `connection.request("thread/unsubscribe",
      {threadId})`. As built: Codex's own `discardConversationFromCache` (on the manager the activation splice hands over)
-     does both and also evicts its cached copy, so a reopened tab resumes; the bare requests are the fallback. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
+     does both and also evicts its cached copy, so a reopened tab resumes; the helper still sends `turn/interrupt` for the turn it
+     saw start (Codex interrupts only a turn its cache sees), and a bare `thread/unsubscribe` is the fallback. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
      unsubscribe leaves the thread loaded with its lock (F31, see "Handover");
   2. dispose the chat's panel, found in `views.editorPanels` by its document URI;
   3. fallback: close the tab whose input is `TabInputCustom` with viewType `chatgpt.conversationEditor` and a `uri.path`

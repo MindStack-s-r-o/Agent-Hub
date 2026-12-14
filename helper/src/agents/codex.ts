@@ -16,7 +16,7 @@ const PENDING_URI = 'openai-codex://route/extension/panel/new?agentHubPending=';
 const LOCAL_URI = 'openai-codex://route/local/';
 const MAX_LOADED_PAGES = 20;
 // The manager calls the helper watches: what each one's answer means for the panel.
-const WATCHED = new Map([['startConversation', 'bind'], ['prewarmConversation', 'prewarm'], ['forkConversationFromLatest', 'branch'], ['forkConversationFromTurn', 'branch']]);
+const WATCHED = new Map<string, 'bind' | 'prewarm' | 'branch'>([['startConversation', 'bind'], ['prewarmConversation', 'prewarm'], ['forkConversationFromLatest', 'branch'], ['forkConversationFromTurn', 'branch']]);
 /** The webview's go-to-thread path: the thread id, then at most a query or fragment. */
 const LOCAL_PATH = /^\/local\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i;
 

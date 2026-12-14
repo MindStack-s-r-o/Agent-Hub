@@ -77,7 +77,8 @@ helper closes its tab,
 found by its document URI or its `/local/<id>`, then drops the thread through Codex's own `discardConversationFromCache`, which
 interrupts a running turn, unsubscribes the thread and evicts Codex's cached copy, so reopening the chat resumes it (a bare
 `thread/unsubscribe` left the cache saying "resumed", and the next send went to a thread the app-server had unloaded). A Codex
-build without it falls back to `turn/interrupt` and `thread/unsubscribe`. The thread then stays loaded in the app-server for about 60 s (observed
+build without it falls back to `thread/unsubscribe`. Either way the helper first sends `turn/interrupt` for the turn it saw start:
+Codex's discard interrupts only a turn its own cache still sees (and ignores a failed interrupt). The thread then stays loaded in the app-server for about 60 s (observed
 on Windows) and keeps its writer lock, so a `codex resume` of it elsewhere fails until Codex reports it closed; closing a
 Codex tab alone stops nothing. "Open it, then close the active tab" closed
 another chat: the open resolves before the tab is revealed. Only when no panel is bound to the id does Stop still open the chat
