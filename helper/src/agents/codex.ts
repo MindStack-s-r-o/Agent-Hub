@@ -15,6 +15,7 @@ const PROVIDER_ID = 'agent-hub';
 const PENDING_URI = 'openai-codex://route/extension/panel/new?agentHubPending=';
 const LOCAL_URI = 'openai-codex://route/local/';
 const MAX_LOADED_PAGES = 20;
+const BRANCHES = ['forkConversationFromLatest', 'forkConversationFromTurn'];
 /** The webview's go-to-thread path: the thread id, then at most a query or fragment. */
 const LOCAL_PATH = /^\/local\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i;
 
@@ -64,6 +65,8 @@ export function createCodexAgent(d: CodexDeps) {
   let failure: { error: string; canReload: boolean } | undefined;
   let registerTimer: ReturnType<typeof setTimeout> | undefined;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  let views: Any | undefined; // the host's views (register): its hostedManager.manager is Codex's own conversation store
+  let tabSeq = 0;
 
   const panels = new Map<object, Panel>(); // by webview: after a `replaces` the tab URI still names the old thread
   const pendings = new Map<string, { folder: string; resolve(): void }>();
@@ -112,6 +115,17 @@ export function createCodexAgent(d: CodexDeps) {
   }
   const scheduleLive = () => { liveTimer ??= setTimeout(pushLive, LIVE_DEBOUNCE_MS); };
 
+  // A raw thread/unsubscribe leaves Codex's cache saying the thread is resumed: a tab opened on it later never resumes it, and
+  // once the app-server unloads the thread (about a minute on) that tab cannot send. Codex's own discard interrupts, unsubscribes
+  // and forgets the thread, so the next tab resumes it. The raw request stays for a host without it.
+  const discards = () => typeof views?.hostedManager?.manager?.discardConversationFromCache === 'function';
+  async function release(id: string): Promise<boolean> {
+    if (discards()) {
+      try { await views!.hostedManager.manager.discardConversationFromCache(id); return true; } catch { d.log('discard failed'); }
+    }
+    return await request('thread/unsubscribe', { threadId: id }) !== undefined;
+  }
+
   const stray = (p: Panel) => {
     if (!hello || p.kind !== 'stray' || p.reported) return;
     p.reported = true;
@@ -137,16 +151,36 @@ export function createCodexAgent(d: CodexDeps) {
     scheduleLive();
   }
 
+  // Branch in new chat: Codex shows the branch in the same tab (it asks for no new tab here), so the panel and the hub follow
+  // it. The chat it left is released like a Stop, unless it still works: then it finishes and stays listed.
+  function branched(webview: object, res: Any | undefined) {
+    const p = panels.get(webview);
+    const id = res?.conversationId;
+    const left = p?.threadId;
+    if (typeof id !== 'string' || !p?.folder || p.kind === 'stray' || !left || left === id || ephemeral.has(id)) return;
+    p.threadId = id;
+    if (!threads.has(id)) threads.set(id, { status: 'idle' });
+    d.log('chat branched');
+    d.client.chatStarted({ sessionId: id, folder: p.folder, branchOf: left });
+    const s = threads.get(left)?.status;
+    if (s !== 'busy' && s !== 'waiting') {
+      dropped.add(left);
+      void release(left).then(scheduleLive);
+    }
+    scheduleLive();
+  }
+
   // C2: a manager per panel over the shared one (never patch the shared object: every chat would bind to the last panel).
   function wrapManager(webview: object, manager: Any): Any {
     return new Proxy(manager, {
       get(target, prop) {
         const v = Reflect.get(target, prop); // the target as `this`: getters read private fields
         if (typeof v !== 'function') return v;
-        if (prop !== 'startConversation' && prop !== 'prewarmConversation') return v.bind(target);
+        if (prop !== 'startConversation' && prop !== 'prewarmConversation' && !BRANCHES.includes(prop as string)) return v.bind(target);
         return async (params: Any | undefined, ...rest: unknown[]) => {
           const res = await v.call(target, params, ...rest);
           if (prop === 'startConversation') guard('bind', () => bind(webview, params, res));
+          else if (prop !== 'prewarmConversation') guard('branch', () => branched(webview, res));
           else if (typeof params?.cwd === 'string' && folderKey(params.cwd) !== folderKey(folderOf(webview))) d.log('cwd differs from the panel folder');
           return res;
         };
@@ -198,6 +232,8 @@ export function createCodexAgent(d: CodexDeps) {
     });
   }
 
+  // A tab whose URI names the thread may show a branch now: the thread then gets a tab of its own (the query is ignored).
+  const freshUri = (id: string) => (d.tabs().some((t) => t.uri === LOCAL_URI + id) ? `${LOCAL_URI}${id}?agentHubTab=${++tabSeq}` : LOCAL_URI + id);
   const tabFor = (id: string) => {
     const uri = panelOfThread(id)?.uri;
     const own = [...panels.values()].map((p) => p.uri);
@@ -229,7 +265,10 @@ export function createCodexAgent(d: CodexDeps) {
           threads.delete(id);
           turns.delete(id);
         } else if (!threads.has(id)) {
-          return; // a thread it never saw start
+          // A tab resumed a thread Codex unloaded (a reopen after Stop races the unload): list it again.
+          const s = method === 'thread/status/changed' && panelOfThread(id) ? statusOf(p?.status) : undefined;
+          if (!s || s === 'gone') return; // a thread it never saw start
+          threads.set(id, { status: s });
         } else if (method === 'thread/status/changed') {
           const s = statusOf(p?.status);
           if (!s) return;
@@ -264,7 +303,7 @@ export function createCodexAgent(d: CodexDeps) {
       const r = await request('thread/loaded/list', cursor ? { cursor } : {}) as { data?: unknown; nextCursor?: unknown } | undefined;
       for (const id of Array.isArray(r?.data) ? r.data : []) {
         if (typeof id !== 'string' || hubPlaced(id)) continue;
-        await request('thread/unsubscribe', { threadId: id });
+        await release(id);
         dropped.add(id);
         n++;
       }
@@ -277,7 +316,8 @@ export function createCodexAgent(d: CodexDeps) {
 
   return {
     hooks: {
-      register({ connection }: { connection: Connection; views: unknown }): void {
+      register({ connection, views: v }: { connection: Connection; views: unknown }): void {
+        if (v && typeof v === 'object') views = v as Any;
         if (!connection || connection === conn) return;
         connection.registerProvider(PROVIDER_ID, provider);
         conn = connection;
@@ -352,20 +392,22 @@ export function createCodexAgent(d: CodexDeps) {
       dropped.delete(sessionId);
       if (!threads.has(sessionId)) { threads.set(sessionId, { status: 'idle' }); placeholders.add(sessionId); }
       scheduleLive();
-      await d.openWith(tabFor(sessionId)?.uri ?? LOCAL_URI + sessionId);
+      await d.openWith(tabFor(sessionId)?.uri ?? freshUri(sessionId));
     },
 
     async close(sessionId: string): Promise<number> {
       let did = 0;
+      const closeTab = async () => { const tab = tabFor(sessionId); if (tab) { await tab.close(); did = 1; } };
+      const viaCodex = conn !== undefined && discards();
+      if (viaCodex) await closeTab(); // first: no view watches its conversation go
       if (conn) {
         const turnId = turns.get(sessionId);
-        if (turnId && await request('turn/interrupt', { threadId: sessionId, turnId }) !== undefined) did = 1;
-        if (await request('thread/unsubscribe', { threadId: sessionId }) !== undefined) did = 1;
+        if (!viaCodex && turnId && await request('turn/interrupt', { threadId: sessionId, turnId }) !== undefined) did = 1;
+        if (await release(sessionId)) did = 1;
         dropped.add(sessionId);
         pushLive();
       }
-      const tab = tabFor(sessionId);
-      if (tab) { await tab.close(); did = 1; }
+      if (!viaCodex) await closeTab();
       return did;
     },
 

@@ -32,7 +32,7 @@ function helloAgents(list: () => AgentStatus[]): AgentStatus[] {
 export function createHelperClient(o: HelperClientOptions): {
   stop(): void; tabsChanged(tabs: TabInfo[]): void; strayPanel(sessionId?: string, agent?: AgentId): void; openFile(folder: unknown, file: unknown, line: unknown, raw?: unknown, sessionId?: unknown): void;
   agentStatus(agents: AgentStatus[]): void; agentLive(threads: LiveThread[], openPending: string[]): void;
-  chatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }): void; reloadEditor(): void; refusedOpen(): void;
+  chatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string; branchOf?: string }): void; reloadEditor(): void; refusedOpen(): void;
   panelSession(sessionId: unknown, left: unknown, leftAlive: unknown): void; openChat(sessionId: unknown, agent?: unknown, folder?: unknown): void;
 } {
   let stopped = false;
@@ -166,10 +166,12 @@ export function createHelperClient(o: HelperClientOptions): {
     },
     chatStarted(m) {
       if (!isUuid(m.sessionId) || !isDrivePath(m.folder) || m.folder.length > MAX_CWD
-        || (m.pendingId !== undefined && !isUuid(m.pendingId)) || (m.replaces !== undefined && !isUuid(m.replaces))) {
+        || (m.pendingId !== undefined && !isUuid(m.pendingId)) || (m.replaces !== undefined && !isUuid(m.replaces))
+        || (m.branchOf !== undefined && !isUuid(m.branchOf))) {
         return void console.warn('agent-hub-helper: chatStarted not sent');
       }
-      sendLive({ type: 'chatStarted', agent: 'codex', sessionId: m.sessionId, folder: m.folder, ...(m.pendingId ? { pendingId: m.pendingId } : {}), ...(m.replaces ? { replaces: m.replaces } : {}) });
+      sendLive({ type: 'chatStarted', agent: 'codex', sessionId: m.sessionId, folder: m.folder, ...(m.pendingId ? { pendingId: m.pendingId } : {}), ...(m.replaces ? { replaces: m.replaces } : {}),
+        ...(m.branchOf ? { branchOf: m.branchOf } : {}) });
     },
     reloadEditor() { sendLive({ type: 'reloadEditor' }); },
     refusedOpen() { sendLive({ type: 'refusedOpen', agent: 'codex' }); },

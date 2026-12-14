@@ -27,6 +27,8 @@ class Mgr {
   calls: string[] = [];
   async startConversation(p: { cwd?: string }) { this.calls.push('start'); void p; return { status: 'created', conversationId: this.next.shift() ?? `ffffffff-ffff-4fff-8fff-${String(++this.#n).padStart(12, '0')}` }; }
   async prewarmConversation() { this.calls.push('prewarm'); return { status: 'created', conversationId: T3 }; }
+  async forkConversationFromLatest(p: { sourceConversationId: string }) { this.calls.push('fork ' + p.sourceConversationId); return { status: 'created', conversationId: this.next.shift() }; }
+  async forkConversationFromTurn(p: { sourceConversationId: string }) { this.calls.push('forkTurn ' + p.sourceConversationId); return { status: 'created', conversationId: this.next.shift() }; }
   count() { return this.#n; }
 }
 // Like the extension's host: open() makes the ready result, subscribe runs the handler with open()'s result through `this`.
@@ -54,7 +56,11 @@ function setup(over: Partial<CodexDeps> = {}) {
     // The real connection resolves with the whole JSON-RPC response.
     request: vi.fn(async (method: string): Promise<unknown> => ({ id: 1, result: method === 'thread/loaded/list' ? { data: [...loaded], nextCursor: null } : {} })),
   };
-  const register = (c = conn) => codex.hooks.register({ connection: c, views: {} });
+  const register = (c = conn, views: object = {}) => codex.hooks.register({ connection: c, views });
+  // The host's own conversation store (views.hostedManager.manager): discarding releases a thread the way Codex itself does.
+  const discarded: string[] = [];
+  const discard = vi.fn(async (id: string) => { discarded.push(id); });
+  const codexViews = { hostedManager: { manager: { discardConversationFromCache: discard } } };
   const notify = (method: string, params: unknown) => provider!.onNotification({ method, params });
   const shared = new Mgr();
   const manager = makeShared(shared);
@@ -71,7 +77,7 @@ function setup(over: Partial<CodexDeps> = {}) {
     return m;
   };
   const advance = (ms = LIVE_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
-  return { codex, d, client, tabs, openWith, log, conn, loaded, register, notify, panel, managerOf, shared, advance, provider: () => provider! };
+  return { codex, d, client, tabs, openWith, log, conn, loaded, register, notify, panel, managerOf, shared, advance, discard, discarded, codexViews, provider: () => provider! };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -412,6 +418,52 @@ describe('stop and open', () => {
     expect(h.openWith).toHaveBeenLastCalledWith(newUri(P1));
   });
 
+  it("close goes through Codex's own discard when the host offers it: the tab closes first, then the thread is released", async () => {
+    const h = setup();
+    h.register(h.conn, h.codexViews);
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.notify('turn/started', { threadId: T1, turn: { id: 'turn-1' } });
+    const order: string[] = [];
+    const t = { uri: localUri(T1), close: vi.fn(async () => { order.push('tab'); }) };
+    h.tabs.push(t);
+    h.discard.mockImplementation(async (id: string) => { order.push('discard ' + id); });
+    await expect(h.codex.close(T1)).resolves.toBe(1);
+    expect(order).toEqual(['tab', 'discard ' + T1]);
+    expect(h.conn.request).not.toHaveBeenCalled(); // Codex interrupts and unsubscribes itself, and forgets the thread
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
+  });
+
+  it('close falls back to the requests when the discard fails, and logs no error body', async () => {
+    const h = setup();
+    h.register(h.conn, h.codexViews);
+    h.notify('thread/started', { thread: { id: T1, cwd: A } });
+    h.discard.mockRejectedValue(new Error('SENTINEL-discard'));
+    await expect(h.codex.close(T1)).resolves.toBe(1);
+    expect(h.conn.request.mock.calls).toEqual([['thread/unsubscribe', { threadId: T1 }]]);
+    expect(h.log).toHaveBeenCalledWith('discard failed');
+    expect(JSON.stringify(h.log.mock.calls)).not.toContain('SENTINEL');
+  });
+
+  it("a chat reopened while Codex still unloads it is listed again from its tab's next report", async () => {
+    const h = setup();
+    h.register(h.conn, h.codexViews);
+    await h.codex.open(T1, A);
+    h.panel(localUri(T1));
+    h.notify('thread/started', { thread: { id: T1, cwd: A, status: { type: 'idle' } } });
+    await h.codex.close(T1);
+    await h.codex.open(T1, A);
+    h.panel(localUri(T1));
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'notLoaded' } }); // the discard's unload lands after the reopen
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([]);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'idle' } }); // the tab resumed it
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
+    h.notify('thread/status/changed', { threadId: T2, status: { type: 'idle' } }); // a thread no hub tab shows stays unknown
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([{ id: T1, cwd: A, status: 'idle', hubPlaced: true }]);
+  });
+
   it('close without a connection closes the tab only', async () => {
     const h = setup();
     const tab = { uri: localUri(T1), close: vi.fn(async () => {}) };
@@ -430,6 +482,63 @@ describe('stop and open', () => {
   });
 });
 
+describe('branches', () => {
+  // A hub chat on screen: opened by the hub, its tab resolved, its thread loaded.
+  const opened = async (h: ReturnType<typeof setup>) => {
+    h.register(h.conn, h.codexViews);
+    await h.codex.open(T1, A);
+    const p = h.panel(localUri(T1));
+    h.notify('thread/started', { thread: { id: T1, cwd: A, status: { type: 'idle' } } });
+    return h.managerOf(p);
+  };
+
+  it('Branch in new chat in a tab: the tab now shows the branch, the hub is told, and the chat it left is released', async () => {
+    const h = setup();
+    const m = await opened(h);
+    h.shared.next = [T2];
+    await m.forkConversationFromLatest({ sourceConversationId: T1 });
+    expect(h.client.chatStarted.mock.calls).toEqual([[{ sessionId: T2, folder: A, branchOf: T1 }]]);
+    expect(h.discarded).toEqual([T1]);
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0]).toEqual([{ id: T2, cwd: A, status: 'idle', hubPlaced: true }]);
+  });
+
+  it('a branch from a reply further up does the same', async () => {
+    const h = setup();
+    const m = await opened(h);
+    h.shared.next = [T2];
+    await m.forkConversationFromTurn({ sourceConversationId: T1 });
+    expect(h.client.chatStarted.mock.calls).toEqual([[{ sessionId: T2, folder: A, branchOf: T1 }]]);
+  });
+
+  it('a branch made while the chat works leaves that chat running', async () => {
+    const h = setup();
+    const m = await opened(h);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    h.shared.next = [T2];
+    await m.forkConversationFromLatest({ sourceConversationId: T1 });
+    expect(h.discarded).toEqual([]);
+    await h.advance();
+    expect(h.client.agentLive.mock.calls.at(-1)![0].map((t: { id: string }) => t.id).sort()).toEqual([T1, T2].sort());
+  });
+
+  it('opening the chat a branch left opens a tab of its own, not the tab that shows the branch', async () => {
+    const h = setup();
+    const m = await opened(h);
+    h.shared.next = [T2];
+    await m.forkConversationFromLatest({ sourceConversationId: T1 });
+    h.openWith.mockClear();
+    await h.codex.open(T1, A);
+    const u = h.openWith.mock.calls[0][0] as string;
+    expect(u).not.toBe(localUri(T1));
+    expect(u.startsWith(localUri(T1) + '?')).toBe(true);
+    // that tab is the hub's chat: it answers the folder
+    const p = h.panel(u);
+    const roots = h.codex.hooks.forPanel(p, 'workspaceRoots', { read: async () => ({ roots: [] }) }) as { read(): Promise<{ roots: string[] }> };
+    expect((await roots.read()).roots).toEqual([A]);
+  });
+});
+
 describe('hello', () => {
   it('onHello closes Codex tabs and unsubscribes loaded threads the hub did not place', async () => {
     const h = setup();
@@ -443,6 +552,16 @@ describe('hello', () => {
     await h.advance(0); // the loaded-thread cleanup runs after onHello returns
     expect(t.close).toHaveBeenCalledTimes(1);
     expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}], ['thread/unsubscribe', { threadId: T1 }]]);
+  });
+
+  it("the hello cleanup releases the restored tabs' threads through Codex's discard when the host offers it", async () => {
+    const h = setup();
+    h.register(h.conn, h.codexViews);
+    h.loaded.push(T1);
+    await h.codex.onHello();
+    await h.advance(0);
+    expect(h.discarded).toEqual([T1]);
+    expect(h.conn.request.mock.calls).toEqual([['thread/loaded/list', {}]]);
   });
 
   it('onHello survives a list answered with an error', async () => {

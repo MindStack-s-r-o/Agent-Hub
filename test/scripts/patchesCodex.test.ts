@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import vm from 'node:vm';
-import { CONVERSATION_EDITOR, EXTENSION_ANCHORS, HELPER_EXTENSION, HIDDEN_COMMANDS, HIDDEN_CONTROLS, PATCH_FILES, collectCatalogLabels, hideStyle, patchCodexExtension, patchCodexExtensionJs, patchCodexPackageJson, patchWebviewIndex, patcher } from '../../scripts/patchesCodex.mjs';
+import { CONVERSATION_EDITOR, EXTENSION_ANCHORS, EXTENSION_CALLS, HELPER_EXTENSION, HIDDEN_COMMANDS, HIDDEN_CONTROLS, PATCH_FILES, collectCatalogLabels, hideStyle, patchCodexExtension, patchCodexExtensionJs, patchCodexPackageJson, patchWebviewIndex, patcher } from '../../scripts/patchesCodex.mjs';
 import { readPins } from '../../scripts/vendorLib.mjs';
 
 type Pkg = Record<string, any>;
@@ -220,6 +220,14 @@ describe('Codex extension.js splices', () => {
       ['editor', 'u1', 'webviewPanel1'],
     ]);
     expect(out.match(/__agentHubCodex/g)).toHaveLength(1 + 4 + 1 + 3); // register, 4 forPanel, editor, 3 refuse
+  });
+
+  it('throws naming a call the helper makes into Codex that the bundle lacks', () => {
+    expect(EXTENSION_CALLS).toEqual(['discardConversationFromCache(t){', 'forkConversationFromLatest(t){', 'forkConversationFromTurn(t){']);
+    for (const call of EXTENSION_CALLS) {
+      expect(SNIPPET).toContain(call);
+      expect(() => patchCodexExtensionJs(SNIPPET.replace(call, () => 'x'))).toThrow(`out/extension.js: no ${call}`);
+    }
   });
 
   it('throws naming the anchor when one is missing or doubled', () => {

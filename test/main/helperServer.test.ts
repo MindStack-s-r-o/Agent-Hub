@@ -400,11 +400,11 @@ describe('HelperServer', () => {
     ws.send(JSON.stringify({ type: 'agentLive', agent: 'codex', threads: [THREAD], openPending: [UID] }));
     expect(await got).toEqual([[THREAD], [UID]]);
     got = next('chatStarted');
-    ws.send(JSON.stringify({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID }));
-    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID }]);
+    ws.send(JSON.stringify({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID, branchOf: UID }));
+    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: UID, replaces: UID, branchOf: UID }]);
     got = next('chatStarted');
     ws.send(JSON.stringify({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r' }));
-    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: undefined, replaces: undefined }]);
+    expect(await got).toEqual([{ sessionId: UID, folder: 'C:\\r', pendingId: undefined, replaces: undefined, branchOf: undefined }]);
     got = next('agentStatus');
     ws.send(JSON.stringify({ type: 'agentStatus', agents: AGENTS }));
     expect(await got).toEqual([AGENTS]);
@@ -438,7 +438,7 @@ describe('HelperServer', () => {
 
   it('closes on a chatStarted with a bad pendingId or replaces', async () => {
     const started = (extra: object) => ({ type: 'chatStarted', agent: 'codex', sessionId: UID, folder: 'C:\\r', ...extra });
-    for (const msg of [started({ pendingId: 'nope' }), started({ replaces: 'nope' }), started({ sessionId: 'nope' }), started({ folder: '/tmp' }), started({ agent: 'claude' })]) {
+    for (const msg of [started({ pendingId: 'nope' }), started({ replaces: 'nope' }), started({ branchOf: 'nope' }), started({ sessionId: 'nope' }), started({ folder: '/tmp' }), started({ agent: 'claude' })]) {
       const ws = await connect();
       await onceHello();
       ws.send(JSON.stringify(msg));

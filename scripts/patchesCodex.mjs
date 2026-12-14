@@ -178,8 +178,15 @@ const SPLICES = [
 /** The text each splice of extension.js is anchored on; it must occur exactly once. */
 export const EXTENSION_ANCHORS = SPLICES.map((s) => s.anchor);
 
+/**
+ * Codex's own methods the helper calls (not spliced): releasing a thread the way Codex does, so a stopped chat can be reopened,
+ * and the branches it follows (helper/src/agents/codex.ts). Without them a stopped chat reopens unable to send.
+ */
+export const EXTENSION_CALLS = ['discardConversationFromCache(t){', 'forkConversationFromLatest(t){', 'forkConversationFromTurn(t){'];
+
 /** extension.js with every splice applied. Throws naming the anchor when one is not found exactly once, or when the result does not parse. */
 export function patchCodexExtensionJs(src) {
+  for (const call of EXTENSION_CALLS) if (!src.includes(call)) throw new Error(`out/extension.js: no ${call} (the helper calls it)`);
   for (const { anchor } of SPLICES) {
     const n = count(src, anchor);
     if (n !== 1) throw new Error(`out/extension.js: expected one ${JSON.stringify(anchor)}, found ${n}`);

@@ -331,11 +331,12 @@ describe('createHelperClient', () => {
     c.chatStarted({ sessionId: 'bad', folder });
     c.chatStarted({ sessionId: UUID, folder, pendingId: 'bad' });
     c.chatStarted({ sessionId: UUID, folder, replaces: 'bad' });
+    c.chatStarted({ sessionId: UUID, folder, branchOf: 'bad' });
     c.chatStarted({ sessionId: UUID, folder: '/tmp' });
     c.chatStarted({ sessionId: UUID, folder });
     // A bad one would make the hub close the socket; the good one arriving last proves the others never left.
-    await vi.waitFor(() => expect(got).toEqual([{ sessionId: UUID, folder, pendingId: undefined, replaces: undefined }]));
-    expect(warn).toHaveBeenCalledTimes(4);
+    await vi.waitFor(() => expect(got).toEqual([{ sessionId: UUID, folder, pendingId: undefined, replaces: undefined, branchOf: undefined }]));
+    expect(warn).toHaveBeenCalledTimes(5);
     expect(String(warn.mock.calls[0])).toContain('chatStarted');
     expect(String(warn.mock.calls[0])).not.toContain('bad');
     warn.mockRestore();

@@ -181,8 +181,8 @@ export class HelperServer extends EventEmitter {
         return void this.emit('agentLive', m.threads, m.openPending);
       }
       if (m.type === 'chatStarted' && m.agent === 'codex' && isUuid(m.sessionId) && driveFolder(m.folder)
-        && (m.pendingId === undefined || isUuid(m.pendingId)) && (m.replaces === undefined || isUuid(m.replaces))) {
-        return void this.emit('chatStarted', { sessionId: m.sessionId, folder: m.folder, pendingId: m.pendingId, replaces: m.replaces });
+        && (m.pendingId === undefined || isUuid(m.pendingId)) && (m.replaces === undefined || isUuid(m.replaces)) && (m.branchOf === undefined || isUuid(m.branchOf))) {
+        return void this.emit('chatStarted', { sessionId: m.sessionId, folder: m.folder, pendingId: m.pendingId, replaces: m.replaces, branchOf: m.branchOf });
       }
       if (m.type === 'reloadEditor') return void this.emit('reloadEditor');
       if (m.type === 'refusedOpen' && m.agent === 'codex') return void this.emit('refusedOpen');

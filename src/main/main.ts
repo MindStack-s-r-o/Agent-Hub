@@ -642,7 +642,7 @@ async function start(): Promise<void> {
   helperServer.on('gone', () => { agentStatuses = startingAgents(); h.helperGone(); changed(); });
   helperServer.on('strayPanel', () => h.strayPanel());
   helperServer.on('agentLive', (threads: LiveThread[], openPending: string[]) => h.onAgentLive(threads, openPending));
-  helperServer.on('chatStarted', (m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }) => void h.onChatStarted(m).catch(fail));
+  helperServer.on('chatStarted', (m: { sessionId: string; folder: string; pendingId?: string; replaces?: string; branchOf?: string }) => void h.onChatStarted(m).catch(fail));
   helperServer.on('reloadEditor', () => void h.reloadEditor().catch(fail));
   helperServer.on('refusedOpen', () => h.refusedOpen());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));

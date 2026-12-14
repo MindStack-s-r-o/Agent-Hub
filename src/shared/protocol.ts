@@ -27,7 +27,7 @@ export type HelperToHub =
   | { type: 'strayPanel'; sessionId?: string; agent?: AgentId }
   | { type: 'agentStatus'; agents: AgentStatus[] }
   | { type: 'agentLive'; agent: 'codex'; threads: LiveThread[]; openPending: string[] }
-  | { type: 'chatStarted'; agent: 'codex'; sessionId: string; folder: string; pendingId?: string; replaces?: string }
+  | { type: 'chatStarted'; agent: 'codex'; sessionId: string; folder: string; pendingId?: string; replaces?: string; branchOf?: string }
   // The editor must be reloaded for a change to take effect; the hub decides when (never while chats run).
   | { type: 'reloadEditor' }
   // The helper refused to open a Codex chat (e.g. the extension is not ready).

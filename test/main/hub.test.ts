@@ -2336,6 +2336,19 @@ describe('Codex chats', () => {
     await vi.waitFor(() => expect(embedded!.calls.filter((c) => c[0] === 'restartTerminal')).toEqual([['restartTerminal', { from: C1, sessionId: C2, visible: true }]]));
   });
 
+  it('chatStarted with branchOf adds the branch in its folder and puts it on screen when the chat it left was there', async () => {
+    addCodex(C1, 'C:\Repos\Other');
+    await live(codexLive(C1, 'idle', 'C:\Repos\Other'));
+    expect(await hub.selectSession(C1)).toBe('opened');
+    await hub.onChatStarted({ sessionId: C2, folder: 'C:\Repos\Other', branchOf: C1 });
+    expect(sess(C2)).toMatchObject({ cwd: 'C:\Repos\Other', origin: 'created', agent: 'codex' });
+    expect(sess(C1)).toBeDefined();
+    expect(hub.view().showing).toEqual({ sessionId: C2 });
+    await hub.onChatStarted({ sessionId: C3, folder: CWD, branchOf: C1 }); // its tab is not on screen: the screen stays
+    expect(sess(C3)).toMatchObject({ cwd: CWD });
+    expect(hub.view().showing).toEqual({ sessionId: C2 });
+  });
+
   it('chatStarted adopts an unknown id as created, and leaves a known one alone', async () => {
     await hub.onChatStarted({ sessionId: C1, folder: CWD });
     expect(sess(C1)).toMatchObject({ cwd: CWD, origin: 'created', agent: 'codex' });

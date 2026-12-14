@@ -9,3 +9,4 @@ registerAppHostSessionForWebview(t,r,n){let{webview:o}=t;return new U1({appServe
 resolveCustomEditor(t,r,n){let o=I1(t.uri);calls.push(o);return o},
 async handleMessage(t,r){switch(r.type){case"open-in-browser":{calls.push("browser");break}case"open-vscode-command":{calls.push("command");break}case"navigate-in-new-editor-tab":{calls.push("new-tab");break}case"codex-app-server-restart":{calls.push("restart");break}case"view-focused":{calls.push("focused");break}}}};
 function GKe(e,t,r){let o={CODEX_X:"1"},l="path";let u={...process.env,...o,PATH:l,RUST_LOG:"warn",CODEX_INTERNAL_ORIGINATOR_OVERRIDE:"codex_vscode"},c=u;return c}
+class hC{async discardConversationFromCache(t){return t}async forkConversationFromLatest(t){return t}async forkConversationFromTurn(t){return t}}

@@ -557,8 +557,8 @@ export class Hub extends EventEmitter {
   }
 
   /** A Codex chat got its id (the helper's chatStarted): bound to its pending chat, or a /clear of a saved chat, or adopted. */
-  async onChatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }): Promise<void> {
-    const { sessionId, folder, pendingId, replaces } = m;
+  async onChatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string; branchOf?: string }): Promise<void> {
+    const { sessionId, folder, pendingId, replaces, branchOf } = m;
     if (this.detached.has(sessionId)) return;
     const pending = this.pending.find((p) => p.pendingId === pendingId && p.agent === 'codex');
     const old = this.d.state.state.sessions.find((x) => x.sessionId === replaces);
@@ -572,6 +572,8 @@ export class Hub extends EventEmitter {
     } else if (!this.holds(sessionId)) {
       this.d.state.addSession({ sessionId, cwd: folder, origin: 'created', agent: 'codex' }); // the helper reports hub panels only
     }
+    // Branch in new chat: the tab that showed `branchOf` shows the branch now, and the screen follows it.
+    if (branchOf !== undefined && this.showing.sessionId === branchOf && this.holds(sessionId)) { this.showing = { sessionId }; this.emit('changed'); }
     await this.commit();
   }
 
