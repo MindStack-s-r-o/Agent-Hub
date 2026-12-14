@@ -8,6 +8,7 @@ export const MACHINE_SETTINGS = {
   'workbench.tips.enabled': false, // the empty editor's shortcut hints name commands the hub switches off
   'workbench.secondarySideBar.defaultVisibility': 'hidden', 'chat.disableAIFeatures': true,
   'claudeCode.preferredLocation': 'panel', 'claudeCode.hideOnboarding': true,
+  'chatgpt.openOnStartup': false, // Codex's own opening of a chat at start (the extension's default, pinned)
   'terminal.integrated.tabs.enabled': false, 'workbench.panel.defaultLocation': 'bottom', // the panel shows the chat's one terminal, no list to pick another
   'window.autoDetectColorScheme': true, 'workbench.preferredDarkColorTheme': 'Dark+',
   'workbench.preferredLightColorTheme': 'Light+', 'workbench.colorTheme': 'Dark+',
@@ -48,6 +49,9 @@ export const COMMAND_FILTERS: Record<string, 'off'> = Object.fromEntries([
     'workbench.debug.action.toggleRepl', W + 'toggleSidebarVisibility', W + 'toggleAuxiliaryBar'],
   // Walkthroughs
   ...[W + 'openWalkthrough'],
+  // Every command the Codex extension registers (the sidebar, a new chat, add to chat, its debug entries, Continue on Windows), and the sign-in modal's Configure Trusted Domains
+  ...['implementTodo', 'openSidebar', 'openCommandMenu', 'newCodexPanel', 'addToThread', 'addFileToThread', 'newChat', 'dumpNuxState', 'resetNuxState', 'continueOnWindows'].map((n) => 'chatgpt.' + n),
+  W + 'manageTrustedDomain',
 ].map((id) => [id, 'off'] as const));
 
 // Trust off (D19): the hub only opens folders you picked, Claude keeps its own trust prompt, and Restricted Mode
