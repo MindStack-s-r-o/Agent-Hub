@@ -74,10 +74,6 @@ which an automated run doesn't have:
 ## Planned
 
 - **Codex sessions** (design: `docs/superpowers/specs/2026-12-13-codex-sessions-design.md`, milestones M0–M5).
-  - **Release notes of 0.1.12, the version that enables Codex** (the release held since 0.1.11, owner 2026-12-14) (the Release workflow's description is GitHub's list of merged pull
-    requests under an install header, `.github/workflows/release.yml`; this repository has no CHANGELOG or release-notes
-    file, so add the line to that draft before publishing): "An older hub reading the same state.json sends Codex chats to
-    Claude." (spec, "Availability", older hubs).
   - Built (M0–M3): a new chat is never bound to another agent's transcript; unknown agents are kept, not read as Claude; the
     Codex extension is vendored in every build and patched (D22, D42, lockdown.md section 7); Codex chats start, bind exactly,
     show the five states, stop, restore and are counted by Quit and Reload (D43, D35, D21); handover (D44); lazy activation
