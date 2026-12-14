@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { ChatState, HubListItem, HubSession, MessageLevel, OpenOutcome, RunningSession, SessionMeta, Showing, TerminalInfo } from '../shared/types.js';
-import { isUuid, type AgentStatus, type CmdArgs, type Command, type OpenResult } from '../shared/protocol.js';
+import { isUuid, type AgentStatus, type CmdArgs, type Command, type LiveStatus, type LiveThread, type OpenResult } from '../shared/protocol.js';
 import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
@@ -127,6 +127,9 @@ export class Hub extends EventEmitter {
   private ownOpens = new Set<string>(); // chats the hub's own `open` call is opening now: a panel report about them is that open's
   private recentOpens = new Map<string, number>(); // chat -> when the hub's open of it returned, until its panel's first report
   private promoted: string | null = null; // the chat New session last put on screen, until the screen moves elsewhere
+  private codexLive = new Map<string, LiveStatus>(); // the helper's last agentLive: the Codex chats running in the editor (cleared when it goes)
+  private codexSeen = new Set<string>(); // every Codex id in any agentLive, or stopped by the hub, in this run (the writer-lock check reads it)
+  private reloadOffered = false; // Codex's "Reload Editor" notice is shown once per hub session
 
   constructor(private d: HubDeps) { super(); }
 
@@ -154,7 +157,7 @@ export class Hub extends EventEmitter {
     const status = this.live.get(sessionId);
     if (status === 'busy') return 'working';
     if (status === 'waiting') return 'interaction';
-    if (apiError) return 'error';
+    if (status === 'error' || apiError) return 'error';
     if (attention) return 'interaction';
     return status === undefined ? 'stopped' : 'idle';
   }
@@ -305,7 +308,8 @@ export class Hub extends EventEmitter {
     return this.serial(EMBEDDED, async () => {
       try {
         await this.rememberPanel(); // the chat on screen is about to leave it
-        await this.inEmbedded((c) => c.call('new', { agent, folder }));
+        await this.inEmbedded((c) => c.call('new', { agent, folder, pendingId: p.pendingId })); // Claude's helper ignores the id
+        p.placed = true;
         this.showing = { pendingId: p.pendingId };
         await this.showTerminalFor(undefined);
       } catch (e) {
@@ -478,6 +482,58 @@ export class Hub extends EventEmitter {
     this.panelHidden.delete(sessionId);
   }
 
+  /** The helper's snapshot of the Codex chats running in the editor, and the pending ids whose tab is open. */
+  onAgentLive(threads: LiveThread[], openPending: string[]): void {
+    this.codexLive = new Map(threads.map((t) => [t.id, t.status]));
+    for (const t of threads) this.codexSeen.add(t.id);
+    // Only a placed chat has a tab to be missing from: before `new` answered, a snapshot cannot say.
+    const gone = this.pending.filter((p) => p.agent === 'codex' && p.placed && !openPending.includes(p.pendingId));
+    for (const p of gone) {
+      this.dropPending(p.pendingId);
+      if (this.showing.pendingId === p.pendingId) this.showing = {};
+    }
+    this.refreshSoon();
+  }
+
+  /** A Codex chat got its id (the helper's chatStarted): bound to its pending chat, or a /clear of a saved chat, or adopted. */
+  async onChatStarted(m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }): Promise<void> {
+    const { sessionId, folder, pendingId, replaces } = m;
+    if (this.detached.has(sessionId)) return;
+    const pending = this.pending.find((p) => p.pendingId === pendingId && p.agent === 'codex');
+    const old = this.d.state.state.sessions.find((x) => x.sessionId === replaces);
+    if (pending) {
+      this.d.state.addSession({ sessionId, cwd: pending.folder, origin: 'created', agent: 'codex' });
+      this.pending = this.pending.filter((p) => p !== pending);
+      this.promote(pending.pendingId, sessionId);
+    } else if (old) {
+      this.d.state.addSession({ sessionId, cwd: old.cwd, origin: 'created', agent: 'codex' });
+      this.followClear(old.sessionId, sessionId);
+    } else if (!this.holds(sessionId)) {
+      this.d.state.addSession({ sessionId, cwd: folder, origin: 'created', agent: 'codex' }); // the helper reports hub panels only
+    }
+    await this.commit();
+  }
+
+  /** The editor's helper went: no Codex chat runs in it any more. */
+  helperGone(): void {
+    this.codexLive = new Map();
+    this.refreshSoon();
+  }
+
+  /** Codex turned failed: after it ran, a reload may bring it back (offered once per hub session); a start that failed cannot be helped. */
+  onCodexFailed(status: AgentStatus): void {
+    const why = status.error ?? 'no reason given';
+    if (status.canReload && !this.reloadOffered) {
+      this.reloadOffered = true;
+      this.d.ui.notify('error', `Codex stopped working: ${why}. Reload the editor to start it again.`, [{ label: 'Reload Editor', run: async () => { await this.reloadEditor(); } }]);
+    } else this.d.ui.notify('error', `Codex could not start: ${why}`);
+  }
+
+  /** The helper would not open a Codex chat: they open from the hub. */
+  refusedOpen(): void {
+    this.d.ui.notify('info', "Codex chats open from the hub's list, not from inside a chat.");
+  }
+
   /** A chat panel opened without the hub asking for it (it has no project folder). */
   strayPanel(): void {
     this.d.ui.notify('info', "Start new chats from the hub's New session; this one has no project folder.");
@@ -551,10 +607,12 @@ export class Hub extends EventEmitter {
     const hubPids = await this.d.hubPids(running);
     // Claude's registry lists only Claude chats: another agent's chat never matches an entry there, whatever its id.
     const mine = s.agent === 'claude' ? running.filter((r) => r.sessionId === sessionId && hubPids.has(r.pid)) : [];
+    // A Codex chat runs when the helper's last snapshot lists it: never `left`, and never ended with endChat.
+    const codex = s.agent === 'codex' && this.codexLive.has(sessionId);
     // A terminal the helper cannot report on is treated as absent: stopping goes ahead without it.
     const term = (await this.terminals().catch((): TerminalInfo[] => [])).find((t) => t.sessionId === sessionId);
-    if (!mine.length && !term) return 'none';
-    const chatBusy = mine.some((r) => r.status === 'busy'), termBusy = term?.busy === true;
+    if (!mine.length && !codex && !term) return 'none';
+    const chatBusy = mine.some((r) => r.status === 'busy') || (codex && this.codexLive.get(sessionId) === 'busy'), termBusy = term?.busy === true;
     // Closing the panel of a chat that is not left ends the left chats still in that panel.
     const leftBusy = mine.length > 0 && !this.left.has(sessionId) && this.leftIn(sessionId).some((id) => running.some((r) => r.sessionId === id && hubPids.has(r.pid) && r.status === 'busy'));
     if (ask && (chatBusy || termBusy || leftBusy)) {
@@ -562,11 +620,11 @@ export class Hub extends EventEmitter {
       if (await this.d.ui.confirm([base, leftBusy && ask.alsoLeft].filter(Boolean).join(' '), ask.buttons) !== 0) return 'cancelled';
     }
     await this.rememberPanel(); // a panel the user closed with its x is hidden for the chat on screen, whichever chat stops
-    if (mine.length) await this.stopLive(sessionId, s.cwd, 'claude');
+    if (mine.length || codex) await this.stopLive(sessionId, s.cwd, codex ? 'codex' : 'claude');
     if (term) await this.endTerminal(sessionId);
     // The editor showed this chat while it closed: put the terminal of the chat that is still on screen back.
     await this.showTerminalFor(this.showing.sessionId);
-    return mine.length ? 'closed' : 'none';
+    return mine.length || codex ? 'closed' : 'none';
   }
 
   /** The left chats still in `sessionId`'s panel: A→B→C gives C's as [B, A]. */
@@ -578,12 +636,13 @@ export class Hub extends EventEmitter {
   /** The part of stop() for a chat running in the hub editor: a left chat ends alone, else its panel closes. */
   private async stopLive(sessionId: string, folder: string, agent: AgentId): Promise<void> {
     this.stopping.add(sessionId);
+    if (agent === 'codex') this.codexSeen.add(sessionId);
     this.stoppingNow.add(sessionId);
     this.emit('changed'); // the row says "Stopping…" from here
     try {
       await this.inEmbedded(async (c) => {
         // Its panel stays with the chat it shows now. 'current': the panel switched back to it meanwhile.
-        const r = this.left.has(sessionId) ? await c.call('endChat', { sessionId }) : undefined;
+        const r = agent === 'claude' && this.left.has(sessionId) ? await c.call('endChat', { sessionId }) : undefined;
         if (r === 'ended' || r === 'none') return;
         for (const id of this.leftIn(sessionId)) this.stopping.add(id); // they end with the panel: no news
         await c.call('close', { agent, sessionId, folder });
@@ -700,7 +759,8 @@ export class Hub extends EventEmitter {
   private async capture(): Promise<void> {
     if (this.frozen) return;
     const now = this.d.now();
-    this.pending = this.pending.filter((p) => now - p.requestedAt < PENDING_TTL_MS);
+    // A Codex pending chat lives while its tab is open (onAgentLive drops it when the tab is gone), however long that takes.
+    this.pending = this.pending.filter((p) => p.agent === 'codex' || now - p.requestedAt < PENDING_TTL_MS);
     if (this.showWhenArrives && now - this.showWhenArrives.at >= PENDING_TTL_MS) this.showWhenArrives = null; // a cancelled teleport
     for (const [id, at] of this.recentOpens) if (now - at >= OPEN_REPORT_MS) this.recentOpens.delete(id); // an open that only brought a panel forward
     const running = await this.d.index.running();
@@ -740,19 +800,28 @@ export class Hub extends EventEmitter {
     }
     this.pending = this.pending.filter((p) => !bound.has(p.pendingId));
     this.chatOfPid = new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.pid, r.sessionId]));
-    this.track(new Map(running.filter((r) => hubPids.has(r.pid)).map((r) => [r.sessionId, r.status])));
+    this.track(new Map<string, string>([...running.filter((r) => hubPids.has(r.pid)).map((r): [string, string] => [r.sessionId, r.status]), ...this.codexLive]));
     this.warnDualOpen(running, hubPids);
     await this.commit();
   }
 
   /**
    * A hub process that now runs `sessionId` but ran another chat last time did /clear: the chat's terminal follows it.
-   * Best effort; the helper part runs in the editor queue and the capture does not wait for it. Whether it was a /clear.
+   * Returns whether it was a /clear.
    */
   private cleared(sessionId: string, running: RunningSession[], hubPids: Set<number>): boolean {
     const pid = running.find((r) => r.sessionId === sessionId && hubPids.has(r.pid))?.pid;
     const old = pid === undefined ? undefined : this.chatOfPid.get(pid);
     if (!old || old === sessionId) return false;
+    this.followClear(old, sessionId);
+    return true;
+  }
+
+  /**
+   * `old` was cleared into `sessionId` (Claude: a process that now runs another chat; Codex: chatStarted replaces): the
+   * screen and the chat's terminal follow it. Best effort; the helper part runs in the editor queue and the capture does not wait for it.
+   */
+  private followClear(old: string, sessionId: string): void {
     this.replaceLeft(old, sessionId); // the same process: still in its panel, and a chat the old id left is left by the new one
     if (this.showWhenArrives?.sessionId === sessionId) this.showWhenArrives = null; // its /clear report: it arrived here
     if (this.showing.sessionId === old) this.setShowing(sessionId);
@@ -763,7 +832,6 @@ export class Hub extends EventEmitter {
       if (onScreen) await this.rememberPanel();
       await this.restartTerminalFor(old, sessionId, onScreen && !this.panelHidden.has(sessionId));
     }).catch(() => {});
-    return true;
   }
 
   /** Best effort, like showTerminalFor. */
@@ -826,7 +894,8 @@ export class Hub extends EventEmitter {
     const hubPids = await this.d.hubPids(running);
     // A `claude` or `claude -p` run in a hub terminal is counted through that terminal (busyTerminals), not as a chat.
     const busy = (r: RunningSession) => r.status === 'busy' && isExtensionChat(r) && hubPids.has(r.pid);
-    return [...new Set(running.filter(busy).map((r) => r.sessionId))];
+    const codexBusy = [...this.codexLive].filter(([, status]) => status === 'busy').map(([id]) => id); // listed or not
+    return [...new Set([...running.filter(busy).map((r) => r.sessionId), ...codexBusy])];
   }
 
   /** Terminals running a command; 0 without a helper connection. Throws when the helper fails or does not answer. */

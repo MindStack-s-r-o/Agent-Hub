@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import nodeFs, { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Hub, listItem, stillRunning, type HubDeps } from '../../src/main/hub.js';
@@ -11,7 +11,8 @@ import { SessionIndex } from '../../src/main/sessionIndex.js';
 import { CodexIndex } from '../../src/main/codexIndex.js';
 import { createSessions } from '../../src/main/sessions.js';
 import type { HelperConn } from '../../src/main/helperServer.js';
-import type { AgentStatus } from '../../src/shared/protocol.js';
+import type { MessageAction } from '../../src/main/messages.js';
+import type { AgentStatus, LiveStatus, LiveThread } from '../../src/shared/protocol.js';
 import { addWorktree, makeRepo } from './repoFixture.js';
 import type { MessageLevel, RunningSession, SessionMeta, TerminalInfo } from '../../src/shared/types.js';
 
@@ -44,7 +45,7 @@ let dir: string;
 let state: StateStore;
 let embedded: ReturnType<typeof conn> | undefined;
 let registry: RunningSession[];
-let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; shown: number; revealed: number; hidden: number; reloaded: number };
+let d: HubDeps & { opened: string[]; notes: string[]; levels: MessageLevel[]; acts: (MessageAction[] | undefined)[]; shown: number; revealed: number; hidden: number; reloaded: number };
 let hub: Hub;
 let statuses: Record<'claude' | 'codex', AgentStatus>; // what the helper last said; both ready unless a test changes one
 let nowMs: number;
@@ -61,7 +62,7 @@ beforeEach(async () => {
   embedded = conn();
   termList = []; failCmd = undefined; panelShown = null; editorFocused = 0; endChatAnswer = 'ended'; openAnswer = undefined;
   nowMs = 1000; registry = []; focusedFlag = true;
-  const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [];
+  const opened: string[] = [], notes: string[] = [], levels: MessageLevel[] = [], acts: (MessageAction[] | undefined)[] = [];
   fileOpens = [];
   d = {
     state,
@@ -78,9 +79,9 @@ beforeEach(async () => {
     openFolder: async (f) => { opened.push(f); },
     openFile: async (f, file, line) => { fileOpens.push([f, file, line]); },
     hubPids: async () => new Set([10]),
-    ui: { notify: (level, text) => { notes.push(text); levels.push(level); }, confirm: async () => 0 },
+    ui: { notify: (level, text, actions) => { notes.push(text); levels.push(level); acts.push(actions); }, confirm: async () => 0 },
     now: () => nowMs, embeddedHelperTimeoutMs: 50, focused: () => focusedFlag,
-    opened, notes, levels, shown: 0, revealed: 0, hidden: 0, reloaded: 0,
+    opened, notes, levels, acts, shown: 0, revealed: 0, hidden: 0, reloaded: 0,
   };
   hub = new Hub(d);
 });
@@ -434,7 +435,7 @@ describe('the one embedded view', () => {
 describe('newSession and refresh', () => {
   it('binds the new hub chat from the registry and drops the pending item', async () => {
     const id = await hub.newSession('C:\\Repos\\Demo');
-    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD, pendingId: expect.any(String) }]]);
     expect((await hub.list()).filter((i) => i.pendingId === id)).toHaveLength(1);
     registry = [run(10, S2, 'c:\\repos\\demo')];
     const changed = vi.fn(); hub.on('changed', changed);
@@ -849,7 +850,7 @@ it('opening and starting chats run in click order across folders', async () => {
   const first = hub.selectSession(S);
   await vi.waitFor(() => expect(embedded!.call).toHaveBeenCalled()); // S is already opening when the next clicks come
   await Promise.all([first, hub.selectSession(S2), hub.newSession('E:/Third')]);
-  expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }], ['new', { agent: 'claude', folder: 'E:/Third' }]]);
+  expect(editorCalls()).toEqual([['open', { agent: 'claude', sessionId: S, folder: CWD }], ['new', { agent: 'claude', folder: 'E:/Third', pendingId: expect.any(String) }]]);
 });
 
 describe('a click that a later click replaced', () => {
@@ -1023,11 +1024,11 @@ describe('what reopenShowing re-opens', () => {
   it('follows a new chat once the registry gives it an id; nothing while it is only pending', async () => {
     await hub.newSession(CWD);
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD, pendingId: expect.any(String) }]]);
     registry = [run(10, S2, CWD)];
     await hub.refresh();
     await hub.reopenShowing();
-    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD }], ['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'claude', folder: CWD, pendingId: expect.any(String) }], ['open', { agent: 'claude', sessionId: S2, folder: CWD }]]);
   });
 
   it('a new chat replaces the previously selected one as the showing chat', async () => {
@@ -2149,7 +2150,7 @@ describe("capture never binds another agent's new chat", () => {
 
   it('a pending Codex chat past the scan grace is not bound to a Claude transcript in its folder, and costs no scan', async () => {
     await hub.newSession(CWD, 'codex');
-    expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD }]]);
+    expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD, pendingId: expect.any(String) }]]);
     const scan = vi.fn(async () => [claudeMeta(S2, 5000)]);
     d.index.scanAll = scan;
     nowMs += 31_000;
@@ -2255,6 +2256,237 @@ describe('a chat of an agent this version does not know', () => {
     await expect(hub.attach([{ sessionId: S3, cwd: CWD, agent: 'claude' }, { sessionId: S2, cwd: CWD, agent: 'claude' }]))
       .rejects.toThrow('already in the hub under another agent');
     expect(state.state.sessions.map((s) => [s.sessionId, s.agent])).toEqual([[S, 'claude'], [S2, 'gemini']]);
+  });
+});
+
+describe('Codex chats', () => {
+  const cid = (n: number) => `c000000${n}-0000-4000-8000-000000000000`;
+  const [C1, C2, C3, C4, C5] = [1, 2, 3, 4, 5].map(cid);
+  const codexLive = (id: string, status: LiveStatus = 'idle', cwd = CWD): LiveThread => ({ id, cwd, status, hubPlaced: true });
+  const addCodex = (id: string, cwd = CWD) => state.addSession({ sessionId: id, cwd, origin: 'created', agent: 'codex' });
+  const sess = (id: string) => state.state.sessions.find((s) => s.sessionId === id);
+  const rows = async () => Object.fromEntries((await hub.list()).map((i) => [i.sessionId ?? 'pending', i.state]));
+  const pendingIds = async () => (await hub.list()).filter((i) => i.pendingId).map((i) => i.pendingId);
+  const live = async (...ts: LiveThread[]) => { hub.onAgentLive(ts, []); await hub.refresh(); };
+
+  it('chatStarted with a pendingId binds that pending chat out of two in one folder', async () => {
+    const a = await hub.newSession(CWD, 'codex');
+    const b = await hub.newSession(CWD, 'codex');
+    await hub.onChatStarted({ sessionId: C1, folder: CWD, pendingId: b });
+    expect(sess(C1)).toMatchObject({ cwd: CWD, origin: 'created', agent: 'codex' });
+    expect(await pendingIds()).toEqual([a]);
+    expect(hub.view().showing).toEqual({ sessionId: C1 }); // b was the chat on screen
+    await hub.onChatStarted({ sessionId: C2, folder: CWD, pendingId: a });
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S, C1, C2]);
+    expect(await pendingIds()).toEqual([]);
+  });
+
+  it('an agentLive before new resolved keeps the pending chat; after it, a pending missing from openPending goes', async () => {
+    let release!: () => void;
+    d.helpers.waitFor = () => new Promise((res) => { release = () => res(embedded as unknown as HelperConn); });
+    const starting = hub.newSession(CWD, 'codex');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const [id] = await pendingIds();
+    hub.onAgentLive([], []); // the tab is not there yet: new has not answered
+    expect(await pendingIds()).toEqual([id]);
+    release();
+    await starting;
+    hub.onAgentLive([], [id!]);
+    expect(await pendingIds()).toEqual([id]);
+    hub.onAgentLive([], []); // the tab closed unused
+    expect(await pendingIds()).toEqual([]);
+    expect(hub.view().showing).toEqual({});
+  });
+
+  it('a Codex pending chat outlives PENDING_TTL_MS while its tab is open', async () => {
+    const codex = await hub.newSession(CWD, 'codex');
+    await hub.newSession(CWD);
+    nowMs += 11 * 60_000;
+    hub.onAgentLive([], [codex]);
+    await hub.refresh();
+    expect(await pendingIds()).toEqual([codex]); // Claude's expired, Codex's did not
+  });
+
+  it('chatStarted with replaces moves the chat and restarts its terminal', async () => {
+    addCodex(C1, 'C:\\Repos\\Other');
+    await live(codexLive(C1, 'idle', 'C:\\Repos\\Other'));
+    expect(await hub.selectSession(C1)).toBe('opened');
+    embedded!.calls.length = 0;
+    await hub.onChatStarted({ sessionId: C2, folder: CWD, replaces: C1 });
+    expect(sess(C2)).toMatchObject({ cwd: 'C:\\Repos\\Other', origin: 'created', agent: 'codex' }); // the old chat's folder
+    expect(sess(C1)).toBeDefined();
+    expect(hub.view().showing).toEqual({ sessionId: C2 });
+    await vi.waitFor(() => expect(embedded!.calls.filter((c) => c[0] === 'restartTerminal')).toEqual([['restartTerminal', { from: C1, sessionId: C2, visible: true }]]));
+  });
+
+  it('chatStarted adopts an unknown id as created, and leaves a known one alone', async () => {
+    await hub.onChatStarted({ sessionId: C1, folder: CWD });
+    expect(sess(C1)).toMatchObject({ cwd: CWD, origin: 'created', agent: 'codex' });
+    state.update(C1, { archived: true });
+    await hub.onChatStarted({ sessionId: C1, folder: 'C:\\Elsewhere' });
+    expect(sess(C1)).toMatchObject({ cwd: CWD, archived: true });
+    expect(state.state.sessions).toHaveLength(2);
+  });
+
+  it('chatStarted for a detached id adopts nothing', async () => {
+    addCodex(C1);
+    await hub.detach(C1);
+    const p = await hub.newSession(CWD, 'codex');
+    await hub.onChatStarted({ sessionId: C1, folder: CWD, pendingId: p });
+    await hub.onChatStarted({ sessionId: C1, folder: CWD });
+    await hub.onChatStarted({ sessionId: C1, folder: CWD, replaces: S });
+    expect(state.state.sessions.map((s) => s.sessionId)).toEqual([S]);
+    expect(await pendingIds()).toEqual([p]);
+  });
+
+  it('maps the Codex snapshot to rows: busy Working, waiting Needs you, error Error, idle Idle, absent Stopped', async () => {
+    for (const id of [C1, C2, C3, C4, C5]) addCodex(id);
+    await live(codexLive(C1, 'busy'), codexLive(C2, 'waiting'), codexLive(C3, 'error'), codexLive(C4, 'idle'));
+    expect(await rows()).toMatchObject({ [C1]: 'working', [C2]: 'interaction', [C3]: 'error', [C4]: 'idle', [C5]: 'stopped' });
+    expect((await hub.list()).filter((i) => i.live).map((i) => i.sessionId)).toEqual([C1, C2, C3, C4]);
+    expect(sess(C1)).toMatchObject({ open: true, working: true });
+    expect(sess(C5)).toMatchObject({ open: false });
+  });
+
+  it('flags a Codex chat that finished unseen', async () => {
+    addCodex(C1);
+    await live(codexLive(C1, 'busy'));
+    await live(codexLive(C1, 'idle'));
+    expect(sess(C1)!.attention).toBe(true);
+    expect((await rows())[C1]).toBe('interaction');
+  });
+
+  it('every Codex row reads Stopped once the helper is gone', async () => {
+    for (const id of [C1, C2, C3]) addCodex(id);
+    await live(codexLive(C1, 'idle'), codexLive(C2, 'waiting'), codexLive(C3, 'error'));
+    expect(await rows()).toMatchObject({ [C1]: 'idle', [C2]: 'interaction', [C3]: 'error' });
+    hub.helperGone();
+    await hub.refresh();
+    expect(await rows()).toMatchObject({ [C1]: 'stopped', [C2]: 'stopped', [C3]: 'stopped' });
+    expect(hub.isLive(C1)).toBe(false);
+  });
+
+  it('Stop on a busy Codex chat asks, then sends close with agent codex', async () => {
+    addCodex(C1);
+    await live(codexLive(C1, 'busy'));
+    d.ui.confirm = vi.fn(async () => 1);
+    expect(await hub.close(C1)).toBe('cancelled');
+    expect(editorCalls()).toEqual([]);
+    d.ui.confirm = vi.fn(async () => 0);
+    expect(await hub.close(C1)).toBe('closed');
+    expect(d.ui.confirm).toHaveBeenCalledWith('This chat is still working. Stopping it ends what it is doing.', ['Stop', 'Cancel']);
+    expect(editorCalls()).toEqual([['close', { agent: 'codex', sessionId: C1, folder: CWD }]]); // never endChat
+  });
+
+  it('Stop on an idle Codex chat sends close without asking', async () => {
+    addCodex(C1);
+    await live(codexLive(C1, 'idle'));
+    d.ui.confirm = vi.fn(async () => 0);
+    expect(await hub.close(C1)).toBe('closed');
+    expect(d.ui.confirm).not.toHaveBeenCalled();
+    expect(editorCalls()).toEqual([['close', { agent: 'codex', sessionId: C1, folder: CWD }]]);
+  });
+
+  it('a Codex chat the helper does not list is not stopped, and a Claude registry entry with its id does not stop it', async () => {
+    addCodex(C1);
+    registry = [run(10, C1, CWD, 'busy')];
+    expect(await hub.close(C1)).toBe('none');
+    expect(editorCalls()).toEqual([]);
+  });
+
+  it('busySessions counts busy Codex threads that are not listed', async () => {
+    addCodex(C1);
+    registry = [run(10, S, CWD, 'busy')];
+    await live(codexLive(C1, 'idle'), codexLive(C2, 'busy'), codexLive(C3, 'waiting'));
+    expect(await hub.busySessions()).toEqual([S, C2]);
+    hub.helperGone();
+    expect(await hub.busySessions()).toEqual([S]);
+  });
+
+  it('restore reopens an open Codex chat with open agent codex', async () => {
+    addCodex(C1);
+    state.update(C1, { open: true });
+    await hub.restore();
+    expect(editorCalls()).toEqual([['open', { agent: 'codex', sessionId: C1, folder: CWD }]]);
+  });
+
+  it('Archive and Detach stop a live Codex chat through close, not endChat', async () => {
+    addCodex(C1); addCodex(C2);
+    await live(codexLive(C1), codexLive(C2));
+    await hub.archive(C1);
+    await hub.detach(C2);
+    expect(editorCalls().map((c) => c[0])).toEqual(['close', 'close']);
+    expect(editorCalls().map((c) => (c[1] as { agent: string }).agent)).toEqual(['codex', 'codex']);
+    expect(sess(C1)!.archived).toBe(true);
+    expect(sess(C2)).toBeUndefined();
+  });
+
+  describe('Codex failing', () => {
+    const failed = (canReload?: boolean): AgentStatus => ({ id: 'codex', version: null, state: 'failed', error: 'boom', ...(canReload === undefined ? {} : { canReload }) });
+
+    it('after initialize offers Reload Editor once per hub session; a failed start offers none', async () => {
+      hub.onCodexFailed(failed()); // a failed start
+      expect(d.notes).toEqual(['Codex could not start: boom']);
+      expect(d.acts).toEqual([undefined]);
+      hub.onCodexFailed(failed(true));
+      expect(d.notes.at(-1)).toBe('Codex stopped working: boom. Reload the editor to start it again.');
+      expect(d.levels.at(-1)).toBe('error');
+      expect(d.acts.at(-1)!.map((a) => a.label)).toEqual(['Reload Editor']);
+      await d.acts.at(-1)![0]!.run();
+      expect(d.reloaded).toBe(1);
+      hub.onCodexFailed(failed(true)); // offered already in this hub session
+      expect(d.notes.at(-1)).toBe('Codex could not start: boom');
+      expect(d.acts.at(-1)).toBeUndefined();
+    });
+  });
+
+  it('refusedOpen says Codex chats open from the hub', () => {
+    hub.refusedOpen();
+    expect(d.notes).toEqual(["Codex chats open from the hub's list, not from inside a chat."]);
+    expect(d.levels).toEqual(['info']);
+  });
+
+  it('never writes under the Codex home', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-codexhome-'));
+    await fs.cp(path.resolve('test/fixtures/codex'), home, { recursive: true });
+    const claudeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-claudehome-'));
+    const before = await hashDir(home);
+    const inHome = (p: unknown) => typeof p === 'string' && path.resolve(p).toLowerCase().startsWith(home.toLowerCase());
+    const WRITE = nodeFs.constants.O_WRONLY | nodeFs.constants.O_RDWR | nodeFs.constants.O_CREAT | nodeFs.constants.O_TRUNC | nodeFs.constants.O_APPEND;
+    const writeFlag = (f: unknown) => (typeof f === 'number' ? (f & WRITE) !== 0 : typeof f === 'string' && /[wa+]/.test(f));
+    const writes: string[] = [];
+    const guard = (name: 'open' | 'writeFile' | 'mkdir' | 'rename' | 'rm') => {
+      const real = (nodeFs.promises as any)[name];
+      return vi.spyOn(nodeFs.promises as any, name).mockImplementation((...a: unknown[]) => {
+        if (name === 'open' ? inHome(a[0]) && writeFlag(a[1]) : a.some(inHome)) { writes.push(name); throw new Error(`${name} under the Codex home`); }
+        return real(...a);
+      });
+    };
+    const realOpenSync = nodeFs.openSync;
+    const spies = [guard('open'), guard('writeFile'), guard('mkdir'), guard('rename'), guard('rm'),
+      vi.spyOn(nodeFs, 'openSync').mockImplementation(((p: unknown, f?: unknown, m?: unknown) => {
+        if (inHome(p) && writeFlag(f)) { writes.push('openSync'); throw new Error('openSync under the Codex home'); }
+        return (realOpenSync as any)(p, f, m);
+      }) as typeof nodeFs.openSync)];
+    try {
+      const real = new Hub({ ...d, index: createSessions(new SessionIndex(claudeHome), new CodexIndex(home)) });
+      const T = '01a26f68-d6ba-75b3-8dd3-0767901efaf9', T2 = '01a26f68-f584-77e0-8c73-cdf48fcf4d3c';
+      const p = await real.newSession(CWD, 'codex');
+      await real.onChatStarted({ sessionId: T, folder: CWD, pendingId: p });
+      real.onAgentLive([codexLive(T, 'busy')], []);
+      await real.refresh();
+      await real.attach([{ sessionId: T2, cwd: CWD, agent: 'codex' }]);
+      await real.list();
+      await real.selectSession(T2);
+      d.ui.confirm = async () => 0;
+      await real.close(T);
+      await real.detach(T2);
+      real.onAgentLive([], []);
+      await real.refresh();
+      expect((await real.list()).map((i) => i.sessionId)).toEqual([S, T]);
+    } finally { for (const s of spies) s.mockRestore(); }
+    expect(writes).toEqual([]);
+    expect(await hashDir(home)).toBe(before);
   });
 });
 

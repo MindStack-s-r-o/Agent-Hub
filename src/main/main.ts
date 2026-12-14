@@ -10,7 +10,7 @@ import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
 import { AGENTS, startableAgent, type AgentId } from '../shared/agents.js';
-import type { AgentStatus } from '../shared/protocol.js';
+import type { AgentStatus, LiveThread } from '../shared/protocol.js';
 import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
@@ -623,9 +623,19 @@ async function start(): Promise<void> {
     if (replaced) h.reopenShowing().catch(fail);
   });
   // The list's attention flags depend on the status, so it is redrawn on every change.
-  helperServer.on('agentStatus', (agents: AgentStatus[]) => { for (const s of agents) agentStatuses.set(s.id, s); changed(); });
-  helperServer.on('gone', () => { agentStatuses = startingAgents(); changed(); });
+  helperServer.on('agentStatus', (agents: AgentStatus[]) => {
+    const wasFailed = agentStatus('codex').state === 'failed';
+    for (const s of agents) agentStatuses.set(s.id, s);
+    changed();
+    const codex = agentStatus('codex');
+    if (codex.state === 'failed' && !wasFailed) h.onCodexFailed(codex);
+  });
+  helperServer.on('gone', () => { agentStatuses = startingAgents(); h.helperGone(); changed(); });
   helperServer.on('strayPanel', () => h.strayPanel());
+  helperServer.on('agentLive', (threads: LiveThread[], openPending: string[]) => h.onAgentLive(threads, openPending));
+  helperServer.on('chatStarted', (m: { sessionId: string; folder: string; pendingId?: string; replaces?: string }) => void h.onChatStarted(m).catch(fail));
+  helperServer.on('reloadEditor', () => void h.reloadEditor().catch(fail));
+  helperServer.on('refusedOpen', () => h.refusedOpen());
   helperServer.on('openFile', (f: string, p: string, l: number | undefined, link: { raw?: string; sessionId?: string }) => void h.openFile(f, p, l, undefined, link));
   helperServer.on('panelSession', (id: string, left: string | undefined, alive: boolean) => void h.panelSession(id, left, alive).catch(fail));
   helperServer.on('openChat', (id: string) => void h.openChat(id).catch(fail));
