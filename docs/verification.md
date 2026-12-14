@@ -338,8 +338,8 @@ X21. Recent chats, pick a CLI chat started with `--yolo`: the hub asks "This cha
      anyway?"; Cancel opens nothing; Open adds and opens it. A chat open in desktop VS Code is refused and one in a console warns
      (D44), as from the hub's list.
 
-X22. **On bump.** Branch in new chat on a reply: the branch opens as a hub chat in its own tab, in the same folder, and the original
-     tab stays. Note what "View all" in the Recent chats menu shows inside a panel and that its rows behave as in X19 to X21.
+X22. **On bump.** Branch in new chat on a reply: the tab shows the branch, which gets its own row in the same folder and is
+     the one selected; the original row reads Stopped, and selecting it opens it in a tab of its own (the branch's tab stays). Note what "View all" in the Recent chats menu shows inside a panel and that its rows behave as in X19 to X21.
      If the folder of a branch is unknown the hub says "That chat could not be opened: its folder is unknown."
 
 X23. Restart with a Codex tab open (D45). Quit with a Claude chat and a Codex chat open, the Codex one showing, then start
@@ -347,12 +347,14 @@ X23. Restart with a Codex tab open (D45). Quit with a Claude chat and a Codex ch
      on screen, and it answers; no "open elsewhere" notice appears, and selecting the Codex chat within a minute of the start
      opens it (the editor's restored tab locked it, which the hub must not take for another process). The editor's Developer Tools console (Ctrl+Shift+I
      on the editor) shows no "Codex started without the hub's hooks". Note how long the restored tab's Codex start delays the
-     chat.
+     chat. Wait more than 60 s after the start and send again: it answers (Codex unloads an idle thread after 60 s).
+     A new Claude chat opened while the Codex chat shows stays in the editor's one group (no split beside it).
 
 X24. In a bound Codex chat, edit the first message, and open a side chat. The row stays on its chat. If either starts a new
      thread, the row follows the panel (`replaces`). A side chat that moves the row is a finding.
 
-X25. Reload Editor with a Codex chat open. The chat reopens and continues. If Codex refuses the resume ("already has an active
+X25. Reload Editor with a Codex chat open. The chat reopens and continues. Also Stop a Codex chat, select it again and, more
+     than 60 s later, send: it answers and the row stays Idle. If Codex refuses the resume ("already has an active
      writer"), the old `codex.exe` had not exited yet: a finding, to be fixed by waiting for that process to exit (up to 10 s)
      before the reopen.
 

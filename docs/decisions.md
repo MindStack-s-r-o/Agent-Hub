@@ -73,8 +73,11 @@ chat of either agent runs in it, each in its own folder (D23): one extension hos
 `node.exe`) plus the Claude and Codex extensions, all from the pins in `vendor.json` (D22); nothing is downloaded, installed or
 patched at run time, and VS Code need not be installed. The hub closes a chat on request: Stop closes the chat's own panel, found by its
 id through the patched extension (`close`), which ends its `claude.exe`. Stop of a Codex chat ends no process (one `codex app-server` serves every Codex chat): the
-helper interrupts a running turn (`turn/interrupt`), unsubscribes the thread (`thread/unsubscribe`) and closes its tab,
-found by its document URI or its `/local/<id>`. The thread then stays loaded in the app-server for about 60 s (observed
+helper closes its tab,
+found by its document URI or its `/local/<id>`, then drops the thread through Codex's own `discardConversationFromCache`, which
+interrupts a running turn, unsubscribes the thread and evicts Codex's cached copy, so reopening the chat resumes it (a bare
+`thread/unsubscribe` left the cache saying "resumed", and the next send went to a thread the app-server had unloaded). A Codex
+build without it falls back to `turn/interrupt` and `thread/unsubscribe`. The thread then stays loaded in the app-server for about 60 s (observed
 on Windows) and keeps its writer lock, so a `codex resume` of it elsewhere fails until Codex reports it closed; closing a
 Codex tab alone stops nothing. "Open it, then close the active tab" closed
 another chat: the open resolves before the tab is revealed. Only when no panel is bound to the id does Stop still open the chat
@@ -637,8 +640,8 @@ open at Quit, as D35 says. The cost is the app-server running for that start eve
 **Rejected:** blocking the restore (the editor offers no way); activating at hello (cost for every user, Codex used or not).
 
 ### D47. Codex's Recent chats and Branch in new chat open through the hub — owner, 2026-12-14
-Amends D24. Inside a Codex tab the webview never switches threads in place: its Recent chats menu, its "View all" list, "Branch
-in new chat" and the offer to fork on a writer conflict ask the host to open the thread in a new tab (`navigate-in-new-editor-tab`
+Amends D24. Inside a Codex tab, its Recent chats menu, its "View all" list
+and the offer to fork on a writer conflict ask the host to open the thread in a new tab (`navigate-in-new-editor-tab`
 to `/local/<id>`). The patched extension asks the helper first, and the helper answers with `openChat {sessionId, agent:
 'codex', folder?}` (the folder is the thread's cwd from the helper's table, else the one the hub opened it for, else none), so the
 host opens nothing; the current tab stays whatever `replaceCurrentEditor` says, and any other such request is refused with the
@@ -651,6 +654,7 @@ notice "Codex chats open from the hub's list, not from inside a chat." The hub's
   the hub."). A chat that ran with full access and no approvals asks first, "This chat runs with full access and no approvals.
   Open it anyway?" (Open, Cancel); Attach hides such chats, this is the only way in. Then it is attached and selected through
   the same checks.
+Branch in new chat does not navigate: Codex forks through the panel's own manager and shows the fork in the same tab. The helper sees the fork through its manager wrapper and reports a chat started with `branchOf` (the base's id); the hub lists the fork and follows it when it was showing the base, and the base is released and reads Stopped. Selecting the base opens it in a new tab: a tab URI already in use gets an `?agentHubTab=<n>` query, so the editor opens a second tab instead of bringing the fork's forward. Found in the manual run of 2026-12-14; the owner chose this over keeping the base on the row.
 New chat stays hidden (the hub starts chats), as Claude's New session does (D24).
 **Why:** the owner wants Codex's own history and branching in the hub, with no duplicate chats and no chat the hub does not know.
 **Cost:** a patch on the extension's tab-opening request, and an assumption read from the pinned bundle that every in-chat way to

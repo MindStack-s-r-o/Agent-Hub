@@ -451,12 +451,12 @@ Added 2026-12-14 at the owner's request: Codex gets what D46 gave Claude, the ch
 following and no duplicate chats. Approach and design approved by the owner; the full-access answer is the owner's.
 
 **What Codex does (read from the pinned 26.51209.41427 bundle).** In an editor tab the webview never switches threads
-in place: its "go to thread" hook (used by the "Recent chats" menu rows, its "View all" list, "Branch in new chat" and
+in place: its "go to thread" hook (used by the "Recent chats" menu rows, its "View all" list and
 the writer-conflict fork offer) sends `navigate-in-new-editor-tab {path: '/local/<id>', replaceCurrentEditor?}`, and
 the host runs `vscode.open(openai-codex://route/local/<id>)`, closing the current panel first when
 `replaceCurrentEditor` is set. A branch is made through the panel's own manager (`forkConversationFromLatest` /
-`FromTurn`, through C2's wrapper), so the hub's app-server reports its `thread/started` with its cwd before the
-navigate. Each tab therefore holds one thread, and D46's left chats, idle ending and panel following have no Codex
+`FromTurn`, through C2's wrapper) and shown in the same tab, with no navigate (the manual run of 2026-12-14 found this;
+see item 5). Apart from a branch, each tab holds one thread, and D46's left chats, idle ending and panel following have no Codex
 counterpart. Without the hub, a pick of a thread already open in a hub tab whose URI is a new-chat URI
 (`/extension/panel/new?…`) opens a second tab on the same thread.
 
@@ -480,8 +480,8 @@ counterpart. Without the hub, a pick of a thread already open in a hub tab whose
      selected, through the same checks.
    - No rollout yet and no folder from the helper: the info notice "That chat could not be opened: its folder is
      unknown." A branch always has the folder (its `thread/started` came first).
-4. **Unverified, for the manual checks:** whether a branch's rollout exists when the navigate arrives (the folder does
-   not depend on it), and what "View all" shows inside a panel.
+4. **Unverified, for the manual checks:** what "View all" shows inside a panel.
+5. **Branches (owner, 2026-12-14).** Branch in new chat does not navigate: Codex forks through the panel's own manager and shows the fork in the same tab. The helper sees the fork through its manager wrapper and reports a chat started with `branchOf` (the base's id); the hub lists the fork and follows it when it was showing the base, and the base is released and reads Stopped. Selecting the base opens it in a new tab: a tab URI already in use gets an `?agentHubTab=<n>` query, so the editor opens a second tab instead of bringing the fork's forward.
 
 ### Stop, Archive, Detach, Reload, Quit
 
@@ -489,7 +489,8 @@ counterpart. Without the hub, a pick of a thread already open in a hub tab whose
   `busy` or the chat's terminal is busy, then helper `close {agent:'codex', sessionId, folder}`:
   1. C3, through the connection the activation splice registered: `connection.request("turn/interrupt", {threadId,
      turnId})` if a turn is active (`turnId` from `turn/started`), then `connection.request("thread/unsubscribe",
-     {threadId})`. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
+     {threadId})`. As built: Codex's own `discardConversationFromCache` (on the manager the activation splice hands over)
+     does both and also evicts its cached copy, so a reopened tab resumes; the bare requests are the fallback. S7's run part showed the interrupt stops the turn at once and writes `turn_aborted`, and that
      unsubscribe leaves the thread loaded with its lock (F31, see "Handover");
   2. dispose the chat's panel, found in `views.editorPanels` by its document URI;
   3. fallback: close the tab whose input is `TabInputCustom` with viewType `chatgpt.conversationEditor` and a `uri.path`
@@ -723,7 +724,7 @@ says what was built.
   first Codex `new` or `open`, never at its hello.
 - **D47. Codex's Recent chats and Branch in new chat open through the hub (owner, 2026-12-14).** A pick or a branch
   opens through the hub's `openChat` as a hub chat in its own tab: selected when held, added when attachable, asked
-  first when full-access. New chat stays hidden. Amends D24 and C4.
+  first when full-access. A branch shows in the same tab; the hub follows it and the base reads Stopped. New chat stays hidden. Amends D24 and C4.
 
 **Amended**
 
