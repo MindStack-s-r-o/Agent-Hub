@@ -6,8 +6,8 @@ import type { ThemePref } from '../shared/theme.js';
 import type { HubSnapshot, OpenOutcome } from '../shared/types.js';
 
 export interface MenuRequest {
-  kind: 'session' | 'archived' | 'folder' | 'sidebar' | 'filter' | 'more' | 'file' | 'view' | 'help';
-  sessionId?: string; folder?: string; filter?: Filter; anchor: { x: number; y: number };
+  kind: 'session' | 'archived' | 'pending' | 'folder' | 'sidebar' | 'filter' | 'more' | 'file' | 'view' | 'help';
+  sessionId?: string; pendingId?: string; folder?: string; filter?: Filter; anchor: { x: number; y: number };
   /** With a File / View / Help menu: where the three names are, so the overlay can switch menus when the pointer moves over another name. */
   bar?: Record<'file' | 'view' | 'help', Box>;
 }
@@ -18,7 +18,7 @@ const api = {
   snapshot: (): Promise<HubSnapshot> => ipcRenderer.invoke('hub:list'),
   select: (sessionId: string): Promise<OpenOutcome | 'failed'> => ipcRenderer.invoke('hub:select', sessionId),
   /** Row buttons, Enter and Delete (confirm: true asks first). */
-  act: (id: ActionId, target: { sessionId?: string; folder?: string; confirm?: boolean }): Promise<void> => ipcRenderer.invoke('hub:act', id, target),
+  act: (id: ActionId, target: { sessionId?: string; pendingId?: string; folder?: string; confirm?: boolean }): Promise<void> => ipcRenderer.invoke('hub:act', id, target),
   openMenu: (req: MenuRequest): Promise<void> => ipcRenderer.invoke('hub:openMenu', req),
   setCollapsed: (keys: string[]): Promise<void> => ipcRenderer.invoke('hub:setCollapsed', keys),
   prefs: (): Promise<{ collapsed: string[]; theme: ThemePref }> => ipcRenderer.invoke('hub:prefs'),

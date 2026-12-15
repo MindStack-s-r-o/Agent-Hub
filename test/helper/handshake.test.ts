@@ -319,6 +319,18 @@ describe('createHelperClient', () => {
     expect(h.new).toHaveBeenCalledTimes(2);
   });
 
+  it('close takes the pendingId of a new Codex chat instead of a session id, also when its folder is gone', async () => {
+    ({ port, token } = await server.start());
+    const h = handlers();
+    const hello = onceHello();
+    client(h);
+    const conn = await hello;
+    await expect(conn.call('close', { agent: 'codex', pendingId: 'bad' })).rejects.toThrow('close: pendingId must be a UUID');
+    await expect(conn.call('close', { agent: 'claude', pendingId: UUID })).rejects.toThrow('close: sessionId must be a UUID');
+    expect(h.close).not.toHaveBeenCalled();
+    await expect(conn.call('close', { agent: 'codex', pendingId: UUID })).resolves.toBe(1);
+  });
+
   it('drops a chatStarted with a non-UUID id instead of sending it', async () => {
     ({ port, token } = await server.start());
     const hello = onceHello();

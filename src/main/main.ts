@@ -5,7 +5,7 @@ import path from 'node:path';
 import { titleBarColors } from '../../scripts/theme.mjs';
 import { counts, type Filter } from '../shared/listModel.js';
 import { toBarBoxes, type BarName } from '../shared/overlay.js';
-import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
+import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, pendingMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
 import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
 import { isUuid } from '../shared/protocol.js';
@@ -280,12 +280,16 @@ function startUpdates(): void {
   stopUpdates = updater.start(4 * 60 * 60 * 1000);
 }
 
-type Target = { sessionId?: string; folder?: string; confirm?: boolean };
+type Target = { sessionId?: string; pendingId?: string; folder?: string; confirm?: boolean };
 
 async function runAction(id: ActionId, t: Target = {}): Promise<void> {
   const sid = () => { if (!isUuid(t.sessionId)) throw new Error('Invalid session id'); return t.sessionId; };
+  const pid = () => { if (!isUuid(t.pendingId)) throw new Error('Invalid pending id'); return t.pendingId; };
   switch (id) {
-    case 'open': case 'unarchiveOpen': await selectClick(sid()); return;
+    case 'open': case 'unarchiveOpen':
+      if (t.pendingId !== undefined) await readyHub().showPending(pid()); else await selectClick(sid());
+      return;
+    case 'closeNew': await readyHub().closePending(pid()); return;
     case 'stop': await readyHub().close(sid()); return;
     case 'archive': await readyHub().archive(sid()); return;
     case 'unarchive': await readyHub().setArchived(sid(), false); return;
@@ -347,6 +351,11 @@ async function openMenu(req: MenuRequest): Promise<void> {
       entries = (s.archived ? archivedMenu : sessionMenu)(ctx(s.sessionId));
       break;
     }
+    case 'pending':
+      if (!isUuid(req.pendingId)) throw new Error('Invalid menu request');
+      target.pendingId = req.pendingId;
+      entries = pendingMenu();
+      break;
     case 'folder': {
       target.folder = await knownFolder(req.folder);
       entries = folderMenu(folderName(target.folder), ctx());

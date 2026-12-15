@@ -4,9 +4,10 @@ import type { ThemePref } from './theme.js';
 export type ActionId = 'open' | 'stop' | 'archive' | 'unarchive' | 'unarchiveOpen' | 'openFolder' | 'copyId' | 'detach'
   | 'newHere' | 'copyPath' | 'archiveStopped' | 'new' | 'attach' | 'collapseAll' | 'expandAll' | 'exit'
   | 'theme:system' | 'theme:light' | 'theme:dark' | 'zoomIn' | 'zoomOut' | 'zoomReset' | 'reloadEditor' | 'closeFiles' | 'devtools' | 'openTerminal'
-  | 'filter:all' | 'filter:needs' | 'filter:working' | 'update';
+  | 'filter:all' | 'filter:needs' | 'filter:working' | 'update' | 'closeNew';
+export type RowButton = 'stop' | 'archive' | 'unarchive' | 'closeNew';
 export type MenuEntry =
-  | { id: ActionId; label: string; accel?: string; checked?: boolean; button?: 'stop' | 'archive' | 'unarchive' }
+  | { id: ActionId; label: string; accel?: string; checked?: boolean; button?: RowButton }
   | { separator: true } | { header: string };
 export interface MenuCtx { live: boolean; ready: boolean; vsCode: boolean }
 export type UpdateState = 'idle' | 'checking' | 'downloading' | 'ready';
@@ -36,6 +37,9 @@ export const sessionMenu = (c: MenuCtx): MenuEntry[] => groups(
 export const archivedMenu = (c: MenuCtx): MenuEntry[] => groups(
   [item('unarchiveOpen', 'Unarchive and Open', { accel: 'Enter' }), c.ready && item('unarchive', 'Unarchive', { button: 'unarchive' })],
   common(c), detach(c));
+
+/** A new Codex chat nothing was sent in yet. */
+export const pendingMenu = (): MenuEntry[] => [item('open', 'Open', { accel: 'Enter' }), item('closeNew', 'Close', { accel: 'Delete', button: 'closeNew' })];
 
 export const folderMenu = (folderName: string, c: MenuCtx): MenuEntry[] => groups(
   [item('newHere', `New Session in ${folderName}…`)],
@@ -67,5 +71,5 @@ export function menuBar(name: 'file' | 'view' | 'help', theme: ThemePref, bar: B
     [item('closeFiles', 'Close Open Files'), item('reloadEditor', 'Reload Editor')]);
 }
 
-export const rowButtons = (entries: MenuEntry[]): ('stop' | 'archive' | 'unarchive')[] =>
+export const rowButtons = (entries: MenuEntry[]): RowButton[] =>
   entries.flatMap((e) => ('button' in e && e.button ? [e.button] : []));

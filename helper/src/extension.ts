@@ -66,7 +66,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const codexCmds = {
     open: (a: CmdArgs) => codex.open(a.sessionId!, a.folder!),
     new: (a: CmdArgs) => codex.newChat(a.folder!, a.pendingId!),
-    close: (a: CmdArgs) => codex.close(a.sessionId!),
+    close: (a: CmdArgs) => (a.pendingId ? codex.closeNew(a.pendingId) : codex.close(a.sessionId!)),
   };
   const agentOf = (a: CmdArgs | undefined) => (a?.agent === 'codex' ? codexCmds : claude);
   const keepTab = (t: vscode.Tab) => claude.keepTab(t) || t.input instanceof vscode.TabInputTerminal

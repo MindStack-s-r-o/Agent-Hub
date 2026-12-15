@@ -96,6 +96,45 @@ describe('new chats', () => {
     expect(done).toHaveBeenCalled();
   });
 
+  it('newChat for a chat whose panel is open only brings its tab forward', async () => {
+    const h = setup();
+    void h.codex.newChat(A, P1);
+    h.panel(newUri(P1)); // the editor resolves once: a second openWith reveals the tab without the hook
+    await h.codex.newChat(A, P1);
+    expect(h.openWith).toHaveBeenLastCalledWith(newUri(P1));
+    expect(h.tabs).toHaveLength(1);
+  });
+
+  it('closeNew closes the tab of an unused chat only, never of one that has its thread', async () => {
+    const h = setup();
+    h.register();
+    void h.codex.newChat(A, P1);
+    void h.codex.newChat(A, P2);
+    h.panel(newUri(P1));
+    const m2 = h.managerOf(h.panel(newUri(P2)));
+    await m2.startConversation({ cwd: A });
+    await h.codex.closeNew(P2);
+    expect(h.tabs.map((t) => t.uri)).toEqual([newUri(P1), newUri(P2)]);
+    await h.codex.closeNew(P1);
+    expect(h.tabs.map((t) => t.uri)).toEqual([newUri(P2)]);
+  });
+
+  it('a first message sent while closeNew runs is released, not reported as a chat', async () => {
+    const h = setup();
+    h.register(h.conn, h.codexViews);
+    void h.codex.newChat(A, P1);
+    const m = h.managerOf(h.panel(newUri(P1)));
+    const starting = m.startConversation({ cwd: A });
+    const closing = h.codex.closeNew(P1);
+    await starting;
+    await closing;
+    expect(h.discarded).toEqual([T1]);
+    expect(h.client.chatStarted).not.toHaveBeenCalled();
+    h.notify('thread/started', { thread: { id: T1, cwd: A, status: { type: 'idle' } } });
+    await h.advance();
+    expect(h.client.agentLive.mock.lastCall![0]).toEqual([]);
+  });
+
   it('newChat throws "The chat did not take folder" after 10 s and leaves no pending', async () => {
     const h = setup();
     const p = h.codex.newChat(A, P1);

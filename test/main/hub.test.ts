@@ -2324,6 +2324,82 @@ describe('Codex chats', () => {
     expect(await pendingIds()).toEqual([codex]); // Claude's expired, Codex's did not
   });
 
+  describe('an unused new chat behind another one', () => {
+    let blank: string;
+    beforeEach(async () => {
+      blank = await hub.newSession(CWD, 'codex');
+      hub.onAgentLive([], [blank]);
+      await hub.selectSession(S);
+      embedded!.calls.length = 0;
+    });
+    const onCall = (cmd: string, then: () => unknown) => embedded!.call.mockImplementation(async (c: string, args?: unknown) => {
+      embedded!.calls.push([c, args]);
+      return c === cmd ? then() : c === 'terminals' ? [] : undefined;
+    });
+
+    it('showPending brings its tab back with the same pending id', async () => {
+      expect(await hub.showPending(blank)).toBe('opened');
+      expect(editorCalls()).toEqual([['new', { agent: 'codex', folder: CWD, pendingId: blank }]]);
+      expect(hub.view()).toEqual({ showing: { pendingId: blank }, opening: null, stopping: [] });
+      expect(await pendingIds()).toEqual([blank]);
+    });
+
+    it('a failed showPending keeps the row and the chat that was on screen', async () => {
+      failCmd = 'new';
+      await expect(hub.showPending(blank)).rejects.toThrow('new failed');
+      expect(await pendingIds()).toEqual([blank]);
+      expect(hub.view()).toEqual({ showing: { sessionId: S }, opening: null, stopping: [] });
+    });
+
+    it('a chat that gets its id while showPending runs is the one on screen', async () => {
+      onCall('new', () => hub.onChatStarted({ sessionId: C1, folder: CWD, pendingId: blank }));
+      await hub.showPending(blank);
+      expect(hub.view().showing).toEqual({ sessionId: C1 });
+      expect(await pendingIds()).toEqual([]);
+    });
+
+    it('a showPending replaced by a later click sends nothing', async () => {
+      const first = hub.showPending(blank);
+      const second = hub.selectSession(S);
+      expect(await first).toBe('refused');
+      await second;
+      expect(editorCalls().map((c) => c[0])).toEqual(['open']);
+    });
+
+    it('closePending behind another chat closes its tab and leaves that chat on screen', async () => {
+      await hub.closePending(blank);
+      expect(editorCalls()).toEqual([['close', { agent: 'codex', pendingId: blank }]]);
+      expect(await pendingIds()).toEqual([]);
+      expect(hub.view()).toEqual({ showing: { sessionId: S }, opening: null, stopping: [] });
+      expect(d.hidden).toBe(0);
+    });
+
+    it('closePending of the chat on screen hides the editor, also when the snapshot dropped the row first', async () => {
+      await hub.showPending(blank);
+      onCall('close', () => hub.onAgentLive([], []));
+      await hub.closePending(blank);
+      expect(await pendingIds()).toEqual([]);
+      expect(hub.view().showing).toEqual({});
+      expect(d.hidden).toBe(1);
+    });
+
+    it('a failed closePending keeps the row', async () => {
+      failCmd = 'close';
+      await expect(hub.closePending(blank)).rejects.toThrow('close failed');
+      expect(await pendingIds()).toEqual([blank]);
+      expect(hub.view().stopping).toEqual([]);
+    });
+
+    it('neither touches a chat that got its id before its turn in the queue', async () => {
+      const acts = [hub.showPending(blank), hub.closePending(blank)];
+      await hub.onChatStarted({ sessionId: C1, folder: CWD, pendingId: blank });
+      await Promise.all(acts);
+      expect(editorCalls()).toEqual([]);
+      expect(sess(C1)).toBeDefined();
+      expect(hub.view().showing).toEqual({ sessionId: S });
+    });
+  });
+
   it('chatStarted with replaces moves the chat and restarts its terminal', async () => {
     addCodex(C1, 'C:\\Repos\\Other');
     await live(codexLive(C1, 'idle', 'C:\\Repos\\Other'));
