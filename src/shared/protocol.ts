@@ -11,7 +11,8 @@ export type EndChatResult = 'ended' | 'current' | 'none';
 export interface OpenResult { held: boolean }
 // from: the chat's old session id (restartTerminal); sessionId is then the new one. agent: the chat's agent, required by
 // open, new and close (the helper's client refuses them without a known one). pendingId: the hub's id for a Codex chat that
-// `new` starts, whose real session id is only known once Codex has made it (chatStarted brings the two together).
+// `new` starts, whose real session id is only known once Codex has made it (chatStarted brings the two together). `new` with the
+// id of a chat that is open only shows its tab, and `close` takes the id in place of sessionId and folder.
 export interface CmdArgs { sessionId?: string; folder?: string; visible?: boolean; from?: string; agent?: AgentId; pendingId?: string }
 
 export type AgentState = 'missing' | 'starting' | 'ready' | 'failed';

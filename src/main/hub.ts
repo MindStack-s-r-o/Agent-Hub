@@ -365,6 +365,57 @@ export class Hub extends EventEmitter {
     });
   }
 
+  private unusedCodex(pendingId: string): PendingChat | undefined { return this.pending.find((p) => p.pendingId === pendingId && p.agent === 'codex'); }
+
+  /** Shows a new Codex chat nothing was sent in yet again. 'refused': a later click replaced this one, or the row is gone. */
+  showPending(pendingId: string): Promise<OpenOutcome> {
+    if (!this.unusedCodex(pendingId)) return Promise.resolve('refused');
+    this.userPicked = true;
+    this.showWhenArrives = null; this.promoted = null;
+    const token = ++this.openSeq;
+    this.opening = pendingId;
+    this.emit('changed');
+    return this.serial(EMBEDDED, async (): Promise<OpenOutcome> => {
+      if (this.openSeq !== token) return 'refused';
+      await this.rememberPanel();
+      const p = this.unusedCodex(pendingId);
+      if (!p) return 'refused';
+      const from = this.showing;
+      this.showing = { pendingId }; // before the call: the chat may get its id meanwhile, and promote() then moves the screen to it
+      try {
+        await this.inEmbedded((c) => c.call('new', { agent: 'codex', folder: p.folder, pendingId }));
+      } catch (e) {
+        if (this.showing.pendingId === pendingId) this.showing = from; // the row stays: its tab is still open
+        throw e;
+      }
+      await this.showTerminalFor(this.showing.sessionId);
+      return 'opened';
+    }).finally(() => {
+      if (this.openSeq === token) this.opening = null;
+      this.emit('changed');
+    });
+  }
+
+  /** Closes a new Codex chat nothing was sent in yet: its tab, a draft typed in it and its row go. */
+  closePending(pendingId: string): Promise<void> {
+    return this.serial(EMBEDDED, async () => {
+      if (!this.unusedCodex(pendingId)) return; // it got its id, or went, meanwhile
+      this.stoppingNow.add(pendingId);
+      this.emit('changed');
+      try {
+        await this.rememberPanel();
+        await this.inEmbedded((c) => c.call('close', { agent: 'codex', pendingId }));
+      } finally {
+        this.stoppingNow.delete(pendingId);
+        this.emit('changed');
+      }
+      this.dropPending(pendingId);
+      if (this.showing.pendingId === pendingId) this.showing = {};
+      await this.showTerminalFor(this.showing.sessionId);
+      this.hideIfEmpty();
+    });
+  }
+
   /**
    * The hub's own `open` of a chat panel: a panel report about that chat while it runs belongs to this open, and so does
    * a new panel's first report, which comes once its page has booted (recentOpens).
@@ -719,9 +770,13 @@ export class Hub extends EventEmitter {
       this.emit('changed');
     }
     if (this.showing.sessionId === sessionId) this.showing = {};
-    // Nothing on screen: VS Code has put the next tab forward, so hide the editor and let the hub's "Select a session" panel show.
-    if (!this.showing.sessionId && !this.showing.pendingId) { this.d.views.hide(); this.emit('changed'); }
+    this.hideIfEmpty();
     this.refreshSoon(); // a killed chat may leave its registry file behind, so no watch event says it is gone
+  }
+
+  /** Nothing on screen: VS Code has put the next tab forward, so hide the editor and let the hub's "Select a session" panel show. */
+  private hideIfEmpty(): void {
+    if (!this.showing.sessionId && !this.showing.pendingId) { this.d.views.hide(); this.emit('changed'); }
   }
 
   /** confirmed: the user already said yes to detaching, so a busy chat is stopped without asking again. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, rowButtons, sessionMenu, sidebarMenu, type MenuEntry, type UpdateState } from '../../src/shared/menus.js';
+import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, pendingMenu, rowButtons, sessionMenu, sidebarMenu, type MenuEntry, type UpdateState } from '../../src/shared/menus.js';
 
 const ctx = { live: true, ready: true, vsCode: true };
 const dev = { version: '0.1.0', update: null };
@@ -28,6 +28,11 @@ describe('menus', () => {
     expect(labels(archivedMenu(ctx))).toEqual(['Unarchive and Open', 'Unarchive', '|', 'Open Folder in VS Code', 'Copy Session ID', '|', 'Detach']);
     expect(rowButtons(archivedMenu(ctx))).toEqual(['unarchive']);
     expect(rowButtons(sessionMenu(ctx))).toEqual(['stop', 'archive']);
+  });
+  it('an unused new chat can be opened again or closed', () => {
+    expect(labels(pendingMenu())).toEqual(['Open', 'Close']);
+    expect(entry(pendingMenu(), 'Close')).toMatchObject({ id: 'closeNew', accel: 'Delete' });
+    expect(rowButtons(pendingMenu())).toEqual(['closeNew']);
   });
   it('menu bar', () => {
     expect(labels(menuBar('file', 'system', dev))).toEqual(['New Session…', 'Attach Existing Chats…', '|', 'Exit']);

@@ -1,7 +1,7 @@
 import { buildTree, counts, relTime, stateWords, type Filter, type TreeNode } from '../shared/listModel.js';
 import { agentInfo } from '../shared/agents.js';
 import { agentIcon } from './agentIcon.js';
-import { archivedMenu, rowButtons, sessionMenu } from '../shared/menus.js';
+import { archivedMenu, pendingMenu, rowButtons, sessionMenu } from '../shared/menus.js';
 import type { ActionId } from '../shared/menus.js';
 import type { ChatState, HubListItem, HubSnapshot } from '../shared/types.js';
 import type { HubApi, UiEvent } from '../preload/left.js';
@@ -12,6 +12,7 @@ const BUTTONS = {
   stop: { id: 'stop', icon: 'debug-stop', label: 'Stop' },
   archive: { id: 'archive', icon: 'archive', label: 'Archive' },
   unarchive: { id: 'unarchive', icon: 'discard', label: 'Unarchive' },
+  closeNew: { id: 'closeNew', icon: 'close', label: 'Close' },
 } as const;
 const STATE_ICON: Record<ChatState, { name: string; label: string }> = {
   working: { name: 'loading', label: 'Working' },
@@ -39,24 +40,32 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
   const save = () => void hub.setCollapsed([...collapsed]);
   const treeOf = (f: Filter, c: Set<string>, open: boolean) => buildTree(snap?.items ?? [], { filter: f, collapsed: c, archivedOpen: open });
 
+  /** The pending id of a new Codex chat the hub can show again or close. Claude's cannot be addressed, and expire. */
+  const unusedId = (i: HubListItem): string | null => (i.sessionId === null && i.agent === 'codex' && snap?.ready ? i.pendingId : null);
+
   // ---------- actions ----------
-  function select(id: string): void {
+  function select(id: string, open: () => Promise<unknown> = () => hub.select(id)): void {
     selecting.set(id, ++lastClick);
     render();
     const mine = selecting.get(id);
-    void host.busy(hub.select(id)).finally(() => { if (selecting.get(id) === mine) selecting.delete(id); render(); });
+    void host.busy(open()).finally(() => { if (selecting.get(id) === mine) selecting.delete(id); render(); });
   }
   function act(id: ActionId, item: HubListItem, extra: { confirm?: boolean } = {}): void {
-    void hub.act(id, { sessionId: item.sessionId!, ...extra }); // "Stopping…" comes from main (snapshot.stopping), after any confirm
+    void hub.act(id, item.sessionId === null ? { pendingId: item.pendingId! } : { sessionId: item.sessionId, ...extra }); // "Stopping…" comes from main (snapshot.stopping), after any confirm
   }
   const toggle = (key: string) => { if (!collapsed.delete(key)) collapsed.add(key); save(); render(); };
   function activate(n: TreeNode): void {
     if (n.kind === 'folder') toggle(n.key);
     else if (n.kind === 'archived') { archivedOpen = !archivedOpen; render(); }
     else if (n.item.sessionId) select(n.item.sessionId);
+    else {
+      const pendingId = unusedId(n.item);
+      if (pendingId) select(pendingId, () => hub.act('open', { pendingId }));
+    }
   }
   function menuFor(n: TreeNode, at: { x: number; y: number }): void {
     if (n.kind === 'row' && n.item.sessionId) void hub.openMenu({ kind: n.item.archived ? 'archived' : 'session', sessionId: n.item.sessionId, anchor: at });
+    else if (n.kind === 'row' && unusedId(n.item)) void hub.openMenu({ kind: 'pending', pendingId: n.item.pendingId!, anchor: at });
     else if (n.kind === 'folder' && !n.archived) void hub.openMenu({ kind: 'folder', folder: n.cwd, anchor: at });
   }
   function setAll(shut: boolean): void {
@@ -105,8 +114,8 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     row.append(meta);
     const ago = /^\d+ /.test(rt) ? `${rt} ago` : rt === 'now' ? 'just now' : rt;
     row.title = `${title}\n${i.cwd}\n${agent.id === null ? `${agent.label} "${i.agent}"` : agent.label} · ${words} · last activity ${ago}`;
-    if (i.sessionId) {
-      const entries = (i.archived ? archivedMenu : sessionMenu)({ live: i.live, ready: s.ready, vsCode: s.vsCode });
+    if (i.sessionId || unusedId(i)) {
+      const entries = i.sessionId ? (i.archived ? archivedMenu : sessionMenu)({ live: i.live, ready: s.ready, vsCode: s.vsCode }) : pendingMenu();
       const acts = el('span', 'actions');
       for (const b of rowButtons(entries)) {
         const d = BUTTONS[b];
@@ -229,7 +238,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
     if (btn) {
       ev.stopPropagation();
       if (btn.dataset.act === 'newHere' && f.n.kind === 'folder') void host.busy(hub.act('newHere', { folder: f.n.cwd }));
-      else if (f.n.kind === 'row' && f.n.item.sessionId) act(btn.dataset.act as ActionId, f.n.item);
+      else if (f.n.kind === 'row') act(btn.dataset.act as ActionId, f.n.item);
       return;
     }
     activate(f.n);
@@ -270,6 +279,7 @@ export function createSidebar(hub: HubApi, host: { busy<T>(p: Promise<T>): Promi
       case 'Enter': case ' ': activate(f.n); break;
       case 'Delete':
         if (f.n.kind === 'row' && f.n.item.sessionId) act('detach', f.n.item, { confirm: true });
+        else if (f.n.kind === 'row' && unusedId(f.n.item)) act('closeNew', f.n.item);
         break;
       case 'ContextMenu': case 'F10': {
         if (ev.key === 'F10' && !ev.shiftKey) { handled = false; break; }

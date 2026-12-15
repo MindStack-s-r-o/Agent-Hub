@@ -358,6 +358,11 @@ X25. Reload Editor with a Codex chat open. The chat reopens and continues. Also 
      writer"), the old `codex.exe` had not exited yet: a finding, to be fixed by waiting for that process to exit (up to 10 s)
      before the reopen.
 
+X26. **On bump.** An unused new chat (D43). New Session, Codex; type a draft without sending it, then select another chat. A click
+     on the "New session…" row shows the blank chat again with the draft, in the same tab. Select the other chat again and
+     press the row's Close button: the row goes and the other chat stays on screen. Repeat with the blank chat on screen: the
+     row goes and "Select a session" shows. Right-click offers Open and Close; Delete closes it too.
+
 ## Agents-window look (D32, D33)
 
 V1. Menus, pickers and messages over the editor. With a chat open, open File, View and Help (click, then move across the

@@ -76,6 +76,7 @@ export function createCodexAgent(d: CodexDeps) {
   const turns = new Map<string, string>();
   const ephemeral = new Set<string>();
   const dropped = new Set<string>(); // stopped: out of every snapshot until open() or a new turn
+  const closedNew = new WeakSet<object>(); // webviews of unused new chats the user closed (closeNew)
   const placeholders = new Set<string>(); // open() rows whose thread has not reported yet: left out once their panel is gone
 
   const guard = (what: string, f: () => void) => { try { f(); } catch { d.log(what + ' failed'); } };
@@ -144,6 +145,12 @@ export function createCodexAgent(d: CodexDeps) {
     const p = panels.get(webview);
     const id = res?.conversationId;
     if (typeof params?.cwd === 'string' && folderKey(params.cwd) !== folderKey(folderOf(webview))) d.log('cwd differs from the panel folder');
+    if (closedNew.has(webview) && res?.status === 'created' && typeof id === 'string') {
+      // Its first message went out as the user closed it: no panel would show the thread and no row would list it.
+      dropped.add(id);
+      void release(id).then(scheduleLive);
+      return;
+    }
     if (res?.status !== 'created' || typeof id !== 'string' || !p?.folder || p.kind === 'stray' || ephemeral.has(id) || p.threadId === id) return;
     const old = p.threadId;
     p.threadId = id;
@@ -379,6 +386,9 @@ export function createCodexAgent(d: CodexDeps) {
     },
 
     async newChat(folder: string, pendingId: string): Promise<void> {
+      // Its panel is open behind another chat: the editor does not resolve it again, so there is no hook to wait for.
+      const open = [...panels.values()].find((p) => p.pendingId === pendingId);
+      if (open) return d.openWith(open.uri);
       try {
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('The chat did not take folder ' + folder)), PANEL_TIMEOUT_MS);
@@ -414,6 +424,16 @@ export function createCodexAgent(d: CodexDeps) {
       }
       if (!viaCodex) await closeTab();
       return did;
+    },
+
+    /** Closes the tab of a new chat that has no thread yet. */
+    async closeNew(pendingId: string): Promise<number> {
+      const [webview, p] = [...panels].find(([, x]) => x.pendingId === pendingId && !x.threadId) ?? [];
+      const tab = p && d.tabs().find((t) => t.uri === p.uri);
+      if (!webview || !tab) return 0;
+      closedNew.add(webview);
+      try { await tab.close(); } catch (e) { closedNew.delete(webview); throw e; }
+      return 1;
     },
 
     closeTabs,

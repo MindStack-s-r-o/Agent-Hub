@@ -585,6 +585,11 @@ these hooks exist before Codex runs anything, also when a restored tab activates
   and the chat's terminal restarts in the same place (D40). A thread from a panel the hub did not place is not adopted.
 - **A new Codex chat's row lives as long as its tab is open** (no 10-minute expiry): each `agentLive` lists the open pending
   ids, and the hub drops a placed pending chat whose tab is gone (closed before the first message, nothing is left behind).
+  Nothing else in the hub reaches that tab (the tab bar is hidden, the close and switch keys are dropped), so the row does: a
+  click shows the blank chat again (`new` with the same pending id only reveals its tab), and Close (button, menu, Delete) closes
+  the tab, without asking, with any draft typed in it. The same goes for a blank chat left by picking a thread from its Recent
+  chats. A first message sent in the moment of closing is released, not listed. Not closed on leaving it: that would lose a
+  draft silently. Not expired like Claude's: that would hide the row and leave the tab.
   A `new` whose tab does not show within 10 s fails with "The chat did not take folder <folder>".
 - **States** come from the snapshot (D35). A thread stays in it until the app-server reports it unloaded, so a turn still
   running after its tab closed still counts as busy; Stop drops it at once. When the helper goes (Reload Editor, a crash) the
