@@ -217,9 +217,10 @@ describe('Codex extension.js splices', () => {
       ['forPanel', true, 'projectCatalog', 'catalog0'],
       ['forPanel', true, 'workspaceRoots', { client: 'client0', dir: 'storage0' }],
       ['forPanel', true, 'applicationState', 'state0'],
+      ['forPanel', true, 'openIn', {}],
       ['editor', 'u1', 'webviewPanel1'],
     ]);
-    expect(out.match(/__agentHubCodex/g)).toHaveLength(1 + 4 + 1 + 3); // register, 4 forPanel, editor, 3 refuse
+    expect(out.match(/__agentHubCodex/g)).toHaveLength(1 + 5 + 1 + 3); // register, 5 forPanel, editor, 3 refuse
   });
 
   it('throws naming a call the helper makes into Codex that the bundle lacks', () => {
@@ -231,12 +232,28 @@ describe('Codex extension.js splices', () => {
   });
 
   it('throws naming the anchor when one is missing or doubled', () => {
-    expect(EXTENSION_ANCHORS).toHaveLength(10);
+    expect(EXTENSION_ANCHORS).toHaveLength(13);
     for (const anchor of EXTENSION_ANCHORS) {
       expect(SNIPPET.split(anchor)).toHaveLength(2); // the fixture holds each once
       expect(() => patchCodexExtensionJs(SNIPPET.replace(anchor, () => 'x'))).toThrow(`expected one ${JSON.stringify(anchor)}, found 0`);
       expect(() => patchCodexExtensionJs(`${SNIPPET}\n${anchor}`)).toThrow(`expected one ${JSON.stringify(anchor)}, found 2`);
     }
+  });
+
+  it('sends a resolved file and line to the hub and keeps Explorer reveals in Codex', async () => {
+    const ctx = load(patchCodexExtensionJs(SNIPPET));
+    const file = String.raw`C:\repo\a.ts`;
+    const request = { path: file, line: 12 };
+    const seen: unknown[][] = [];
+    const launch = (...args: unknown[]) => { seen.push(args); return true; };
+    expect(await ctx.host.openIn.open(request, launch)).toEqual({ success: true });
+    expect(await ctx.host.openIn.open({ path: file }, launch)).toEqual({ success: true });
+    expect(seen).toEqual([[file, 12], [file, undefined]]);
+    expect(await ctx.host.openIn.open(request, () => false)).toEqual({ success: false });
+    expect([...ctx.calls]).toEqual([]);
+    expect(await ctx.host.openIn.open({ ...request, target: 'fileManager' }, launch)).toEqual({ success: true });
+    expect(await ctx.host.openIn.open(request)).toEqual({ success: true });
+    expect([...ctx.calls]).toEqual([['revealFileInOS', file], 'split']);
   });
 
   it('the spliced forPanel falls back to the original when the hook is missing, returns undefined or throws', () => {
@@ -370,7 +387,7 @@ describe.skipIf(!pinned)('pinned Codex extension', () => {
       const js = path.join(root, 'out', 'extension.js');
       const patched = patchCodexExtensionJs(readFileSync(existsSync(`${js}.orig`) ? `${js}.orig` : js, 'utf8'));
       expect(() => new vm.Script(patched)).not.toThrow();
-      expect(patched.match(/__agentHubCodex/g)).toHaveLength(9);
+      expect(patched.match(/__agentHubCodex/g)).toHaveLength(10);
       // the hidden controls' ids are in nearly every translation catalog
       const { counts } = collectCatalogLabels(path.join(root, 'webview', 'assets'));
       for (const { id } of HIDDEN_CONTROLS) expect(counts[id], id).toBeGreaterThanOrEqual(60);

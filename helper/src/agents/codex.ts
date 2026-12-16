@@ -1,6 +1,7 @@
 // No `vscode` import here so vitest can load it; extension.ts supplies the editor side.
 // Never log a request, a result or a notification's params (they carry paths, prompts and account replies): names, ids, counts only.
 import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isUuid, MAX_CWD, MAX_ERROR, type AgentStatus, type LiveStatus, type LiveThread } from '../../../src/shared/protocol.js';
 import { folderKey } from '../../../src/shared/paths.js';
@@ -28,7 +29,7 @@ export interface CodexDeps {
   openWith(uri: string): Promise<void>;
   tabs(): { uri: string; close(): Promise<void> }[];
   extension(): { version: string } | undefined;
-  client: Pick<ReturnType<typeof createHelperClient>, 'agentLive' | 'chatStarted' | 'agentStatus' | 'strayPanel' | 'reloadEditor' | 'refusedOpen' | 'openChat'>;
+  client: Pick<ReturnType<typeof createHelperClient>, 'agentLive' | 'chatStarted' | 'agentStatus' | 'strayPanel' | 'reloadEditor' | 'refusedOpen' | 'openChat' | 'openFile'>;
   /** Claude's status: every agentStatus push carries both agents. */
   claudeStatus(): AgentStatus;
   log(m: string): void;
@@ -230,6 +231,17 @@ export function createCodexAgent(d: CodexDeps) {
         return orig(key, ...rest);
       },
     },
+    openIn: {
+      open: (folder, orig, args) => {
+        const request = args as { cwd?: string };
+        return orig({ ...request, cwd: request.cwd || folder }, async (file: unknown, line: unknown) => {
+          if (!isDrivePath(file) || !(await stat(file)).isFile()) return false;
+          // A missing candidate throws and Codex tries the next one. The hub validates the file again before launching VS Code.
+          d.client.openFile(folder, file, line);
+          return true;
+        });
+      },
+    },
   };
   function projectView(webview: object, name: string, original: Any): Any {
     return new Proxy(original, {
@@ -340,6 +352,7 @@ export function createCodexAgent(d: CodexDeps) {
         const seen = panels.get(webview);
         if (seen) stray(seen); // a panel the editor hook never saw (Diff, Plan, Settings) is not a chat: never a stray
         if (name === 'appServerManagers') return managers(webview, original);
+        if (name === 'openIn' && !seen?.folder) return undefined;
         return name in fakes ? projectView(webview, name, original) : undefined;
       },
       editor(u: { toString(): string }, panel: { webview?: object; onDidDispose?(f: () => void): unknown }): void {

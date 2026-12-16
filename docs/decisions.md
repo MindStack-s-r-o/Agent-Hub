@@ -382,11 +382,12 @@ In the embedded editor a file link opened as a split beside the chat that the hu
 hidden, D30). The patched `open_file` request hands the resolved path to the hub through the helper, and the hub runs
 `code <chat folder> -g <file>:<line>`: VS Code reuses the window showing that folder or opens one. The hub accepts only a
 folder one of its chats (pending included) is in, and only an existing file on a drive path, with no other `:` and not a
-`.code-workspace`. VS Code missing: a warning, never the split. Only `open_file` changes; settings, memory files, plans and
+`.code-workspace`. VS Code missing: a warning, never the split. For Claude, only `open_file` changes; settings, memory files, plans and
 diffs still open in the embedded editor, beside every chat (editors belong to the window); View > Close Open Files closes
 them all except a permission diff still waiting for an answer, since closing that one rejects the edit. Since D34 the
-request also carries the link as the chat page sent it and the panel's session, and links of a chat in a worktree open
-there.
+Claude request also carries the link as the chat page sent it and the panel's session, and links of a chat in a worktree
+open there. Codex's per-panel `openIn` service sends the resolved file and optional line through the same helper, using
+the chat's folder for the VS Code window. Codex's Reveal in Explorer action still uses the OS file manager.
 
 ### D34. A chat in a git worktree: Open in VS Code and file links follow it — owner
 A chat can enter or leave a worktree whenever it wants (Claude Code's EnterWorktree / ExitWorktree), but "Open in VS

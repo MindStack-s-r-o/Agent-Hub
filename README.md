@@ -26,7 +26,7 @@ OpenAI or Microsoft.
 You need Windows 10 or 11 and a Claude account, a ChatGPT or OpenAI account for Codex chats, or both. Everything else comes
 with the installer, the agents too: the Claude extension brings its own `claude.exe` and the Codex extension its own
 `codex.exe`. If you already use Claude Code or Codex, the hub shares their sign-in and chats (`~\.claude`, `~\.codex`). VS Code
-is optional: only **Open Folder in VS Code** and file links in Claude chats use it.
+is optional: only **Open Folder in VS Code** and file links in Claude Code and Codex chats use it.
 
 1. Download **`MindStack-Agent-Hub-Setup-<version>.exe`** from the
    [latest release](https://github.com/MindStack-s-r-o/Agent-Hub/releases/latest).
@@ -78,7 +78,6 @@ process holds the chat).
   the hub; the hub neither runs it nor changes it.
 - Codex chats that ran with full access (no approvals, no sandbox) are not listed in Attach; they open only from Codex's
   Recent chats, after a question.
-- File links in a Codex chat open in the embedded editor, not in VS Code.
 - An older hub reading the same `state.json` (the roaming `%APPDATA%\Agent Hub`) sends Codex chats to Claude.
 
 ## Development

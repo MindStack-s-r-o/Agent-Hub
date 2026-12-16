@@ -82,7 +82,7 @@ which an automated run doesn't have:
   - Open: the manual checks (above) and the Codex "on bump" checks after every pin change; S19 (a Codex home last used by a
     newer Codex, then opened by the pinned older `codex.exe`); Codex's Windows sandbox setup on a clean VM (S16: also
     quitting the hub during the setup).
-  - M4: file links from Codex chats (C5) and remembering the last agent.
+  - M4: remembering the last agent. File links from Codex chats use desktop VS Code (C5).
   - M5: the licence and NOTICE texts inside the installer. Missing today: the Apache-2.0 licence and NOTICE of
     `codex.exe` and its helper programs (openai/codex), and ripgrep's licence for `rg.exe`. Shipped with their texts but
     with terms not yet checked: the LGPL-2.1 GStreamer and GLib voice runtime (with opus, zlib, PCRE2, libffi and
