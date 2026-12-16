@@ -296,8 +296,9 @@ X8. **On bump.** No way inside the editor starts a Codex chat outside the hub: n
     shows, goes to Reload Editor (which asks when a chat is busy). Recent chats and Branch in new chat open only through the hub
     (X19 to X22).
 
-X9. File links in a Codex chat are not handed to VS Code yet (M4): the file opens in the embedded editor beside the chat, and
-    Close Open Files closes it.
+X9. **On bump.** Click absolute and relative file links in Codex chats in two different folders. Each file opens in desktop
+    VS Code at the linked line, if present, with no embedded split. With VS Code absent, the hub shows its missing-editor
+    warning. Reveal in Explorer still opens the file manager.
 
 X10. Close Open Files keeps Codex chats, Codex's Diff, Plan and Settings panels and a Codex approval that is waiting.
 

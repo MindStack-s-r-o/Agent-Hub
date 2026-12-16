@@ -1,0 +1,5 @@
+[plugins."core@mindstack"]
+enabled = true
+
+[plugins."frontend@mindstack"]
+enabled = true

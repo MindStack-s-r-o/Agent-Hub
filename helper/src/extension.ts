@@ -57,6 +57,7 @@ export function activate(context: vscode.ExtensionContext): void {
     client: {
       openChat: (...a) => client.openChat(...a), agentLive: (...a) => client.agentLive(...a), chatStarted: (...a) => client.chatStarted(...a), agentStatus: (...a) => client.agentStatus(...a),
       strayPanel: (...a) => client.strayPanel(...a), reloadEditor: () => client.reloadEditor(), refusedOpen: () => client.refusedOpen(),
+      openFile: (...a) => client.openFile(...a),
     },
     claudeStatus: () => agentStatus('claude', 'anthropic.claude-code'),
     log: (m) => console.warn('agent-hub-helper: codex: ' + m),

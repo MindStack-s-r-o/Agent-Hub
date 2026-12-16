@@ -39,7 +39,7 @@ const makeShared = (mgr: Mgr) => ({
 });
 
 function setup(over: Partial<CodexDeps> = {}) {
-  const client = { agentLive: vi.fn(), chatStarted: vi.fn(), agentStatus: vi.fn(), strayPanel: vi.fn(), reloadEditor: vi.fn(), refusedOpen: vi.fn(), openChat: vi.fn() };
+  const client = { agentLive: vi.fn(), chatStarted: vi.fn(), agentStatus: vi.fn(), strayPanel: vi.fn(), reloadEditor: vi.fn(), refusedOpen: vi.fn(), openChat: vi.fn(), openFile: vi.fn() };
   const tabs: Tab[] = [];
   // VS Code's tab URI has the query's `=` encoded (F6, S3).
   const openWith = vi.fn(async (u: string) => {
@@ -82,6 +82,25 @@ function setup(over: Partial<CodexDeps> = {}) {
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+
+it.runIf(process.platform === 'win32')('routes Codex file links from each panel to its own chat folder', async () => {
+  const h = setup();
+  h.register();
+  const file = path.resolve('package.json');
+  const open = vi.fn(async (_request: { cwd?: string }, launch: (file: string, line: number) => Promise<boolean>) => launch(file, 12));
+  const original = { open };
+  type PanelOpenIn = { open(request: { cwd?: string }): Promise<boolean> };
+  const p1 = h.codex.newChat(A, P1);
+  const p2 = h.codex.newChat(B, P2);
+  const openA = h.codex.hooks.forPanel(h.panel(newUri(P1)), 'openIn', original) as PanelOpenIn;
+  const openB = h.codex.hooks.forPanel(h.panel(newUri(P2)), 'openIn', original) as PanelOpenIn;
+  await Promise.all([p1, p2]);
+  expect(await openA.open({})).toBe(true);
+  expect(await openB.open({ cwd: A })).toBe(true);
+  expect(open.mock.calls.map(([r]) => r.cwd)).toEqual([A, A]);
+  expect(h.client.openFile.mock.calls).toEqual([[A, file, 12], [B, file, 12]]);
+  expect(h.codex.hooks.forPanel({ webview: {} }, 'openIn', original)).toBeUndefined();
+});
 
 describe('new chats', () => {
   it('newChat opens the pending URI and resolves when that panel resolves', async () => {

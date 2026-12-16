@@ -168,6 +168,10 @@ const SPLICES = [
     ['workspaceRoots', 'workspaceRoots:new G2(this.appServerClient,this.workspaceStoragePath)', 'new G2(this.appServerClient,this.workspaceStoragePath)'],
     ['applicationState', 'applicationState:this.globalStateService', 'this.globalStateService'],
   ].map(([name, anchor, original]) => [anchor, () => `${name}:${forPanel(name, original)}`]),
+  // C5: try each of Codex's resolved paths through the hub. Explorer reveals still use the original command.
+  ['openIn:this.openIn,gitRepository:', () => `openIn:${forPanel('openIn', 'this.openIn')},gitRepository:`],
+  ['async open({path:t,line:r,column:n,cwd:o,target:i}){let s=i==="fileManager"', (a) => a.replace('target:i})', 'target:i},hubOpen)')],
+  ['if(s)return await Ho.commands.executeCommand("revealFileInOS",y),!0;if(l==null', (a) => a.replace('if(l==null', 'if(typeof hubOpen==="function")return await hubOpen(y.fsPath,l);if(l==null')],
   // C1, C2: the chat tab's document URI and panel, which tie a panel to the folder the hub opened it for.
   ['resolveCustomEditor(t,r,n){let o=I1(t.uri);', (a) => a.replace('{let o', () => '{try{globalThis.__agentHubCodex?.editor?.(t.uri,r)}catch{}let o')],
   // C4: the webview's own ways to open or restart things; the hook decides.

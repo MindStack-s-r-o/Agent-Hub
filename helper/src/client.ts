@@ -176,7 +176,7 @@ export function createHelperClient(o: HelperClientOptions): {
     },
     reloadEditor() { sendLive({ type: 'reloadEditor' }); },
     refusedOpen() { sendLive({ type: 'refusedOpen', agent: 'codex' }); },
-    // Values come from the patched Claude extension: a line the hub would reject is dropped, not sent.
+    // Values come from the patched extensions: a line the hub would reject is dropped, not sent.
     openFile(folder, file, line, raw, sessionId) {
       if (typeof folder !== 'string' || !folder || typeof file !== 'string' || !file || !ready || ws?.readyState !== WebSocket.OPEN) {
         console.warn('agent-hub-helper: file link not sent', { folder, file, connected: ready });
