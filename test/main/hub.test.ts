@@ -218,6 +218,30 @@ describe('a chat in a worktree', () => {
     expect(d.notes).toEqual([]);
   });
 
+  it.each([
+    { scenario: 'opens a missing relative link in the worktree on the reply branch', mainExists: false, ambiguous: false },
+    { scenario: 'keeps a valid relative link in the main checkout', mainExists: true, ambiguous: false },
+    { scenario: 'refuses a missing relative link when two worktrees share the reply branch', mainExists: false, ambiguous: true },
+  ])('$scenario when Claude created a worktree from the shell', async ({ mainExists, ambiguous }) => {
+    await fs.writeFile(path.join(r.repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await fs.writeFile(path.join(r.entry, 'HEAD'), 'ref: refs/heads/shell-worktree\n');
+    if (ambiguous) {
+      const other = await addWorktree(r.repo, path.join(dir, 'other-wt'));
+      await fs.writeFile(path.join(other, 'HEAD'), 'ref: refs/heads/shell-worktree\n');
+    }
+    await fs.writeFile(path.join(dir, 'in-worktree.jsonl'), [
+      { type: 'user', cwd: r.repo, gitBranch: 'main' },
+      { type: 'user', cwd: r.wt, gitBranch: 'shell-worktree' },
+      { type: 'assistant', cwd: r.repo, gitBranch: 'shell-worktree', message: { content: [{ type: 'text', text: '[a.ts](src/a.ts#L28-L29)' }] } },
+      { type: 'assistant', cwd: r.repo, gitBranch: 'main', message: { content: [{ type: 'text', text: '[a.ts](src/a.ts#L59)' }] } },
+    ].map((record) => JSON.stringify(record)).join('\n'));
+
+    await hub.openFile(r.repo, main(), 28, (file) => file === inWt() || (mainExists && file === main()), { raw: 'src/a.ts', sessionId: S2 });
+
+    expect(fileOpens).toEqual(ambiguous ? [] : [[mainExists ? r.repo : r.wt, mainExists ? main() : inWt(), 28]]);
+    expect(d.notes).toEqual(ambiguous ? ["Couldn't open a.ts."] : []);
+  });
+
   it('a relative link missing from the worktree is refused, not opened from the main folder', async () => {
     await hub.openFile(r.repo, main(), 3, only(main()), { raw: 'src/a.ts', sessionId: S2 });
     expect(fileOpens).toEqual([]);

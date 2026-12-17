@@ -5,8 +5,8 @@ import { isUuid, type AgentStatus, type CmdArgs, type Command, type LiveStatus, 
 import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
-import { readWorktree } from './jsonl.js';
-import { checkWorktree, worktreeContaining, type Worktree } from './worktree.js';
+import { readWorktree, type WorktreeLink } from './jsonl.js';
+import { checkWorktree, worktreeContaining, worktreeOnBranch, type Worktree } from './worktree.js';
 import { folderKey } from '../shared/paths.js';
 import { codexOpenable, fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
@@ -803,16 +803,16 @@ export class Hub extends EventEmitter {
    * not hold gets no worktree, not the chat on screen's.
    * shortcut: a chat the hub has not captured yet (pending) gets none, upgrade if new chats enter worktrees before that.
    */
-  private async linkWorktree(held: string, sessionId: string | undefined): Promise<Worktree | null> {
+  private async linkWorktree(held: string, sessionId: string | undefined, link: WorktreeLink): Promise<Worktree | null> {
     const id = sessionId ?? this.showing.sessionId;
     const s = this.d.state.state.sessions.find((x) => x.sessionId === id);
-    return s ? this.worktreeOf(s, held) : null;
+    return s ? this.worktreeOf(s, held, link) : null;
   }
 
   /** The worktree a chat is in now, when it is still a worktree of the repository holding `folder` (default: the chat's). */
-  private async worktreeOf(s: HubSession, folder = s.cwd): Promise<Worktree | null> {
+  private async worktreeOf(s: HubSession, folder = s.cwd, link?: WorktreeLink): Promise<Worktree | null> {
     const m = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
-    const wt = m && await readWorktree(m.file);
+    const wt = m && await readWorktree(m.file, { link: s.agent === 'claude' ? link : undefined });
     return wt ? checkWorktree(wt, folder) : null;
   }
 
@@ -832,11 +832,18 @@ export class Hub extends EventEmitter {
     let target: string, vsFolder: string;
     try {
       if (held === undefined) throw new Error('no chat in this folder');
-      const raw = link.raw === undefined ? undefined : path.win32.normalize(link.raw); // the chat page sends C:/a/b
-      if (raw !== undefined && /^[A-Za-z]:\\/.test(raw)) target = fileLinkTarget(raw, isFile);
-      else if (raw === undefined || /^[\\]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
+      const raw = link.raw; // the chat page sends C:/a/b
+      if (raw !== undefined && /^[A-Za-z]:[\\/]/.test(raw)) target = fileLinkTarget(raw, isFile);
+      else if (raw === undefined || /^[\\/]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
       else {
-        const w = await this.linkWorktree(held, link.sessionId);
+        const w = await this.linkWorktree(held, link.sessionId, {
+          raw, line,
+          worktreeForBranch: (branch) => {
+            // A shell-created worktree has no worktree-state record. Use its branch only for a broken relative link.
+            try { fileLinkTarget(file, isFile); } catch { return worktreeOnBranch(held, branch); }
+            return null;
+          },
+        });
         if (!w) target = fileLinkTarget(file, isFile);
         else {
           // From the worktree's top, or, for a chat in a repository subfolder, from the same subfolder of the worktree.
