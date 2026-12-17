@@ -21,7 +21,12 @@ const WATCHED = new Map<string, 'bind' | 'prewarm' | 'branch'>([['startConversat
 /** The webview's go-to-thread path: the thread id, then at most a query or fragment. */
 const LOCAL_PATH = /^\/local\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i;
 
-interface Provider { onNotification(n: { method: string; params: unknown }): void; onFatalError(e: unknown): void; onDisconnected(): void }
+interface Provider {
+  onNotification(n: { method: string; params: unknown }): void;
+  onRequest(r: { id: string | number; method: string; params: unknown }): void;
+  onFatalError(e: unknown): void;
+  onDisconnected(): void;
+}
 export interface Connection { registerProvider(id: string, p: Provider): unknown; request(method: string, params: unknown): Promise<unknown> }
 
 export interface CodexDeps {
@@ -40,8 +45,11 @@ export const isCodexTabInput = (input: { viewType?: string }): boolean =>
   !!input.viewType && (input.viewType.includes('chatgpt.conversationEditor') || input.viewType.includes('chatgpt.panelView'));
 
 interface Panel { uri: string; kind: 'new' | 'local' | 'stray'; folder?: string; pendingId?: string; threadId?: string; reported: boolean }
-interface Thread { cwd?: string; status: LiveStatus }
+interface Thread { cwd?: string; status: LiveStatus; inputCalls?: Set<string> }
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- shapes of the extension's own objects, read defensively
+
+// Codex renders these dynamic tools as dialogs while the app-server still reports an unflagged active thread.
+const INPUT_TOOLS = new Set(['request_option_picker', 'request_onboarding_input', 'request_environment_input']);
 
 const projectOf = (folder: string) => ({
   id: 'agent-hub-' + createHash('sha256').update(folderKey(folder)).digest('hex').slice(0, 32),
@@ -110,7 +118,8 @@ export function createCodexAgent(d: CodexDeps) {
     if (!failure) {
       for (const [id, t] of threads) {
         const cwd = t.cwd ?? panelOfThread(id)?.folder ?? opened.get(id);
-        if (!dropped.has(id) && cwd) live.push({ id, cwd, status: t.status, hubPlaced: hubPlaced(id) });
+        const status = t.status === 'busy' && t.inputCalls?.size ? 'waiting' : t.status;
+        if (!dropped.has(id) && cwd) live.push({ id, cwd, status, hubPlaced: hubPlaced(id) });
       }
       for (const p of panels.values()) if (p.kind === 'new' && p.pendingId && !p.threadId) pending.push(p.pendingId);
     }
@@ -280,6 +289,20 @@ export function createCodexAgent(d: CodexDeps) {
   };
 
   const provider: Provider = {
+    onRequest({ method, params }) {
+      if (method !== 'item/tool/call') return;
+      guard(method, () => {
+        const p = params as Any | undefined;
+        if (typeof p?.threadId !== 'string' || typeof p.callId !== 'string') return;
+        if (p.namespace != null && p.namespace !== 'codex_app') return;
+        const setupStep = p.tool === 'setup_codex_step' && (p.arguments?.step === 'role' || p.arguments?.step === 'task');
+        if (!INPUT_TOOLS.has(p.tool) && !setupStep) return;
+        const thread = threads.get(p.threadId);
+        if (!thread) return;
+        (thread.inputCalls ??= new Set()).add(p.callId);
+        scheduleLive();
+      });
+    },
     onNotification({ method, params }) {
       guard(method, () => {
         const p = params as Any | undefined;
@@ -290,7 +313,7 @@ export function createCodexAgent(d: CodexDeps) {
           if (p?.thread?.ephemeral === true) { ephemeral.add(id); threads.delete(id); return; }
           const prev = threads.get(id);
           const s = statusOf(p?.thread?.status);
-          threads.set(id, { cwd: typeof p?.thread?.cwd === 'string' ? p.thread.cwd : prev?.cwd, status: s && s !== 'gone' ? s : prev?.status ?? 'idle' });
+          threads.set(id, { ...prev, cwd: typeof p?.thread?.cwd === 'string' ? p.thread.cwd : prev?.cwd, status: s && s !== 'gone' ? s : prev?.status ?? 'idle' });
         } else if (method === 'thread/closed') {
           threads.delete(id);
           turns.delete(id);
@@ -309,6 +332,9 @@ export function createCodexAgent(d: CodexDeps) {
           dropped.delete(id);
         } else if (method === 'turn/completed') {
           turns.delete(id);
+          threads.get(id)!.inputCalls?.clear();
+        } else if (method === 'item/completed') {
+          if (p?.item?.type !== 'dynamicToolCall' || !threads.get(id)!.inputCalls?.delete(p.item.id)) return;
         } else return;
         scheduleLive();
       });
