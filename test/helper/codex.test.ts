@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
-import { createCodexAgent, isCodexTabInput, PANEL_TIMEOUT_MS, REGISTER_TIMEOUT_MS, LIVE_DEBOUNCE_MS, type CodexDeps } from '../../helper/src/agents/codex.js';
+import { createCodexAgent, isCodexTabInput, PANEL_TIMEOUT_MS, REGISTER_TIMEOUT_MS, LIVE_DEBOUNCE_MS, type CodexDeps, type Connection } from '../../helper/src/agents/codex.js';
 import { folderKey } from '../../src/shared/paths.js';
 import type { AgentStatus } from '../../src/shared/protocol.js';
 
@@ -49,7 +49,7 @@ function setup(over: Partial<CodexDeps> = {}) {
   const log = vi.fn();
   const d: CodexDeps = { noFolder: NO, openWith, tabs: () => tabs, extension: () => ({ version: '26.1' }), client, log, claudeStatus: () => CLAUDE, ...over };
   const codex = createCodexAgent(d);
-  let provider: { onNotification(n: { method: string; params: unknown }): void; onFatalError(e: unknown): void; onDisconnected(): void } | undefined;
+  let provider: Parameters<Connection['registerProvider']>[1] | undefined;
   const loaded: string[] = [];
   const conn = {
     registerProvider: vi.fn((id: string, p: NonNullable<typeof provider>) => { if (provider) throw new Error('Provider already registered: ' + id); provider = p; }),
@@ -322,6 +322,24 @@ describe('C1 and strays', () => {
 describe('threads', () => {
   const started = (h: ReturnType<typeof setup>, id: string, cwd = A, extra: object = {}) => h.notify('thread/started', { thread: { id, cwd, ...extra } });
   const lastLive = (h: ReturnType<typeof setup>) => h.client.agentLive.mock.calls.at(-1)!;
+
+  it('reports waiting until the Codex option picker completes even without a waiting flag', async () => {
+    const h = setup();
+    h.register();
+    started(h, T1);
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    h.provider().onRequest({ id: 8, method: 'item/tool/call', params: {
+      threadId: T1, turnId: 'turn-1', callId: 'option-picker', namespace: 'codex_app', tool: 'request_option_picker',
+      arguments: { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }] },
+    } });
+    h.notify('thread/status/changed', { threadId: T1, status: { type: 'active', activeFlags: [] } });
+    await h.advance();
+    expect(lastLive(h)[0]).toEqual([{ id: T1, cwd: A, status: 'waiting', hubPlaced: false }]);
+
+    h.notify('item/completed', { threadId: T1, turnId: 'turn-1', item: { id: 'option-picker', type: 'dynamicToolCall' } });
+    await h.advance();
+    expect(lastLive(h)[0]).toEqual([{ id: T1, cwd: A, status: 'busy', hubPlaced: false }]);
+  });
 
   it('maps thread statuses: approval → waiting, active → busy, systemError → error, idle, notLoaded → gone', async () => {
     const h = setup();
