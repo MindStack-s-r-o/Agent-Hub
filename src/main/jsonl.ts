@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SessionMeta } from '../shared/types.js';
+import { fileLinkDestination } from './ipcInput.js';
 
 type Rec = Record<string, unknown>;
 
@@ -16,12 +17,35 @@ const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
 const last = (recs: Rec[], type: string, key: string) =>
   recs.findLast((r) => r.type === type && str(r[key]))?.[key] as string | undefined;
 
+export interface WorktreeLink {
+  raw: string;
+  line?: number;
+  worktreeForBranch: (branch: string) => string | null;
+}
+
+/** Use the branch from the reply that contained the clicked destination, when all matches agree. */
+function branchForLink(recs: Rec[], { raw, line }: WorktreeLink): string | null {
+  const destination = fileLinkDestination(raw, line);
+  let branch: string | null = null;
+  for (const rec of recs) {
+    if (rec.type !== 'assistant') continue;
+    const content = (rec.message as Rec | undefined)?.content;
+    if (!Array.isArray(content) || !content.some((block) => block?.type === 'text' && typeof block.text === 'string' && destination.test(block.text))) continue;
+    const found = str(rec.gitBranch);
+    if (!found || (branch && branch !== found)) return null;
+    branch = found;
+  }
+  return branch;
+}
+
 /**
  * The worktree the chat is in now: the path in the newest worktree-state record (null once it exited, or none found).
  * The newest one can lie ~1 MB back during a turn, so the tail read doubles until a record turns up; never the head,
- * whose record may be long superseded. shortcut: gives up (null) past maxBytes, raise it if chats write records further apart.
+ * whose record may be long superseded. If no state was recorded, a file link can use the branch of its reply.
  */
-export async function readWorktree(file: string, opts: { startBytes?: number; maxBytes?: number } = {}): Promise<string | null> {
+export async function readWorktree(file: string, opts: {
+  startBytes?: number; maxBytes?: number; link?: WorktreeLink;
+} = {}): Promise<string | null> {
   const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
   let fh;
   try {
@@ -32,9 +56,14 @@ export async function readWorktree(file: string, opts: { startBytes?: number; ma
       const buf = Buffer.alloc(size - start);
       const { bytesRead } = await fh.read(buf, 0, buf.length, start);
       const text = buf.toString('utf8', 0, bytesRead);
-      const rec = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text).findLast((r) => r.type === 'worktree-state');
+      const recs = parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text);
+      const rec = recs.findLast((r) => r.type === 'worktree-state');
       if (rec) return str((rec.worktreeSession as Rec | null)?.worktreePath);
-      if (start === 0 || len >= maxBytes) return null;
+      if (start === 0 || len >= maxBytes) {
+        if (!opts.link) return null;
+        const branch = branchForLink(recs, opts.link);
+        return branch ? opts.link.worktreeForBranch(branch) : null;
+      }
     }
   } catch {
     return null;

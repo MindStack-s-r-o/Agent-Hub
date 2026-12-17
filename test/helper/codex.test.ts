@@ -102,6 +102,25 @@ it.runIf(process.platform === 'win32')('routes Codex file links from each panel 
   expect(h.codex.hooks.forPanel({ webview: {} }, 'openIn', original)).toBeUndefined();
 });
 
+it('offers a missed relative link to the hub with the originating Codex thread', async () => {
+  const h = setup();
+  h.register();
+  const pending = h.codex.newChat(A, P1);
+  const panel = h.panel(newUri(P1));
+  await pending;
+  await h.managerOf(panel).startConversation({ cwd: A });
+  const request = { path: 'src/InvoicesPage.tsx', line: 28 };
+  const original = { open: vi.fn(async (_args: typeof request & { target?: string }) => ({ success: false })) };
+  const service = h.codex.hooks.forPanel(panel, 'openIn', original) as typeof original;
+
+  expect(await service.open(request)).toEqual({ success: true });
+  expect(h.client.openFile.mock.calls).toEqual([[A, path.win32.resolve(A, request.path), 28, request.path, T1]]);
+  h.client.openFile.mockClear();
+  expect(await service.open({ ...request, path: path.win32.resolve(A, request.path) })).toEqual({ success: false });
+  expect(await service.open({ ...request, target: 'fileManager' })).toEqual({ success: false });
+  expect(h.client.openFile).not.toHaveBeenCalled();
+});
+
 describe('new chats', () => {
   it('newChat opens the pending URI and resolves when that panel resolves', async () => {
     const h = setup();

@@ -18,6 +18,13 @@ export function fileLinkTarget(file: unknown, isFile = (p: string) => fs.statSyn
   return f;
 }
 
+/** Match the Markdown destination for the clicked path and line in a recorded reply. */
+export function fileLinkDestination(raw: string, line?: number): RegExp {
+  const file = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const target = line === undefined ? file : `${file}(?:#L${line}(?:-L?\\d+)?|:${line}(?::\\d+)?)`;
+  return new RegExp(`\\]\\((?:${target}|<${target}>)\\)`, 'i');
+}
+
 /** A folder for a new session: a drive path the user could have picked (a known workspace or the last Browse result). */
 export function allowedFolder(folder: unknown, workspaces: { cwd: string }[], browsed: string | null): string {
   if (typeof folder !== 'string' || !/^[a-zA-Z]:[\\/]/.test(folder)) throw new Error('Invalid folder');

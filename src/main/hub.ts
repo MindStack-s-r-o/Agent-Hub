@@ -5,15 +5,15 @@ import { isUuid, type AgentStatus, type CmdArgs, type Command, type LiveStatus, 
 import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../shared/agents.js';
 import path from 'node:path';
 import { statSync } from 'node:fs';
-import { readWorktree } from './jsonl.js';
-import { checkWorktree, worktreeContaining, type Worktree } from './worktree.js';
+import { readWorktree, type WorktreeLink } from './jsonl.js';
+import { checkWorktree, worktreeContaining, worktreeForDirectory, worktreeOnBranch, type Worktree } from './worktree.js';
 import { folderKey } from '../shared/paths.js';
 import { codexOpenable, fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { Sessions } from './sessions.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
-import type { CodexMeta } from './codexRollout.js';
+import { readCodexLinkDirectories, type CodexMeta } from './codexRollout.js';
 import type { CodexLock } from './codexLock.js';
 import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
@@ -803,17 +803,35 @@ export class Hub extends EventEmitter {
    * not hold gets no worktree, not the chat on screen's.
    * shortcut: a chat the hub has not captured yet (pending) gets none, upgrade if new chats enter worktrees before that.
    */
-  private async linkWorktree(held: string, sessionId: string | undefined): Promise<Worktree | null> {
+  private async linkWorktree(held: string, sessionId: string | undefined, link: WorktreeLink): Promise<Worktree | null> {
     const id = sessionId ?? this.showing.sessionId;
     const s = this.d.state.state.sessions.find((x) => x.sessionId === id);
-    return s ? this.worktreeOf(s, held) : null;
+    return s ? this.worktreeOf(s, held, link) : null;
   }
 
   /** The worktree a chat is in now, when it is still a worktree of the repository holding `folder` (default: the chat's). */
-  private async worktreeOf(s: HubSession, folder = s.cwd): Promise<Worktree | null> {
+  private async worktreeOf(s: HubSession, folder = s.cwd, link?: WorktreeLink): Promise<Worktree | null> {
     const m = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
-    const wt = m && await readWorktree(m.file);
+    const wt = m && await readWorktree(m.file, { link: s.agent === 'claude' ? link : undefined });
     return wt ? checkWorktree(wt, folder) : null;
+  }
+
+  private async codexFileLink(s: HubSession, folder: string, raw: string, line?: number, isFile?: (p: string) => boolean): Promise<string> {
+    const meta = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
+    const directories = meta ? await readCodexLinkDirectories(meta.file, raw, line) : [];
+    const matches = new Map<string, string>();
+    for (const directory of directories) {
+      const w = worktreeForDirectory(directory, folder);
+      if (!w) continue;
+      for (const base of new Set([directory, w.wt])) {
+        const candidate = path.win32.resolve(base, raw);
+        const containing = worktreeContaining(candidate, folder);
+        if (!containing || folderKey(containing.wt) !== folderKey(w.wt)) continue;
+        try { matches.set(folderKey(candidate), fileLinkTarget(candidate, isFile)); } catch { /* missing file */ }
+      }
+    }
+    if (matches.size !== 1) throw new Error('No unique file in the worktrees used by this Codex turn');
+    return [...matches.values()][0];
   }
 
   /**
@@ -832,11 +850,20 @@ export class Hub extends EventEmitter {
     let target: string, vsFolder: string;
     try {
       if (held === undefined) throw new Error('no chat in this folder');
-      const raw = link.raw === undefined ? undefined : path.win32.normalize(link.raw); // the chat page sends C:/a/b
-      if (raw !== undefined && /^[A-Za-z]:\\/.test(raw)) target = fileLinkTarget(raw, isFile);
-      else if (raw === undefined || /^[\\]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
+      const raw = link.raw; // the chat page sends C:/a/b
+      const source = link.sessionId && this.d.state.state.sessions.find((s) => s.sessionId === link.sessionId);
+      if (raw !== undefined && /^[A-Za-z]:[\\/]/.test(raw)) target = fileLinkTarget(raw, isFile);
+      else if (raw === undefined || /^[\\/]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
+      else if (source && source.agent === 'codex') target = await this.codexFileLink(source, held, raw, line, isFile);
       else {
-        const w = await this.linkWorktree(held, link.sessionId);
+        const w = await this.linkWorktree(held, link.sessionId, {
+          raw, line,
+          worktreeForBranch: (branch) => {
+            // A shell-created worktree has no worktree-state record. Use its branch only for a broken relative link.
+            try { fileLinkTarget(file, isFile); } catch { return worktreeOnBranch(held, branch); }
+            return null;
+          },
+        });
         if (!w) target = fileLinkTarget(file, isFile);
         else {
           // From the worktree's top, or, for a chat in a repository subfolder, from the same subfolder of the worktree.

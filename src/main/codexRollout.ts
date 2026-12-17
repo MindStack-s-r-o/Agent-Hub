@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import type { SessionMeta } from '../shared/types.js';
+import { fileLinkDestination } from './ipcInput.js';
 
 type Rec = Record<string, unknown>;
 
@@ -126,6 +128,43 @@ async function withSource<T>(file: string, maxZstBytes: number, fn: (src: Source
   } finally {
     await fh?.close();
   }
+}
+
+function driveDirectory(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  let directory = value;
+  if (/^file:\/\/\/[A-Za-z]:\//i.test(value)) {
+    try { directory = fileURLToPath(value); } catch { return null; }
+  }
+  return /^[A-Za-z]:[\\/][^:]*$/.test(directory) ? path.win32.normalize(directory) : null;
+}
+
+/** Working directories recorded for the turn that wrote a file link. The destination must identify a single turn. */
+export async function readCodexLinkDirectories(file: string, raw: string, line?: number): Promise<string[]> {
+  const destination = fileLinkDestination(raw, line);
+  return await withSource(file, 32 * 1024 * 1024, async (src) => {
+    const start = Math.max(0, src.size - 8 * 1024 * 1024);
+    const text = await src.read(start, src.size - start);
+    const dirs = new Map<string, Set<string>>();
+    let matchedTurn: string | null = null;
+    for (const r of parseLines(start > 0 ? text.slice(text.indexOf('\n') + 1) : text)) {
+      const p = obj(r.payload);
+      const turn = str(p?.turn_id);
+      if (!turn) continue;
+      const item = r.type === 'event_msg' && p?.type === 'item_completed' ? obj(p.item) : null;
+      if (item?.type === 'AgentMessage' && typeof item.content === 'string' && destination.test(item.content)) {
+        if (matchedTurn && matchedTurn !== turn) return [];
+        matchedTurn = turn;
+      }
+      const cwd = r.type === 'turn_context' ? p?.cwd : item?.type === 'CommandExecution' && item.exit_code === 0 ? item.cwd : null;
+      const directory = driveDirectory(cwd);
+      if (!directory) continue;
+      const seen = dirs.get(turn) ?? new Set<string>();
+      seen.add(directory);
+      dirs.set(turn, seen);
+    }
+    return matchedTurn ? [...dirs.get(matchedTurn) ?? []] : [];
+  }) ?? [];
 }
 
 /**

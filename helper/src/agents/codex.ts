@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { isUuid, MAX_CWD, MAX_ERROR, type AgentStatus, type LiveStatus, type LiveThread } from '../../../src/shared/protocol.js';
+import { isUuid, MAX_CWD, MAX_ERROR, MAX_RAW, type AgentStatus, type LiveStatus, type LiveThread } from '../../../src/shared/protocol.js';
 import { folderKey } from '../../../src/shared/paths.js';
 import { isDrivePath } from '../paths.js';
 import type { createHelperClient } from '../client.js';
@@ -231,23 +231,31 @@ export function createCodexAgent(d: CodexDeps) {
         return orig(key, ...rest);
       },
     },
-    openIn: {
-      open: (folder, orig, args) => {
-        const request = args as { cwd?: string };
-        return orig({ ...request, cwd: request.cwd || folder }, async (file: unknown, line: unknown) => {
-          if (!isDrivePath(file) || !(await stat(file)).isFile()) return false;
-          // A missing candidate throws and Codex tries the next one. The hub validates the file again before launching VS Code.
-          d.client.openFile(folder, file, line);
-          return true;
-        });
-      },
-    },
   };
+
+  async function openIn(webview: object, orig: (...a: unknown[]) => unknown, request: { cwd?: string; path?: string; line?: number; target?: string }) {
+    const folder = folderOf(webview);
+    const threadId = panels.get(webview)?.threadId;
+    const result = await orig({ ...request, cwd: request.cwd || folder }, async (file: unknown, line: unknown) => {
+      if (!isDrivePath(file) || !(await stat(file)).isFile()) return false;
+      // A missing candidate throws and Codex tries the next one. The hub validates the file again before launching VS Code.
+      d.client.openFile(folder, file, line);
+      return true;
+    }) as { success?: boolean } | undefined;
+    const raw = request.path;
+    if (result?.success !== false || request.target === 'fileManager' || !isUuid(threadId)) return result;
+    if (typeof raw !== 'string' || !raw || raw.length > MAX_RAW || /^[\\/]|:/.test(raw)) return result;
+    // Codex exhausted its own candidates. Let the hub check worktrees recorded for the reply's turn.
+    d.client.openFile(folder, path.win32.resolve(folder, raw), request.line, raw, threadId);
+    return { success: true };
+  }
+
   function projectView(webview: object, name: string, original: Any): Any {
     return new Proxy(original, {
       get(target, prop) {
         const v = Reflect.get(target, prop);
         if (typeof v !== 'function') return v;
+        if (name === 'openIn' && prop === 'open') return (request: Parameters<typeof openIn>[2]) => openIn(webview, (...a) => v.apply(target, a), request);
         const fake = typeof prop === 'string' ? fakes[name]?.[prop] : undefined;
         return fake ? (...a: unknown[]) => fake(folderOf(webview), (...x) => v.apply(target, x), ...a) : v.bind(target);
       },
@@ -352,7 +360,7 @@ export function createCodexAgent(d: CodexDeps) {
         const seen = panels.get(webview);
         if (seen) stray(seen); // a panel the editor hook never saw (Diff, Plan, Settings) is not a chat: never a stray
         if (name === 'appServerManagers') return managers(webview, original);
-        if (name === 'openIn' && !seen?.folder) return undefined;
+        if (name === 'openIn') return seen?.folder ? projectView(webview, name, original) : undefined;
         return name in fakes ? projectView(webview, name, original) : undefined;
       },
       editor(u: { toString(): string }, panel: { webview?: object; onDidDispose?(f: () => void): unknown }): void {
