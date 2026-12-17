@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { Filter } from '../shared/listModel.js';
 import type { ActionId } from '../shared/menus.js';
 import type { Box } from '../shared/overlay.js';
+import type { PerformanceSample, WindowsPerformanceSample } from '../shared/performance.js';
 import type { ThemePref } from '../shared/theme.js';
 import type { HubSnapshot, OpenOutcome } from '../shared/types.js';
 
@@ -16,6 +17,8 @@ export type UiEvent = 'collapseAll' | 'expandAll' | Filter | 'openMenu:file' | '
 // The only surface the chrome page gets; main validates every argument again.
 const api = {
   snapshot: (): Promise<HubSnapshot> => ipcRenderer.invoke('hub:list'),
+  performanceSample: (): Promise<PerformanceSample | null> => ipcRenderer.invoke('hub:performanceSample'),
+  windowsPerformance: (): Promise<WindowsPerformanceSample | null> => ipcRenderer.invoke('hub:windowsPerformance'),
   select: (sessionId: string): Promise<OpenOutcome | 'failed'> => ipcRenderer.invoke('hub:select', sessionId),
   /** Row buttons, Enter and Delete (confirm: true asks first). */
   act: (id: ActionId, target: { sessionId?: string; pendingId?: string; folder?: string; confirm?: boolean }): Promise<void> => ipcRenderer.invoke('hub:act', id, target),

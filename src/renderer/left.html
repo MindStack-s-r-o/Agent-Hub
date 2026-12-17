@@ -27,6 +27,29 @@
       <button id="more" type="button" class="ab" title="More Actions…" aria-label="More Actions…"><i class="codicon codicon-ellipsis" aria-hidden="true"></i></button>
     </span></div>
     <div id="tree" class="tree" role="tree" aria-labelledby="sessions-label"></div>
+    <details id="performance">
+      <summary>Performance</summary>
+      <div class="performance-readings">
+        <div class="performance-reading">
+          <span>CPU</span><span id="cpu-value">—</span>
+          <meter id="cpu-meter" max="100" value="0" aria-hidden="true"></meter>
+        </div>
+        <div class="performance-reading">
+          <span>RAM</span><span id="ram-value">—</span>
+          <meter id="ram-meter" max="100" value="0" aria-hidden="true"></meter>
+        </div>
+        <div class="performance-reading" title="Utilization of the busiest GPU engine">
+          <span>GPU</span><span id="gpu-value">—</span>
+          <meter id="gpu-meter" max="100" value="0" aria-hidden="true"></meter>
+        </div>
+        <div class="performance-reading" title="Traffic across your network adapters">
+          <span>Download</span><span id="download-value">—</span>
+        </div>
+        <div class="performance-reading" title="Traffic across your network adapters">
+          <span>Upload</span><span id="upload-value">—</span>
+        </div>
+      </div>
+    </details>
   </aside>
   <div id="sash" title="Drag to resize, double-click to reset" aria-hidden="true"></div>
   <main id="panel">

@@ -1,10 +1,12 @@
 import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { cpus, freemem, totalmem } from 'node:os';
 import path from 'node:path';
 import { titleBarColors } from '../../scripts/theme.mjs';
 import { counts, type Filter } from '../shared/listModel.js';
 import { toBarBoxes, type BarName } from '../shared/overlay.js';
+import type { PerformanceSample, WindowsPerformanceSample } from '../shared/performance.js';
 import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, pendingMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
 import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
@@ -15,6 +17,7 @@ import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
+import { readWindowsPerformance } from './windowsPerformance.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { CodexIndex } from './codexIndex.js';
 import { writeMachineSettings } from './embeddedSetup.js';
@@ -391,6 +394,17 @@ function editorKey(e: ElectronEvent, input: Input): void {
 
 function registerIpc(): void {
   handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, stopping: [], ready: false, vsCode: false } as HubSnapshot, snapshot);
+  handle<PerformanceSample | null>('hub:performanceSample', 'chrome', null, () => {
+    let idle = 0;
+    let total = 0;
+    for (const { times } of cpus()) {
+      idle += times.idle;
+      total += times.user + times.nice + times.sys + times.idle + times.irq;
+    }
+    const bytes = totalmem();
+    return { cpu: { idle, total }, memory: { used: bytes - freemem(), total: bytes } };
+  });
+  handle<WindowsPerformanceSample | null>('hub:windowsPerformance', 'chrome', null, readWindowsPerformance);
   handle<OpenOutcome | 'failed'>('hub:select', 'chrome', 'failed', (id: unknown) => selectClick(id));
   handle('hub:act', 'chrome', undefined, (id: unknown, t: unknown) => runAction(id as ActionId, typeof t === 'object' && t !== null ? t as Target : {}));
   handle('hub:openMenu', 'chrome', undefined, (req: MenuRequest) => openMenu(req));
