@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { summarizeWindowsCounters } from '../../src/main/windowsPerformance.js';
+import { summarizeWindowsCounters, sumWindowsCpuTimes } from '../../src/main/windowsPerformance.js';
+import { cpuLoad } from '../../src/shared/performance.js';
+
+it('counts Windows interrupt time once in the CPU reading', () => {
+  const before = sumWindowsCpuTimes([{ times: { user: 5, nice: 0, sys: 20, idle: 75, irq: 15 } }]);
+  const after = sumWindowsCpuTimes([{ times: { user: 10, nice: 0, sys: 40, idle: 150, irq: 30 } }]);
+  expect(cpuLoad(before, after)).toBe(25);
+});
 
 it('reports the busiest GPU engine after combining its processes', () => {
   expect(summarizeWindowsCounters({ gpu: [

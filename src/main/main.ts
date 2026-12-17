@@ -17,7 +17,6 @@ import { toThemePref, type ThemePref } from '../shared/theme.js';
 import type { AttachList, HubSession, HubSnapshot, MessageLevel, MessageView, OpenOutcome, RunningSession } from '../shared/types.js';
 import type { MenuRequest, UiEvent } from '../preload/left.js';
 import { writeFileAtomic } from './atomicWrite.js';
-import { readWindowsPerformance } from './windowsPerformance.js';
 import { buildCleanEnv, dropServerVars } from './cleanEnv.js';
 import { CodexIndex } from './codexIndex.js';
 import { writeMachineSettings } from './embeddedSetup.js';
@@ -39,6 +38,7 @@ import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
 import { Updater, fileLogger, type UpdaterBackend } from './updater.js';
 import { PARTITION, ViewManager } from './views.js';
+import { readWindowsPerformance, sumWindowsCpuTimes } from './windowsPerformance.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
 import { vscodeTitleReader } from './vscodeTitles.js';
 
@@ -395,14 +395,8 @@ function editorKey(e: ElectronEvent, input: Input): void {
 function registerIpc(): void {
   handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, stopping: [], ready: false, vsCode: false } as HubSnapshot, snapshot);
   handle<PerformanceSample | null>('hub:performanceSample', 'chrome', null, () => {
-    let idle = 0;
-    let total = 0;
-    for (const { times } of cpus()) {
-      idle += times.idle;
-      total += times.user + times.nice + times.sys + times.idle + times.irq;
-    }
     const bytes = totalmem();
-    return { cpu: { idle, total }, memory: { used: bytes - freemem(), total: bytes } };
+    return { cpu: sumWindowsCpuTimes(cpus()), memory: { used: bytes - freemem(), total: bytes } };
   });
   handle<WindowsPerformanceSample | null>('hub:windowsPerformance', 'chrome', null, readWindowsPerformance);
   handle<OpenOutcome | 'failed'>('hub:select', 'chrome', 'failed', (id: unknown) => selectClick(id));

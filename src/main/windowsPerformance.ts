@@ -1,10 +1,22 @@
-import type { WindowsPerformanceSample } from '../shared/performance.js';
+import type { CpuInfo } from 'node:os';
+import type { CpuTimes, WindowsPerformanceSample } from '../shared/performance.js';
 import { buildCleanEnv } from './cleanEnv.js';
 import { runCapture } from './exec.js';
 
 interface WindowsCounters {
   gpu: { Name: string; UtilizationPercentage: number }[] | null;
   network: { Name: string; BytesReceivedPersec: number; BytesSentPersec: number }[] | null;
+}
+
+export function sumWindowsCpuTimes(cores: readonly Pick<CpuInfo, 'times'>[]): CpuTimes {
+  let idle = 0;
+  let total = 0;
+  for (const { times } of cores) {
+    idle += times.idle;
+    // On Windows, libuv's system time already includes interrupts.
+    total += times.user + times.nice + times.sys + times.idle;
+  }
+  return { idle, total };
 }
 
 const QUERY = `
