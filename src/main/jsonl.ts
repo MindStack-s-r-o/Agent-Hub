@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SessionMeta } from '../shared/types.js';
+import { fileLinkDestination } from './ipcInput.js';
 
 type Rec = Record<string, unknown>;
 
@@ -24,9 +25,7 @@ export interface WorktreeLink {
 
 /** Use the branch from the reply that contained the clicked destination, when all matches agree. */
 function branchForLink(recs: Rec[], { raw, line }: WorktreeLink): string | null {
-  const file = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const target = line === undefined ? file : `${file}#L${line}(?:-L?\\d+)?`;
-  const destination = new RegExp(`\\]\\((?:${target}|<${target}>)\\)`, 'i');
+  const destination = fileLinkDestination(raw, line);
   let branch: string | null = null;
   for (const rec of recs) {
     if (rec.type !== 'assistant') continue;

@@ -6,14 +6,14 @@ import { DEFAULT_AGENT, openableAgent, startableAgent, type AgentId } from '../s
 import path from 'node:path';
 import { statSync } from 'node:fs';
 import { readWorktree, type WorktreeLink } from './jsonl.js';
-import { checkWorktree, worktreeContaining, worktreeOnBranch, type Worktree } from './worktree.js';
+import { checkWorktree, worktreeContaining, worktreeForDirectory, worktreeOnBranch, type Worktree } from './worktree.js';
 import { folderKey } from '../shared/paths.js';
 import { codexOpenable, fileLinkTarget } from './ipcInput.js';
 import type { StateStore } from './state.js';
 import type { MessageAction } from './messages.js';
 import type { Sessions } from './sessions.js';
 import type { HelperConn, HelperServer } from './helperServer.js';
-import type { CodexMeta } from './codexRollout.js';
+import { readCodexLinkDirectories, type CodexMeta } from './codexRollout.js';
 import type { CodexLock } from './codexLock.js';
 import { boundByClaude, isExtensionChat, matchNewChatFromJsonl, matchNewChats, type PendingChat } from './newChatCapture.js';
 
@@ -816,6 +816,24 @@ export class Hub extends EventEmitter {
     return wt ? checkWorktree(wt, folder) : null;
   }
 
+  private async codexFileLink(s: HubSession, folder: string, raw: string, line?: number, isFile?: (p: string) => boolean): Promise<string> {
+    const meta = await this.d.index.meta(s.sessionId, s.cwd, s.agent);
+    const directories = meta ? await readCodexLinkDirectories(meta.file, raw, line) : [];
+    const matches = new Map<string, string>();
+    for (const directory of directories) {
+      const w = worktreeForDirectory(directory, folder);
+      if (!w) continue;
+      for (const base of new Set([directory, w.wt])) {
+        const candidate = path.win32.resolve(base, raw);
+        const containing = worktreeContaining(candidate, folder);
+        if (!containing || folderKey(containing.wt) !== folderKey(w.wt)) continue;
+        try { matches.set(folderKey(candidate), fileLinkTarget(candidate, isFile)); } catch { /* missing file */ }
+      }
+    }
+    if (matches.size !== 1) throw new Error('No unique file in the worktrees used by this Codex turn');
+    return [...matches.values()][0];
+  }
+
   /**
    * A file link clicked in a chat (via the helper): never throws, reports through ui.notify. file: the path the extension
    * resolved; link.raw: the link as sent, link.sessionId: the panel's chat (both absent from an older patch).
@@ -833,8 +851,10 @@ export class Hub extends EventEmitter {
     try {
       if (held === undefined) throw new Error('no chat in this folder');
       const raw = link.raw; // the chat page sends C:/a/b
+      const source = link.sessionId && this.d.state.state.sessions.find((s) => s.sessionId === link.sessionId);
       if (raw !== undefined && /^[A-Za-z]:[\\/]/.test(raw)) target = fileLinkTarget(raw, isFile);
       else if (raw === undefined || /^[\\/]|^[A-Za-z]:/.test(raw)) target = fileLinkTarget(file, isFile); // rooted or drive-relative: cloud paths the extension maps
+      else if (source && source.agent === 'codex') target = await this.codexFileLink(source, held, raw, line, isFile);
       else {
         const w = await this.linkWorktree(held, link.sessionId, {
           raw, line,

@@ -218,6 +218,30 @@ describe('a chat in a worktree', () => {
     expect(d.notes).toEqual([]);
   });
 
+  it('finds an older Codex file link in a worktree used by its turn', async () => {
+    const codexId = '44444444-4444-4444-8444-444444444444';
+    state.addSession({ sessionId: codexId, cwd: r.repo, origin: 'attached', agent: 'codex' });
+    const file = path.join(dir, 'codex-rollout.jsonl');
+    const relative = 'src/a.ts';
+    const turn = 'turn-with-link';
+    for (const folder of [r.wt, path.join(r.wt, 'frontend')]) {
+      const cwd = `file:///${folder.replaceAll('\\', '/')}`;
+      await fs.writeFile(file, [
+        { type: 'turn_context', payload: { turn_id: turn, cwd: r.repo } },
+        { type: 'event_msg', payload: { type: 'item_completed', turn_id: turn, item: { type: 'CommandExecution', cwd, status: 'completed', exit_code: 0 } } },
+        { type: 'event_msg', payload: { type: 'item_completed', turn_id: turn, item: { type: 'AgentMessage', content: '[a.ts](src/a.ts:28)' } } },
+        { type: 'turn_context', payload: { turn_id: 'later-turn', cwd: r.repo } },
+      ].map((record) => JSON.stringify(record)).join('\n'));
+      d.index.meta = async (id) => id === codexId ? { file } as SessionMeta : null;
+      const target = path.join(folder, 'src', 'a.ts');
+
+      await hub.openFile(r.repo, main(), 28, only(target), { raw: relative, sessionId: codexId });
+
+      expect(fileOpens.pop()).toEqual([r.wt, target, 28]);
+      expect(d.notes).toEqual([]);
+    }
+  });
+
   it.each([
     { scenario: 'opens a missing relative link in the worktree on the reply branch', mainExists: false, ambiguous: false },
     { scenario: 'keeps a valid relative link in the main checkout', mainExists: true, ambiguous: false },

@@ -58,7 +58,11 @@ export function worktreeOnBranch(folder: string, branch: string): string | null 
 
 /** The worktree of `folder`'s repository a file (an already validated drive path) lies in: the window it opens in. */
 export function worktreeContaining(file: string, folder: string): Worktree | null {
-  for (let dir = path.win32.dirname(file); ; dir = path.win32.dirname(dir)) {
+  return worktreeForDirectory(path.win32.dirname(file), folder);
+}
+
+export function worktreeForDirectory(directory: string, folder: string): Worktree | null {
+  for (let dir = directory; ; dir = path.win32.dirname(dir)) {
     const git = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
     if (git?.isDirectory()) return null; // the main checkout, or another repository
     const w = git?.isFile() ? checkWorktree(dir, folder) : null;
