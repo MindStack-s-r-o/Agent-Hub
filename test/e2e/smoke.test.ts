@@ -59,6 +59,25 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     expect(servers).toHaveLength(1);
     await until('startup finished', 180_000, () => app!.evaluate(() => (globalThis as { agentHubReady?: boolean }).agentHubReady === true));
     expect((await panel('window.hub.snapshot()')).items).toEqual([]); // the real Hub answers now
+    expect(await panel("document.querySelector('#performance')?.open")).toBe(false);
+    await panel("document.querySelector('#performance summary').click()");
+    const readings = await until('live CPU and RAM readings', 10_000, async () => {
+      const values = await panel("['cpu-value', 'ram-value'].map((id) => document.getElementById(id).textContent)") as [string, string];
+      return values[0].endsWith('%') && values;
+    });
+    expect(Number.parseInt(readings[0], 10)).toBeGreaterThanOrEqual(0);
+    expect(Number.parseInt(readings[0], 10)).toBeLessThanOrEqual(100);
+    expect(readings[1]).toMatch(/^\d+\.\d+ \/ \d+\.\d+ GiB$/);
+    expect(await panel("['gpu-value', 'download-value', 'upload-value'].every((id) => document.getElementById(id))")).toBe(true);
+    const windowsReadings = await until('GPU and network readings', 12_000, async () => {
+      const values = await panel("['gpu-value', 'download-value', 'upload-value'].map((id) => document.getElementById(id)?.textContent)") as [string | null, string | null, string | null];
+      return values.every((value) => value && value !== 'Sampling…') && values;
+    });
+    expect(windowsReadings[0]).toMatch(/^(\d+%|Unavailable)$/);
+    for (const rate of windowsReadings.slice(1)) expect(rate).toMatch(/^(\d+(\.\d+)? (B|KiB|MiB)\/s|Unavailable)$/);
+    expect(await panel("document.querySelector('#tree').getBoundingClientRect().bottom <= document.querySelector('#performance').getBoundingClientRect().top")).toBe(true);
+    await panel("document.querySelector('#performance summary').click()");
+    expect(await panel("document.querySelector('#performance').open")).toBe(false);
     // The hub draws its own menu bar: no application menu.
     expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu())).toBeNull();
     // The chrome view covers the window; the editor view is the rounded panel (zoom 0 = factor 1). Both settle after creation without a 'resize'.

@@ -1,10 +1,12 @@
 import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, WebContentsView, type Event as ElectronEvent, type Input, type WebContents } from 'electron';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { cpus, freemem, totalmem } from 'node:os';
 import path from 'node:path';
 import { titleBarColors } from '../../scripts/theme.mjs';
 import { counts, type Filter } from '../shared/listModel.js';
 import { toBarBoxes, type BarName } from '../shared/overlay.js';
+import type { PerformanceSample, WindowsPerformanceSample } from '../shared/performance.js';
 import { archivedMenu, filterMenu, folderMenu, menuBar, moreMenu, pendingMenu, sessionMenu, sidebarMenu, type ActionId, type MenuCtx, type MenuEntry } from '../shared/menus.js';
 import updaterPkg from 'electron-updater';
 import { folderKey } from '../shared/paths.js';
@@ -36,6 +38,7 @@ import { hubShortcut } from './shortcuts.js';
 import { StateStore } from './state.js';
 import { Updater, fileLogger, type UpdaterBackend } from './updater.js';
 import { PARTITION, ViewManager } from './views.js';
+import { readWindowsPerformance, sumWindowsCpuTimes } from './windowsPerformance.js';
 import { VsCodeCli, findVsCode } from './vscode.js';
 import { vscodeTitleReader } from './vscodeTitles.js';
 
@@ -391,6 +394,11 @@ function editorKey(e: ElectronEvent, input: Input): void {
 
 function registerIpc(): void {
   handle('hub:list', 'chrome', { items: [], showing: {}, opening: null, stopping: [], ready: false, vsCode: false } as HubSnapshot, snapshot);
+  handle<PerformanceSample | null>('hub:performanceSample', 'chrome', null, () => {
+    const bytes = totalmem();
+    return { cpu: sumWindowsCpuTimes(cpus()), memory: { used: bytes - freemem(), total: bytes } };
+  });
+  handle<WindowsPerformanceSample | null>('hub:windowsPerformance', 'chrome', null, readWindowsPerformance);
   handle<OpenOutcome | 'failed'>('hub:select', 'chrome', 'failed', (id: unknown) => selectClick(id));
   handle('hub:act', 'chrome', undefined, (id: unknown, t: unknown) => runAction(id as ActionId, typeof t === 'object' && t !== null ? t as Target : {}));
   handle('hub:openMenu', 'chrome', undefined, (req: MenuRequest) => openMenu(req));

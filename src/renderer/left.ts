@@ -1,6 +1,7 @@
 import type { HubSnapshot } from '../shared/types.js';
 import type { HubApi } from '../preload/left.js';
 import { $ } from './dom.js';
+import { mountPerformance } from './performance.js';
 import { createSidebar } from './sidebar.js';
 import { createTopBar } from './topbar.js';
 
@@ -32,6 +33,7 @@ function busy<T>(p: Promise<T>): Promise<T> {
 
 const sidebar = createSidebar(hub, { busy });
 const topbar = createTopBar(hub);
+mountPerformance(hub);
 
 /** Behind the editor panel: the engraved mark, and what to do while the editor is not there. */
 function paintPanel(): void {
