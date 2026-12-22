@@ -122,7 +122,7 @@ describe('requiredVendorFiles', () => {
     const files = requiredVendorFiles(readPins(JSON.parse(fs.readFileSync('vendor.json', 'utf8'))));
     expect(files).toContain('extensions/openai.chatgpt-26.51209.41427-win32-x64/bin/windows-x86_64/codex.exe');
     expect(files).toContain('extensions/openai.chatgpt-26.51209.41427-win32-x64/package.json');
-    expect(files).toContain('extensions/anthropic.claude-code-2.1.345-win32-x64/extension.js');
+    expect(files).toContain('extensions/anthropic.claude-code-2.1.355-win32-x64/extension.js');
     expect(PATCHERS).toEqual({ claude: claudePatcher, codex: codexPatcher });
   });
 

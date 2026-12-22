@@ -58,7 +58,7 @@ MindStack Agent Hub (Electron)
 └─ vendor/ (built by `npm run vendor`, pinned in vendor.json)
    ├─ server/                      VSCodium 1.143.17232 reh-web with its own node.exe (letterpress: the MindStack mark)
    └─ extensions/
-      ├─ Claude Code extension     Anthropic's 2.1.345 from Open VSX, patched at build time
+      ├─ Claude Code extension     Anthropic's 2.1.355 from Open VSX, patched at build time
       │                            (dictation, streaming, folder per chat, no in-editor chat opening)
       ├─ Codex extension           OpenAI's openai.chatgpt 26.51209.41427 from Open VSX, with codex.exe; manifest and
       │                            code patched (a folder per chat, a tap on its app-server, no in-editor chat opening;
