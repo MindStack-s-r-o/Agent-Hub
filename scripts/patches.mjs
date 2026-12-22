@@ -199,7 +199,7 @@ const WEBVIEW_DROPS = [
   // starts a new Claude in a terminal that has no folder (home folder in a folderless window)
   ['slash-terminal', SLASH_ACTION(String.raw`id:\w+,label:"Open Claude in Terminal",description:"[^"]*",trailingComponent:\w+\(\w+,\{size:24\}\)`, 'Customize')],
   // "Open worktree" asks for a new editor window, which the hub blocks; Open in VS Code already opens the chat's worktree (D34).
-  ['worktree-banner', /(\w+)\.host!=="jetbrains"&&(\w+)\.activeSession\.value\?\.worktree\.value&&\2\.activeSession\.value\.worktree\.value\.path!==\1\.defaultCwd\.value&&(?=\w+\("div",\{className:\w+\.worktreeBanner,)/g],
+  ['worktree-banner', /(\w+)\.activeSession\.value\?\.worktree\.value&&!\1\.activeSession\.value\.worktree\.value\.isRemoved&&\1\.activeSession\.value\.worktree\.value\.path!==\w+\.defaultCwd\.value&&(?=\w+\("div",\{className:\w+\.worktreeBanner,)/g],
 ];
 const WEBVIEW_REPLACEMENT = { fork: 'null,', 'worktree-banner': '!1&&' }; // every other anchor is dropped
 
@@ -207,8 +207,8 @@ const WEBVIEW_REPLACEMENT = { fork: 'null,', 'worktree-banner': '!1&&' }; // eve
 // the panel left once it is idle, through the webview's own endIdleProcess (it re-checks idleness and an empty prompt box).
 // The host may still see a chat busy, so it retries (5 times, 3 s apart); `ahEnding` keeps one attempt per chat, and a
 // chat that became active again is never ended.
-const END_LEFT_ANCHOR = 'let s;Ze(()=>{let h=this.activeSession.value,g=s;';
-export const END_LEFT_INS = 'Ze(()=>{let h=this.activeSession.value;for(let k of this.sessions.value)if(k!==h&&k.claudeChannelIdSignal.value!==void 0&&!k.holdsWorkInProcess())hn(()=>{if(k.ahEnding)return;k.ahEnding=!0;let t=0,go=()=>k.endIdleProcess(()=>k!==this.activeSession.peek()).catch((x)=>console.error("Agent Hub: could not end a left session:",x)).then(()=>{if(++t<5&&k.claudeChannelIdSignal.peek()!==void 0&&k!==this.activeSession.peek()&&!k.holdsWorkInProcess())setTimeout(go,3000);else k.ahEnding=!1});go()})});';
+const END_LEFT_ANCHOR = 'let s;Ve(()=>{let h=this.activeSession.value,g=s;';
+export const END_LEFT_INS = 'Ve(()=>{let h=this.activeSession.value;for(let k of this.sessions.value)if(k!==h&&k.claudeChannelIdSignal.value!==void 0&&!k.holdsWorkInProcess())un(()=>{if(k.ahEnding)return;k.ahEnding=!0;let t=0,go=()=>k.endIdleProcess(()=>k!==this.activeSession.peek()).catch((x)=>console.error("Agent Hub: could not end a left session:",x)).then(()=>{if(++t<5&&k.claudeChannelIdSignal.peek()!==void 0&&k!==this.activeSession.peek()&&!k.holdsWorkInProcess())setTimeout(go,3000);else k.ahEnding=!1});go()})});';
 
 /** @param {string} src @returns {{ ok: true, out: string } | { ok: false, missing: string[] }} */
 export function patchWebviewJs(src) {

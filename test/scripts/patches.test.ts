@@ -357,14 +357,14 @@ describe('patchPackageJson', () => {
   });
 });
 
-// Real strings from webview/index.js of Claude 2.1.337.
+// Strings from webview/index.js of Claude 2.1.337, updated for 2.1.355.
 const WEB =
   'a.registerAction({id:"clear-conversation",label:"Clear session"},"Context",()=>{e.createSession()}),t.commandRegistry.registerAction({id:"new-conversation",label:"New session",description:"Open a new session in a new tab or the sidebar",filterOnly:!0},"Context",()=>{if(!t.startNewConversationTab())e.createSession()}),t.commandRegistry.registerAction({id:"resume-conversation",label:"Resume session",description:"Continue a previous session",filterOnly:!0},"Context",()=>{s(!0)})},[e,t]);' +
   'x.registerAction({id:"export"},"Context",()=>{jt(!0)}),t.commandRegistry.registerAction({id:h6,label:"Open Claude in Terminal",description:"Open a new Claude instance in the Terminal",trailingComponent:d(xB,{size:24})},"Customize",()=>{t.openClaudeInTerminal(void 0,void 0,"bottom")}),t.commandRegistry.registerAction({id:Gs.btw,label:"/btw"},"Slash Commands",()=>{rv(e)})' +
   ';children:[d("button",{className:Is.popupOption,onClick:K,children:d("span",{className:Is.optionText,children:"Fork session from here"})}),F&&g(D,{children:[d("button",{className:Is.popupOption,onClick:U,children:d("span",{className:Is.optionText,children:"Rewind code to here"})}),d("button",{className:Is.popupOption,onClick:V,children:d("span",{className:Is.optionText,children:"Fork session and rewind code"})})]}),iW&&w()?d(iW.MenuKeys,{arrows:!0}):null]}' +
   ';d(oot,{ariaLabel:"Session history",iconSize:20}),d(Tr,{ariaLabel:"New session",iconSize:20})' +
-  ';[t.host!=="jetbrains"&&e.activeSession.value?.worktree.value&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]' +
-  ';let s;Ze(()=>{let h=this.activeSession.value,g=s;if(s=h,g!==h)hn(()=>g?.endStartAtKey());if(h===void 0||g===void 0||g===h)return;hn(()=>{})});';
+  ';[e.activeSession.value?.worktree.value&&!e.activeSession.value.worktree.value.isRemoved&&e.activeSession.value.worktree.value.path!==t.defaultCwd.value&&g("div",{className:hr.worktreeBanner,children:[]}),d(X,{})]' +
+  ';let s;Ve(()=>{let h=this.activeSession.value,g=s;if(s=h,g!==h)un(()=>g?.endStartAtKey());if(h===void 0||g===void 0||g===h)return;un(()=>{})});';
 
 describe('patchWebviewJs', () => {
   it('drops the two fork buttons and the slash-menu new-chat entries, and keeps "Rewind code to here"', () => {
@@ -391,17 +391,17 @@ describe('patchWebviewJs', () => {
     expect(patchWebviewJs('nothing')).toEqual({ ok: false, missing: all });
     expect(patchWebviewJs(`${WEB};${WEB}`)).toEqual({ ok: false, missing: all });
     expect(patchWebviewJs(WEB.replace('Fork session and rewind code', 'Other'))).toEqual({ ok: false, missing: ['fork+rewind'] });
-    expect(patchWebviewJs(WEB.replace('let s;Ze(', 'let s;Zf('))).toEqual({ ok: false, missing: ['end-left-chat'] });
+    expect(patchWebviewJs(WEB.replace('let s;Ve(', 'let s;Vf('))).toEqual({ ok: false, missing: ['end-left-chat'] });
   });
 
   it('inserts the left-chat effect once, before the activeSession effect', () => {
     const r = patchWebviewJs(WEB);
     if (!r.ok) throw new Error(r.missing.join());
     expect(r.out.split(END_LEFT_INS)).toHaveLength(2);
-    expect(r.out).toContain(`${END_LEFT_INS}let s;Ze(()=>{let h=this.activeSession.value,g=s;`);
+    expect(r.out).toContain(`${END_LEFT_INS}let s;Ve(()=>{let h=this.activeSession.value,g=s;`);
   });
 
-  // The inserted effect run on a fake panel: Ze and hn run their callback at once, timers are queued by hand.
+  // The inserted effect run on a fake panel: Ve and un run their callback at once, timers are queued by hand.
   const leftWorld = () => {
     const timers: [() => void, number][] = [], errors: unknown[][] = [], ended: any[] = [];
     let current: any;
@@ -413,7 +413,7 @@ describe('patchWebviewJs', () => {
       return k;
     };
     const ctx = { activeSession: { get value() { return current; }, peek: () => current }, sessions: { value: [] as any[] } };
-    const g = { Ze: (f: () => void) => f(), hn: (f: () => void) => f(), setTimeout: (f: () => void, ms: number) => timers.push([f, ms]), console: { error: (...a: unknown[]) => errors.push(a) } };
+    const g = { Ve: (f: () => void) => f(), un: (f: () => void) => f(), setTimeout: (f: () => void, ms: number) => timers.push([f, ms]), console: { error: (...a: unknown[]) => errors.push(a) } };
     const run = () => vm.runInNewContext(`(function(){${END_LEFT_INS}})`, g).call(ctx);
     const settle = () => new Promise((r) => setImmediate(r));
     return { ctx, run, settle, session, timers, errors, ended, show: (k: any) => { current = k; } };
