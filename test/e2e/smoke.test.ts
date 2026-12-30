@@ -68,13 +68,14 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(path.join(root, '
     expect(Number.parseInt(readings[0], 10)).toBeGreaterThanOrEqual(0);
     expect(Number.parseInt(readings[0], 10)).toBeLessThanOrEqual(100);
     expect(readings[1]).toMatch(/^\d+\.\d+ \/ \d+\.\d+ GiB$/);
-    expect(await panel("['gpu-value', 'download-value', 'upload-value'].every((id) => document.getElementById(id))")).toBe(true);
-    const windowsReadings = await until('GPU and network readings', 12_000, async () => {
-      const values = await panel("['gpu-value', 'download-value', 'upload-value'].map((id) => document.getElementById(id)?.textContent)") as [string | null, string | null, string | null];
+    const windowsReadings = await until('GPU, VRAM and network readings', 12_000, async () => {
+      const values = await panel("['gpu-value', 'vram-value', 'download-value', 'upload-value'].map((id) => document.getElementById(id)?.textContent)") as (string | null)[];
       return values.every((value) => value && value !== 'Sampling…') && values;
     });
     expect(windowsReadings[0]).toMatch(/^(\d+%|Unavailable)$/);
-    for (const rate of windowsReadings.slice(1)) expect(rate).toMatch(/^(\d+(\.\d+)? (B|KiB|MiB)\/s|Unavailable)$/);
+    expect(windowsReadings[1]).toMatch(/^(\d+\.\d (\/ \d+\.\d GiB|GiB used)|Unavailable)$/);
+    expect(await panel("document.querySelector('#vram-meter').hidden")).toBe(!windowsReadings[1]?.includes('/'));
+    for (const rate of windowsReadings.slice(2)) expect(rate).toMatch(/^(\d+(\.\d+)? (B|KiB|MiB)\/s|Unavailable)$/);
     expect(await panel("document.querySelector('#tree').getBoundingClientRect().bottom <= document.querySelector('#performance').getBoundingClientRect().top")).toBe(true);
     await panel("document.querySelector('#performance summary').click()");
     expect(await panel("document.querySelector('#performance').open")).toBe(false);

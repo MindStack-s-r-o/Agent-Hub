@@ -7,6 +7,7 @@ export interface PerformanceSample {
 
 export interface WindowsPerformanceSample {
   gpu: number | null;
+  vram: { used: number; total: number | null } | null;
   network: { download: number; upload: number } | null;
 }
 
