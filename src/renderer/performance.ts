@@ -14,11 +14,13 @@ export function mountPerformance(hub: HubApi): void {
   const cpuValue = $('cpu-value');
   const ramValue = $('ram-value');
   const gpuValue = $('gpu-value');
+  const vramValue = $('vram-value');
   const downloadValue = $('download-value');
   const uploadValue = $('upload-value');
   const cpuMeter = $<HTMLMeterElement>('cpu-meter');
   const ramMeter = $<HTMLMeterElement>('ram-meter');
   const gpuMeter = $<HTMLMeterElement>('gpu-meter');
+  const vramMeter = $<HTMLMeterElement>('vram-meter');
   let timer: number | undefined;
   let windowsTimer: number | undefined;
   let generation = 0;
@@ -33,8 +35,9 @@ export function mountPerformance(hub: HubApi): void {
     let previous: CpuTimes | undefined;
     cpuValue.textContent = 'Sampling…';
     ramValue.textContent = '—';
-    gpuValue.textContent = downloadValue.textContent = uploadValue.textContent = 'Sampling…';
-    cpuMeter.value = ramMeter.value = gpuMeter.value = 0;
+    gpuValue.textContent = vramValue.textContent = downloadValue.textContent = uploadValue.textContent = 'Sampling…';
+    cpuMeter.value = ramMeter.value = gpuMeter.value = vramMeter.value = 0;
+    vramMeter.hidden = false;
 
     async function refresh(): Promise<void> {
       if (!isCurrent()) return;
@@ -60,6 +63,11 @@ export function mountPerformance(hub: HubApi): void {
       const gpu = sample?.gpu;
       gpuValue.textContent = gpu != null ? `${gpu}%` : 'Unavailable';
       gpuMeter.value = gpu ?? 0;
+      const vram = sample?.vram;
+      vramValue.textContent = vram?.total ? `${gib(vram.used)} / ${gib(vram.total)} GiB`
+        : vram ? `${gib(vram.used)} GiB used` : 'Unavailable';
+      vramMeter.hidden = !vram?.total;
+      vramMeter.value = vram?.total ? 100 * vram.used / vram.total : 0;
       const network = sample?.network;
       downloadValue.textContent = network ? rate(network.download) : 'Unavailable';
       uploadValue.textContent = network ? rate(network.upload) : 'Unavailable';
